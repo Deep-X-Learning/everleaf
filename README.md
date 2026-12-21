@@ -1,6 +1,8 @@
 <h1 align="center">
-  <img src="payload/fast/tinyleaf/static/assets/logo.svg" width="64" alt=""><br>
-  Everleaf
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/everleaf-dark.svg">
+    <img src="payload/fast/tinyleaf/static/assets/everleaf.svg" width="240" alt="Everleaf">
+  </picture>
 </h1>
 
 <p align="center"><strong>A collaborative LaTeX editor you can run on a spare Linux computer.</strong></p>

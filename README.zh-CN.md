@@ -1,6 +1,8 @@
 <h1 align="center">
-  <img src="payload/fast/tinyleaf/static/assets/logo.svg" width="64" alt=""><br>
-  Everleaf
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/everleaf-dark.svg">
+    <img src="payload/fast/tinyleaf/static/assets/everleaf.svg" width="240" alt="Everleaf">
+  </picture>
 </h1>
 
 <p align="center"><strong>用一台闲置的 Linux 电脑，为整个课题组搭建 LaTeX 协作平台。</strong></p>
