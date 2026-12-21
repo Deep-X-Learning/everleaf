@@ -22,10 +22,6 @@
 
 ![Everleaf 演示，依次展示源码与 PDF、可视化编辑与插件、修订与评论、历史版本对比，以及 Claude Code 修改表题的过程](docs/everleaf.gif)
 
-[源码与 PDF](docs/editor.png) · [可视化编辑与插件](docs/integrations.png) · [修订与评论](docs/review.png) · [历史版本对比](docs/history.png)
-
-**Claude Code** · [批准临时副本中的修改](docs/claude-approval.png) · [审阅差异](docs/claude-diff.png) · [查看重新编译的 PDF](docs/claude-pdf.png)
-
 ## 从初稿到投稿
 
 - **开始写作。** 导入已有的 ZIP 项目，或打开随附的 Welcome 示例。在源码和可视化编辑之间切换，跨文件搜索，通过大纲跳转到指定章节。

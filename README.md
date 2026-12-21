@@ -22,10 +22,6 @@ Write a paper together, review suggested edits and compile the PDF in one browse
 
 ![Everleaf demo showing source and PDF, visual editing and integrations, suggested edits and comments, version history, and Claude Code editing a table caption](docs/everleaf.gif)
 
-[Editor and PDF](docs/editor.png) · [Visual editor and integrations](docs/integrations.png) · [Review and comments](docs/review.png) · [Version history](docs/history.png)
-
-**Claude Code** · [Approve an edit in the temporary copy](docs/claude-approval.png) · [Review the diff](docs/claude-diff.png) · [Check the recompiled PDF](docs/claude-pdf.png)
-
 ## From first draft to submission
 
 - **Start with your paper.** Import a ZIP project or open the bundled Welcome example. Switch between source and visual editing, search across files and navigate by section.
