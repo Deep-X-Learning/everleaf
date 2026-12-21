@@ -84,6 +84,8 @@ While the service is stopped, encrypt a backup of the entire installation direct
 
 Rehearse restoration with outbound traffic blocked to prevent duplicate sync tasks. Restore the same paths, service user, file ownership, uv-managed Python 3.10 and runtime versions. Check the hostname and port before restarting.
 
+**Check project identity before switching over.** Project addresses depend on the directory's device and inode numbers. A file copy can change these even at the same path. Keep the original volume or snapshot until you have checked existing project URLs, AI conversations, collaborator permissions and GitHub schedules. If an association is missing, keep the restored instance isolated. Do not reconnect projects by name alone.
+
 ~~~bash
 systemctl --user daemon-reload
 systemctl --user start "$unit"

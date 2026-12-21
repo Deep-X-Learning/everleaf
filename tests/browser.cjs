@@ -83,6 +83,13 @@ const [, , tmp, port] = process.argv;
     }
     await post(owner, '/account/login', { email: 'admin@example.org', password });
     await post(member, '/account/login', { email: 'member@example.org', password });
+    const workspace = async (client) => {
+      const html = await (await client.get('/')).text();
+      return html.match(/data-workspace="(\d+)"/)[1];
+    };
+    const ownerId = await workspace(owner);
+    const memberId = await workspace(member);
+    assert.notEqual(ownerId, memberId);
     const manage = '/account/teams/manage';
     const { name, viewerToken, linkToken } = await post(owner, manage, {
       name: 'Welcome',
@@ -101,7 +108,16 @@ const [, , tmp, port] = process.argv;
       assert.equal(room.access, expected);
       assert.equal(room.linkToken, undefined);
     };
+    async function conversation(client, uid, fields = {}, expected = 200) {
+      const response = await client.post('/account/extension-chats', {
+        headers: { 'X-Workspace-Id': uid },
+        data: { project: name, plugin: 'claude', mode: 'web', op: 'load', ...fields },
+      });
+      assert.equal(response.status(), expected, 'extension chat ' + (fields.op || 'load'));
+      if (expected === 200) return response.json();
+    }
     await role('view');
+    await conversation(member, memberId, {}, 403);
     const sync = '/api/projects/' + name + '/sync';
     const doc = { file: 'main.tex', client: 'member' };
     const initial = await post(member, sync, doc);
@@ -117,6 +133,7 @@ const [, , tmp, port] = process.argv;
     await setRole('review');
     await status(404);
     await role('review');
+    await conversation(member, memberId, {}, 403);
     const proposal = await post(member, sync, { ...change, tx: 'suggest-1', tracking: false });
     assert.equal(proposal.suggestions.length, 1);
     const reject = {
@@ -132,6 +149,21 @@ const [, , tmp, port] = process.argv;
     assert.equal(restored.content, initial.content);
     await setRole('edit');
     await role('edit');
+    await conversation(member, ownerId, {}, 401);
+    const { projectId } = await conversation(member, memberId);
+    const save = {
+      op: 'save', projectId, chat: require('node:crypto').randomUUID(), version: 0,
+      body: { messages: [{ role: 'user', content: 'Private draft' }] },
+    };
+    assert.equal((await conversation(member, memberId, save)).version, 1);
+    await conversation(member, memberId, save, 409);
+    await conversation(member, memberId, { ...save, version: 1e20 }, 400);
+    const loaded = await conversation(member, memberId);
+    assert.equal(loaded.rows[0].version, 1);
+    assert.deepEqual(loaded.body, save.body);
+    assert.deepEqual((await conversation(owner, ownerId)).rows, []);
+    assert.deepEqual((await conversation(member, memberId, { plugin: 'codex' })).rows, []);
+    console.log('PASS private AI history, stale saves, workspace and role checks');
     const edit = { ...change, base: restored.version };
     assert.ok((await post(member, sync, edit)).accepted);
     await post(member, sync, edit);
@@ -142,7 +174,24 @@ const [, , tmp, port] = process.argv;
     await join(404);
     await post(member, manage, { name }, 403);
     await post(member, sync, doc, 403);
+    await conversation(member, memberId, {}, 403);
     console.log('PASS anonymous viewer, member roles and link revocation');
+    const fresh = await setRole('view');
+    await post(guest, '/view/read', { token: fresh.viewerToken, kind: 'status' }, 204);
+    await post(owner, manage, { name, action: 'invite', access: 'edit', email: 'member@example.org' });
+    await role('edit');
+    const state = (value) => post(owner, '/account/preferences', {
+      account: ownerId, rows: [['item', 'Welcome', 'state', value]],
+    });
+    await state('trash');
+    await post(guest, '/view/read', { token: fresh.viewerToken, kind: 'status' }, 404);
+    await post(member, sync, doc, 403);
+    await conversation(member, memberId, {}, 403);
+    await post(owner, manage, { name, action: 'link', access: 'edit' }, 409);
+    await state('');
+    await post(member, sync, doc, 403);
+    await post(member, '/account/teams/join', { token: fresh.linkToken }, 404);
+    console.log('PASS trash and restore leave prior links and invitations revoked');
   } finally {
     await b?.close();
     proxy.closeAllConnections();

@@ -42,6 +42,7 @@ def binding(r):
 
 def next_due(now,cadence,clock,zone):
     if cadence=='6h':return now+21600
+    if not isinstance(clock,str):raise ValueError('Missing schedule time')
     local=datetime.fromtimestamp(now,ZoneInfo(zone))
     h,m=map(int,clock.split(':'))
     target=local.replace(hour=h,minute=m,second=0,microsecond=0,fold=0)
@@ -59,7 +60,11 @@ def snapshot(row):
             if project_urls.address(db,row['user_id'],name,info.st_dev,info.st_ino)!=pid:raise PermissionError()
             files={}
             size=0
-            for parent,dirs,entries,fd in os.fwalk('.',dir_fd=root,follow_symlinks=False):
+            # Publishing builds a complete Git tree. Skipping an unreadable
+            # directory would otherwise look like a deliberate deletion.
+            def fail_scan(error):
+                raise error
+            for parent,dirs,entries,fd in os.fwalk('.',dir_fd=root,follow_symlinks=False,onerror=fail_scan):
                 dirs[:]=[d for d in dirs if not d.startswith('.') and d.lower() not in ('build','dist','venv','out','node_modules','__pycache__')]
                 for entry in entries:
                     p=str(Path(parent)/entry)
@@ -149,7 +154,13 @@ async def run(row):
     except Exception:
         result='failed'
     now=int(time.time())
-    due=next_due(now,row['cadence'],row['clock'],row['zone'])
+    try:
+        due=next_due(now,row['cadence'],row['clock'],row['zone'])
+    except (KeyError,ValueError,TypeError,OSError):
+        # An unavailable time zone must not keep this job at the front
+        # of the queue or cause another upload of a successful snapshot.
+        due=now+3600
+        result='failed'
     with closing(accounts.connect()) as db,db:
         db.execute('UPDATE github_sync SET due=?,checked=?,result=?,digest=?,head=? WHERE revision=?',
                    (due,now,result,digest,head,row['revision']))

@@ -170,13 +170,14 @@ def main():
                 args.port = port
                 break
         need(args.port, 'Specify a free --port.')
-    environment(args.prepare, args.enable)
+    deploy.validate_target(args)
     if args.password_stdin:
         need(not sys.stdin.isatty(), 'Pipe one password from a secret manager.')
         password = sys.stdin.readline().rstrip('\r\n')
         need(password, 'Empty password on stdin.')
     else:
         password = lambda: create_password(args.owner, site.resolve())
+    environment(args.prepare, args.enable)
     print('Selected loopback port', args.port, flush=True)
     deploy.install(args, password, verify_owner)
     if args.enable:

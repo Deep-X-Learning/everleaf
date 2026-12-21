@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Validate the administrator email before preparing the host or creating a site.
+- Read AI conversations and their versions together to prevent stale tabs from overwriting newer messages.
+- Abort scheduled GitHub snapshots when a directory cannot be read. Defer invalid schedules so other projects can sync.
+- Test private chat isolation, revoked access and project restoration with separate accounts.
+
 ## 0.1.1
 
 - Default to English and retain the language switch on authentication pages.

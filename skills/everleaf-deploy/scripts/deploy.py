@@ -40,19 +40,26 @@ def check(instance):
     probe(cfg['host'],cfg['port'])
     print('Local service, assets and anonymous access checks passed',cfg['host'])
 
-def install(args, password=None, acceptance=None):
-    src=ROOT/'payload'
-    need(src.is_dir() and manifest(src)==json.loads((ROOT/'manifest.json').read_text()),'Missing or modified payload')
+def validate_target(args):
     host=args.host.lower()
     need(re.fullmatch(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}',host)
          and not host.endswith('.localhost'),'Use a DNS hostname without scheme or port')
     instance=args.dest.expanduser().resolve()
     need(ROOT.resolve() not in instance.parents,'Install outside the source checkout')
-    need(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+',args.owner),'Enter a valid administrator email')
+    # Keep this dependency-free preflight in sync with accounts.EMAIL.
+    args.owner=args.owner.strip().lower()
+    need(len(args.owner)<=254 and re.fullmatch(r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}",args.owner),
+         'Enter a valid administrator email')
     need(re.fullmatch(r'/[A-Za-z0-9_./-]+',str(instance)) and not instance.exists(),'Choose a new absolute directory without spaces')
     need(1024<=args.port<=65535 and os.geteuid()!=0,'Use a non-root user and unprivileged port')
     need(len(str(instance/'.tinyleaf'/SSO/'state/members/1234567890/ipc/editor.sock').encode())<108,
          'Choose a shorter installation path for Linux workspace sockets')
+    return host,instance
+
+def install(args, password=None, acceptance=None):
+    src=ROOT/'payload'
+    need(src.is_dir() and manifest(src)==json.loads((ROOT/'manifest.json').read_text()),'Missing or modified payload')
+    host,instance=validate_target(args)
     for cmd in ('uv','pdflatex','latexmk','synctex','git','bwrap'):
         need(shutil.which(cmd),'Missing executable: '+cmd)
     try:

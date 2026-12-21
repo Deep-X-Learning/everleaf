@@ -13,6 +13,11 @@ cleanup() {
     rm -rf -- "$tmp"
 }
 trap cleanup EXIT
+if bash setup.sh auto --trial --host demo.example.org --owner bad..name@example.org \
+    --dest "$site" >"$tmp/invalid.log" 2>&1; then exit 1; fi
+grep -q 'valid administrator email' "$tmp/invalid.log"
+test ! -e "$site"
+
 port=$(python3 -c 'import socket
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
@@ -23,6 +28,7 @@ printf '%s\n' "$password" | bash setup.sh auto --trial --password-stdin --host d
 (
     cd "$site/.tinyleaf"
     export PYTHONPATH="$PWD/fast:$PWD/automation/sso:$PWD/automation/sso/lib"
+    venv/bin/python "$OLDPWD/tests/backup.py"
     printf '%s\n' "$password" | venv/bin/python -c '
 import accounts, secrets, sys, time
 now = int(time.time())

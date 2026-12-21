@@ -25,6 +25,10 @@ def handle(req,me,connect,base):
             if op=='uninstall':
                 db.execute('DELETE FROM extension_chats WHERE user_id=? AND plugin=?',(uid,plugin))
                 return reply({})
+            # Resolve the current grant and read the version and transcript
+            # in one snapshot, including when another tab saves concurrently.
+            # Even the first load can allocate an opaque project ID.
+            db.execute('BEGIN IMMEDIATE')
             pid=project_urls.editable(db,me,name)
             if not pid:
                 return reply({},403)
@@ -40,7 +44,7 @@ def handle(req,me,connect,base):
                 return reply(dict(projectId=pid,rows=rows,active=chat if row else None,body=json.loads(row[0]) if row else None))
             if d.get('projectId')!=pid or not re.fullmatch('[a-f0-9-]{36}',chat):return reply({},409)
             version=d['version']
-            if type(version)!=int or version<0:return reply({},400)
+            if type(version)!=int or not 0<=version<2**63-1:return reply({},400)
             match=where+' AND chat=? AND version=?'
             args=key+(chat,version)
             if op=='delete':
@@ -57,7 +61,6 @@ def handle(req,me,connect,base):
             data=json.dumps(body,ensure_ascii=False,separators=(',',':'))
             if len(data.encode())>8000000:return reply({},413)
             values=(time.time_ns(),title,data)
-            if not db.in_transaction:db.execute('BEGIN IMMEDIATE')
             total=db.execute('SELECT sum(length(CAST(body AS BLOB))) FROM extension_chats WHERE user_id=? AND NOT (project=? AND plugin=? AND mode=? AND chat=?)',key+(chat,)).fetchone()[0] or 0
             if total+len(data.encode())>64000000:return reply({},413)
             if version:
