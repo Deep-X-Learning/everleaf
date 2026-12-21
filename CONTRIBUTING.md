@@ -18,4 +18,4 @@ bash -n setup.sh
 git diff --check
 ~~~
 
-按 [README](README.md) 在新目录试装，验证登录、Welcome 编译和匿名访问限制。协作变更请用独立浏览器会话检查 Editor、Reviewer 和 Viewer，覆盖权限撤销和刷新。提交时说明复现步骤、测试环境和结果。界面截图请使用示例项目。更新依赖时同步保留许可证、对应源码和来源说明。
+按 [README](README.zh-CN.md) 在新目录试装，验证登录、Welcome 编译和匿名访问限制。协作变更请用独立浏览器会话检查 Editor、Reviewer 和 Viewer，覆盖权限撤销和刷新。提交时说明复现步骤、测试环境和结果。界面截图请使用示例项目。更新依赖时同步保留许可证、对应源码和来源说明。

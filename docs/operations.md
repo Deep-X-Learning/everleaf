@@ -1,6 +1,6 @@
 # 部署与运维
 
-[返回安装指南](../README.md) · [安全边界](../SECURITY.md)
+[返回安装指南](../README.zh-CN.md) · [安全边界](../SECURITY.md)
 
 ## 脚本安装
 
