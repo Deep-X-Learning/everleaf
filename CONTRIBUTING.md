@@ -1,15 +1,17 @@
-# 参与开发
+# Contributing
 
-从干净的 Git 工作区开始，使用虚构账号和示例论文。生产实例包含配置、密钥和用户文件，切勿从实例目录直接提交。
+**English** · [简体中文](CONTRIBUTING.zh-CN.md)
 
-| 路径 | 内容 |
+Start from a clean checkout. Use sample manuscripts and test accounts. Never commit a running instance, its configuration, or user data.
+
+| Location | Contents |
 | --- | --- |
-| `payload/automation/sso` | 登录、账号、工作区隔离、协作、AI 与 GitHub 服务 |
-| `payload/fast/tinyleaf` | 编辑器、编译、PDF 及静态资源 |
-| `payload/config/vendor` | 浏览器依赖 |
-| `skills/everleaf-deploy/scripts` | 安装、检查和示例项目 |
+| `payload/automation/sso` | Authentication, workspace isolation, collaboration, AI and GitHub services |
+| `payload/fast/tinyleaf` | Editor, compiler, PDF viewer and static assets |
+| `payload/config/vendor` | Browser dependencies |
+| `skills/everleaf-deploy/scripts` | Installation, preflight checks and sample project |
 
-修改 payload 后先审阅变更，确认没有部署数据或本机路径，再运行以下检查。
+After editing `payload/`, review the changes for credentials, local paths and runtime files before updating the checksum manifest.
 
 ~~~bash
 python3 tools/manifest.py
@@ -18,4 +20,6 @@ bash -n setup.sh
 git diff --check
 ~~~
 
-按 [README](README.zh-CN.md) 在新目录试装，验证登录、Welcome 编译和匿名访问限制。协作变更请用独立浏览器会话检查 Editor、Reviewer 和 Viewer，覆盖权限撤销和刷新。提交时说明复现步骤、测试环境和结果。界面截图请使用示例项目。更新依赖时同步保留许可证、对应源码和来源说明。
+Follow the [installation guide](README.md) in a new directory. Test sign-in, compilation of Welcome and anonymous access restrictions. For collaboration changes, use separate browser sessions to test Editor, Reviewer and Viewer access, revocation and refresh.
+
+Include reproduction steps, the test environment and results with your change. Use sample projects in screenshots. Preserve dependency licenses, source references and corresponding source when updating dependencies.

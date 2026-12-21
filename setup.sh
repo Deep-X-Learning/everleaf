@@ -9,8 +9,8 @@ python3 "$installer" verify
 read -r -p 'HTTPS hostname (e.g. papers.example.org, no port): ' host
 read -r -p 'Administrator email: ' owner
 read -r -p "New directory [$HOME/everleaf-site]: " dest
-read -r -p 'Loopback port [14159]: ' port
+read -r -p 'Loopback port [18473]: ' port
 read -r -p 'Enable a persistent systemd user service? [y/N] ' enable
-args=(install --host "$host" --owner "$owner" --dest "${dest:-$HOME/everleaf-site}" --port "${port:-14159}")
+args=(install --host "$host" --owner "$owner" --dest "${dest:-$HOME/everleaf-site}" --port "${port:-18473}")
 case "$enable" in y|Y|yes|YES) args+=(--enable);; esac
 exec python3 "$installer" "${args[@]}"

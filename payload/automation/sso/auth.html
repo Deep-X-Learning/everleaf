@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN" data-mode="__MODE__">
+<html lang="en" data-mode="__MODE__">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" type="image/svg+xml" sizes="any" href="/static/assets/everleaf-tab.svg">
-<title>账户</title>
+<title>Account</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f8f9fa;color:#1b222c;font:16px/1.5 system-ui,sans-serif}
 a{color:#086b50;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
@@ -44,28 +44,30 @@ details{text-align:center;margin-top:18px}summary{cursor:pointer;color:#087643;t
 #send-code:disabled{color:#606c7e;border-color:#c3cbd5;background:#f2f4f6;cursor:default}
 #code-help{font-size:13px;line-height:1.5;margin:6px 0 18px;color:#495365}
 #code-help[data-error]{color:#b02d36}
+#auth-language{display:block;margin:16px auto 0;width:auto;padding:4px 8px;background:transparent;color:#086b50;font-size:14px;border:0;text-decoration:underline;cursor:pointer}
 </style>
 <header class="workspace login"><img src="/static/assets/everleaf.svg" alt="Everleaf"></header>
 <main><article>
-<h1><span class="login">登录课题组工作区</span><span class="register">注册</span></h1><p class="identity"><span class="login">课题组工作区账号与 Overleaf 官网账号不互通</span><span class="register">创建课题组工作区账号，请使用独立密码</span></p>
+<h1><span class="login">Sign in to Everleaf</span><span class="register">Register</span></h1><p class="identity"><span class="login">Use your workspace account. Overleaf accounts are separate.</span><span class="register">Create a workspace account with a unique password.</span></p>
 <form method="post">
-<label for="email">邮箱地址</label><input id="email" name="email" autocomplete="username" type="email" maxlength="254" required>
+<label for="email">Email address</label><input id="email" name="email" autocomplete="username" type="email" maxlength="254" required>
 <div class="register">
-<label for="signup-code">邮箱验证码</label>
-<div class="verify-line"><input id="signup-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="6 位数字" aria-describedby="code-help" disabled>
-<button type="button" id="send-code">获取验证码</button></div>
-<div id="code-help" role="status">验证码 10 分钟内有效。</div>
+<label for="signup-code">Email verification code</label>
+<div class="verify-line"><input id="signup-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="6 digits" aria-describedby="code-help" disabled>
+<button type="button" id="send-code">Send code</button></div>
+<div id="code-help" role="status">The code expires in 10 minutes.</div>
 </div>
-<label for="pwd">密码</label><div class="password"><input id="pwd" name="password" type="password" minlength="8" autocomplete="current-password" required>
-<button id="eye" type="button" aria-label="显示密码" aria-pressed="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="12" rx="10" ry="6.5"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg></button></div>
-<div class="register"><small>至少 8 个字符，最多 72 个。请避免常见密码。</small><label for="note">申请说明（选填）</label><textarea id="note" rows="2" maxlength="300" placeholder="例如姓名、课题组或使用目的"></textarea><aside>管理员会看到邮箱和申请说明。审批通过后即可使用独立工作区。</aside></div>
-<p role="alert" id="err"></p><button id="submit" type="submit"><span class="login">登录</span><span class="register">注册并提交申请</span></button>
-<div class="login" style="text-align:center;margin-top:18px;font-size:14px"><a href="/user/password/reset">忘记密码？</a></div></form>
-<footer><span class="login">还没有账号？ <a href="/register">注册</a></span><span class="register">已有账号？ <a href="/login">登录</a></span> · <a href="https://github.com/Deep-X-Learning/everleaf" target="_blank" rel="noopener noreferrer">源代码</a></footer>
-</article></main>
+<label for="pwd">Password</label><div class="password"><input id="pwd" name="password" type="password" minlength="8" autocomplete="current-password" required>
+<button id="eye" type="button" aria-label="Show password" aria-pressed="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="12" rx="10" ry="6.5"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg></button></div>
+<div class="register"><small>Use 8–72 characters. Avoid common passwords.</small><label for="note">Note to the administrator (optional)</label><textarea id="note" rows="2" maxlength="300" placeholder="Your name, research group or intended use"></textarea><aside>The administrator will see your email and note. Your workspace becomes available after approval.</aside></div>
+<p role="alert" id="err"></p><button id="submit" type="submit"><span class="login">Sign in</span><span class="register">Request access</span></button>
+<div class="login" style="text-align:center;margin-top:18px;font-size:14px"><a href="/user/password/reset">Forgot your password?</a></div></form>
+<footer><span class="login">New to Everleaf? <a href="/register">Register</a></span><span class="register">Already registered? <a href="/login">Sign in</a></span> · <a href="https://github.com/Deep-X-Learning/everleaf" target="_blank" rel="noopener noreferrer">Source code</a></footer>
+</article><button type="button" id="auth-language" lang="zh-CN">简体中文</button></main>
+<script src="/static/js/auth-language.js"></script>
 <script>
 const mode=document.documentElement.dataset.mode,form=document.querySelector('form'),btn=document.querySelector('#submit');
-document.title=(mode==='login'?'登录 · 课题组 LaTeX 工作区':'注册');
+document.title=(mode==='login'?authText("Sign in · Everleaf"):authText("Register"));
 if(mode==='register')document.querySelector('.workspace').remove();
 if(mode==='register'){
  pwd.autocomplete='new-password';
@@ -79,10 +81,10 @@ if(mode==='register'){
    const until=cooldowns.get(email.value.trim().toLowerCase())||0;
    const left=Math.max(0,Math.ceil((until-Date.now())/1000));
    send.disabled=sending||left>0;
-   send.textContent=sending?'发送中…':left?left+' 秒后重发':until?'重新获取':'获取验证码';
+   send.textContent=sending?authText("Sending…"):left?authText('Resend in {n}s').replace('{n}',left):until?authText("Resend code"):authText("Send code");
    if(left)timer=setTimeout(tick,1000);
  }
- email.addEventListener('input',()=>{tick();code.value='';err.textContent='';status('验证码只适用于接收它的邮箱。')});
+ email.addEventListener('input',()=>{tick();code.value='';err.textContent='';status(authText("The code is valid only for the address it was sent to."))});
  send.onclick=async()=>{
   if(btn.disabled||send.disabled||!email.reportValidity())return;
   const target=email.value.trim();
@@ -91,19 +93,19 @@ if(mode==='register'){
    const res=await fetch('/account/register-code',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:target})});
    const data=await res.json();
    if(data.retryAfter)cooldowns.set(target.toLowerCase(),Date.now()+data.retryAfter*1000);
-   if(!res.ok||!data.sent)throw Error(data.error||'发送失败，请稍后重试。');
-   status('已发送，请查收邮件。验证码 10 分钟内有效，未收到请检查垃圾邮件。');
+   if(!res.ok||!data.sent)throw Error(authError(data.error)||authText("Could not send the code. Please try again later."));
+   status(authText("Check your inbox and spam folder. The code expires in 10 minutes."));
    code.value='';code.focus();
-  }catch(e){status(e instanceof SyntaxError?'发送失败，请稍后重试。':e.message,true)}
+  }catch(e){status(e instanceof SyntaxError?authText("Could not send the code. Please try again later."):e.message,true)}
   finally{sending=false;email.readOnly=false;btn.disabled=false;tick()}
  };
 }
-eye.onclick=()=>{const show=pwd.type==='password';pwd.type=show?'text':'password';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'隐藏密码':'显示密码')};
+eye.onclick=()=>{const show=pwd.type==='password';pwd.type=show?'text':'password';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?authText("Hide password"):authText("Show password"))};
 form.onsubmit=async e=>{
  e.preventDefault();if(btn.disabled)return;btn.disabled=true;err.textContent='';
  try{
  const res=await fetch('/account/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:form.elements.email.value,password:pwd.value,note:note.value,code:form.elements.code.value})});
- const data=await res.json();if(!res.ok||!data.authenticated)throw Error(data.error||'请重试');
+ const data=await res.json();if(!res.ok||!data.authenticated)throw Error(authError(data.error)||authText("Please try again."));
  const params=new URLSearchParams(location.search),project=params.get('project');
  if(mode==='login' && params.has('legacy')){
    location.replace('/?project='+encodeURIComponent(params.get('legacy'))+location.hash);
@@ -114,6 +116,6 @@ form.onsubmit=async e=>{
    return;
  }
  location.replace(mode==='login'?(/^#share=[a-f0-9]{64}$/.test(location.hash)?'/'+location.hash:'/#projects'):'/account')
- }catch(e){err.textContent=e instanceof SyntaxError?'登录页面已过期，请刷新后重试。':e.message;btn.disabled=false}
+ }catch(e){err.textContent=e instanceof SyntaxError?authText("This page expired. Reload and try again."):e.message;btn.disabled=false}
 }
 </script></html>

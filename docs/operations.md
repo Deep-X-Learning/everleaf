@@ -1,30 +1,32 @@
-# 部署与运维
+# Deployment and operations
 
-[返回安装指南](../README.zh-CN.md) · [安全边界](../SECURITY.md)
+**English** · [简体中文](operations.zh-CN.md)
 
-## 脚本安装
+[Installation](../README.md) · [Security](../SECURITY.md)
 
-按 README 准备系统依赖和 uv。在源码根目录执行，示例使用内网域名和默认端口。替换邮箱和域名。安装路径必须在源码目录外，不能存在，不能含空格。域名会写入账号、邮件、前端连接器和服务端配置，安装后仅修改反向代理无法换域名。
+## Scripted installation
+
+Prepare the host and uv as described in the README. Run the commands below from the checkout as the dedicated service user. Replace the example email and hostname. Use a new, short directory outside the checkout without spaces. The installer embeds the hostname in the application, mail and connector configuration. Changing the proxy alone will not migrate a domain.
 
 ~~~bash
 bash setup.sh verify
 bash setup.sh install --dest "$HOME/everleaf-site" \
-  --host papers.test --owner admin@example.org --port 14159 --enable
+  --host papers.test --owner admin@example.org --port 18473 --enable
 bash setup.sh check "$HOME/everleaf-site"
 ~~~
 
-可以让密钥管理器将一行随机密码通过管道传入 `bash setup.sh install ...`。不要把密码写进命令行、Git 或部署日志。新密码为 8–72 个字符，支持英文字母、数字和指定符号，不允许空格、邮箱用户名或与邮箱过于相似的密码。建议使用随机生成的 20 位以上密码。
+The installer accepts one line from a secret manager on standard input. Keep passwords out of arguments, logs and Git. Use a unique password of 8–72 characters, preferably 20 or more random characters. Avoid spaces, your email username and passwords similar to your address.
 
-省略 `--enable` 可以做试装。自检结束后，启动前台服务或按下面的命令为该试装启用常驻服务。先退出前台进程，并确认同名用户服务不存在。使用系统自带的 systemd 用户会话，勿用 sudo 运行安装器。
+Omit `--enable` for a trial. To enable a user service later, stop the foreground instance first and check for conflicting units. Use the service account’s own login session.
 
 ~~~bash
 site="$HOME/everleaf-site"
-systemctl --user enable --now "$site/everleaf-14159.service"
-systemctl --user status everleaf-14159.service --no-pager
+systemctl --user enable --now "$site/everleaf-18473.service"
+systemctl --user status everleaf-18473.service --no-pager
 bash setup.sh check "$site"
 ~~~
 
-完成 HTTPS 后从已信任证书的客户端再检查一次。分别应得到 200 和 401。请不要用忽略证书错误的选项。
+After configuring HTTPS, run these checks from a client that trusts the certificate. Replace `papers.test` with the actual hostname. Without an extra access gateway, expect 200 and 401 respectively. Keep TLS verification enabled.
 
 ~~~bash
 origin=https://papers.test
@@ -32,34 +34,38 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$origin/login"
 curl -sS -o /dev/null -w '%{http_code}\n' "$origin/api/projects"
 ~~~
 
-## 邮件与账号
+### Cloudflare Tunnel troubleshooting
 
-管理员登录、编辑和 PDF 编译无需配置发信。注册验证、添加邮箱和邮件找回密码需要发信服务。本版提供 Gmail SMTP 适配器。使用专用发信账号，开启两步验证，在该账号允许的情况下创建 16 位应用专用密码。服务机需能访问 `smtp.gmail.com:465`。
+Check the application with `bash setup.sh check "$HOME/everleaf-site"` first. Check the local connector with `systemctl is-active cloudflared` if installed as a system service, then inspect its status in the dashboard. Confirm the route targets the local HTTP port and preserves the installation hostname. Keep commands, status output and logs containing tokens private. Test the public hostname from another network. See [public deployment](../README.md#cloudflare-tunnel).
+
+## Mail and accounts
+
+An administrator can sign in and compile without mail. Registration and adding email addresses require verification codes. Email-based password recovery requires outgoing mail. This version supports Gmail SMTP. Configure a dedicated sender with two-step verification and a 16-character app password if available. Allow outbound access to `smtp.gmail.com:465`.
 
 ~~~bash
 sso="$HOME/everleaf-site/.tinyleaf/automation/sso"
 "$sso/setup-gmail"
 ~~~
 
-根据提示输入发信地址和应用密码，配置成功后用自己的测试邮箱验证收信。配置保存在 `~/.config/latex-workspace/gmail.json`，包含凭据，同一 Linux 账号共享。勿上传。成员在 `/register` 完成邮箱验证，管理员在 `/account` 审批后即可使用。管理员忘记密码时，以服务用户在交互终端运行 `"$sso/reset-password"`。指定邮箱可以重置相应账号密码。
+Enter the sender address and app password. Test delivery with your own address. The service account shares credentials across its instances in `~/.config/latex-workspace/gmail.json`. Keep this file private. Members verify their address at `/register` and wait for approval at `/account`. To reset the administrator password, run `"$sso/reset-password"` in a private interactive terminal. Pass an email argument to target a specific account.
 
-## AI 与 GitHub
+## Integrations
 
-- **个人 AI**　在可编辑项目的 Integrations 中安装插件，选择 Web API 并连接自己的服务商。默认使用标准模式。聊天订阅和 API 额度可能不同。启用前确认数据处理和付费规则。ModelScope 可在 AI assistant 中单独配置。
-- **组内共享**　管理员在 `/account` 的 Group AI services 为每个服务设置独立密钥并开启共享。单独保存密钥不会开启共享，也不会验证余额。已审批成员在可编辑项目中选择 Use group credit。服务端代为调用，关闭开关阻止后续请求。没有单独的成员额度上限，请在服务商端限制预算。
-- **可选 CLI**　Local CLI 需要用户电脑上的 Node.js 22+、对应 CLI 和登录状态，按插件提示运行本站提供的本地连接器。托管模式另需运维者按供应商条款自行准备可信、兼容的独立 Linux 可执行文件，放入 `$sso/runtimes/`，文件名为 `rg` 与所需的 `claude` 或 `codex`。服务用户必须能执行。工作进程只挂载指定文件，依赖外部 node_modules 的包装脚本不适用。先在测试项目验证审批、隔离和费用，再开放。仓库不附带商业 CLI、账户或 API 密钥。
-- **GitHub**　为论文单独准备私有仓库，使用仅授权该仓库的细粒度令牌，开启 Contents 读写。先手动备份并检查文件。项目所有者可设置每 6 小时或每天指定时区和时间检查一次。开启时以现有内容为基线，后续变更写入专用 `everleaf-…` 分支。网页关闭后服务仍需运行。定时同步不是双向合并，也不备份账号、聊天和项目权限。
+- **Personal AI.** Install the extension from Integrations in an editable project. Choose Web API and connect a provider. Review the data sent to that provider and its billing terms. Chat subscriptions and API usage may be billed separately. Configure ModelScope in AI assistant.
+- **Group credit.** On `/account`, save a dedicated key for each provider under Group AI services and enable sharing. Saving a key alone neither enables sharing nor checks the balance. Approved members can select Use group credit in editable projects. The server forwards requests. Disabling sharing blocks new requests. Set a budget with the provider because there is no separate member spending cap.
+- **CLI.** Local CLI requires Node.js 22 or later, an authenticated CLI on the user’s machine and the local connector described by the extension. For hosted execution, operators must separately supply trusted standalone Linux executables under the provider’s terms. Put `rg` and the required `claude` or `codex` in `$HOME/everleaf-site/.tinyleaf/automation/sso/runtimes/` and grant the service account execute permission. The worker mounts specific files. Wrappers relying on external node_modules will not work. Test approval, isolation and billing before enabling access. The repository includes no commercial CLI or API credentials.
+- **GitHub.** Create a dedicated private repository and grant a fine-grained token Contents read/write access only there. Back up manually and inspect the files first. Owners can schedule checks every six hours or once daily in a selected time zone. Enabling sync establishes a baseline. Later changes go to a dedicated `everleaf-…` branch. Keep the server running even when the browser is closed. This is a one-way project backup. Accounts, chat and sharing permissions require a full instance backup.
 
-## 停服、备份与恢复
+## Backup and recovery
 
 ~~~bash
-unit=everleaf-14159.service
+unit=everleaf-18473.service
 systemctl --user stop "$unit"
 ~~~
 
-在停服状态对整个安装目录做受控的加密备份，保留权限、隐藏文件和符号链接。包含 Welcome、`.tinyleaf/config`、`.tinyleaf/automation/sso/state` 下的账号库、成员项目和历史。另备份邮件配置、反向代理配置、用户服务文件。加密密钥 `github-sync.key` 和 `group-ai.key` 如存在需妥善保管，丢失时要重新配置相应凭据。不要把备份放在源码、Web 根目录或共享项目中。
+While the service is stopped, encrypt a backup of the entire installation directory, preserving permissions, hidden files and symlinks. Include Welcome, `.tinyleaf/config` and `.tinyleaf/automation/sso/state` with accounts, member projects and history. Back up mail settings, proxy or tunnel configuration and user service files separately. Protect `github-sync.key` and `group-ai.key` if present. Losing them requires reconfiguring credentials. Store backups outside the checkout, web root and shared projects.
 
-恢复先在无外发权限的受控环境演练，避免重复执行同步任务。使用相同绝对路径和服务用户，恢复文件所有权、uv 管理的 Python 3.10 及原版本运行环境。确认域名和端口后启动。
+Rehearse restoration with outbound traffic blocked to prevent duplicate sync tasks. Restore the same paths, service user, file ownership, uv-managed Python 3.10 and runtime versions. Check the hostname and port before restarting.
 
 ~~~bash
 systemctl --user daemon-reload
@@ -67,21 +73,21 @@ systemctl --user start "$unit"
 bash setup.sh check "$HOME/everleaf-site"
 ~~~
 
-逐项确认管理员、普通成员、历史、分享撤销、PDF 编译和定时任务。新装回滚可恢复之前的代理配置，再运行 `systemctl --user disable --now everleaf-14159.service`。保留实例目录。已有实例升级前先做可恢复备份并核对版本差异，本安装器不执行原地升级或数据库迁移。
+Verify administrator and member access, history, link revocation, compilation and scheduled tasks. To roll back a new deployment, restore the previous proxy configuration or remove the new tunnel route, then run `systemctl --user disable --now everleaf-18473.service`. Keep the instance directory. Before upgrading, test a backup and review version differences. The installer does not perform in-place upgrades or database migrations.
 
-## 排错
+## Troubleshooting
 
-| 现象 | 处理 |
+| Symptom | Check |
 | --- | --- |
-| `uv` 不可见 | 将 `$HOME/.local/bin` 加入 PATH，以同一服务用户运行 `uv python install 3.10` |
-| bubblewrap 权限错误 | 检查主机是否允许非特权用户命名空间和系统提供的 bwrap 配置。受限容器或 AppArmor 策略可能阻止启动，选择兼容主机或请管理员配置最小范围策略，不要全局关闭安全机制 |
-| systemd 无法连接用户总线 | 使用真实登录会话，确认用户服务可用，或先省略 `--enable` 前台运行 |
-| 路径或端口错误 | 选短的新路径，检查 `ss -ltn`，同时调整端口、代理和服务名。失败的安装目录保留供排查 |
-| 登录后跳回、403 | 核对安装域名、DNS、证书信任、HTTPS、Host 和 Origin，确保未直接访问后端 |
-| 缺包、中文字体错误 | 检查编译日志，安装缺失的系统 TeX 包，中文可尝试 XeLaTeX 和已安装字体 |
-| 无法收到验证码 | 检查发信账号、应用密码、出站 SMTP、垃圾箱及发信限制 |
-| 启动失败或 502 | 检查安装目录下 smoke.log 和下方用户服务日志，分享前移除路径、身份、令牌和项目内容 |
+| uv missing | Add `$HOME/.local/bin` to PATH. Install managed Python 3.10 as the service user |
+| bubblewrap denied | Check user namespaces, container restrictions and AppArmor policies. Use a compatible host or narrowly scoped administrator policy. Keep isolation enabled |
+| User bus unavailable | Log in directly as the service user or omit `--enable` and run in the foreground |
+| Path or port rejected | Use a short, new path and check `ss -ltn`. Update the proxy and unit name with the port |
+| Login loops or 403 | Check DNS, certificate trust, HTTPS, Host and Origin against the configured hostname |
+| Missing TeX packages or fonts | Read compile logs. Install the required packages and fonts. For Chinese, try XeLaTeX |
+| Missing verification email | Check sender credentials, outbound SMTP, spam folders and delivery limits |
+| Startup failure or 502 | Inspect smoke.log in the installation directory and the user service logs below. Redact private information before sharing |
 
 ~~~bash
-journalctl --user -u everleaf-14159.service -n 80 --no-pager
+journalctl --user -u everleaf-18473.service -n 80 --no-pager
 ~~~

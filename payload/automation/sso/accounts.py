@@ -104,19 +104,19 @@ def digest(value):
 def password_ok(p):
     return isinstance(p,str) and 8<=len(p)<=128 and bool(p.strip()) and p.isprintable()
 
-def new_password_error(p,email):
+def new_password_error(p,email, *, english=False):
     if not isinstance(p,str) or not 8<=len(p)<=72:
-        return '新密码长度须为 8–72 个字符。'
+        return ('Use 8–72 characters for your password.' if english else '新密码长度须为 8–72 个字符。')
     symbols='@#$%^&*()-_=+[]{};:<>/?!£€.,'
     if any(not (c.isascii() and c.isalnum()) and c not in symbols for c in p):
-        return '请使用英文字母、数字或以下符号，不含空格：'+symbols
+        return ('Use letters, digits or these symbols without spaces: ' if english else '请使用英文字母、数字或以下符号，不含空格：')+symbols
     if email in p or email.partition('@')[0] in p or p in email:
-        return '新密码不能包含邮箱地址或邮箱用户名。'
+        return ('Avoid using your email address or username in your password.' if english else '新密码不能包含邮箱地址或邮箱用户名。')
     counts=Counter(p.lower())
     for part in {email.lower(),*email.lower().split('@'),*re.split(r'\W+',email.lower())}:
         matches=sum((counts & Counter(part)).values())
         if 2*matches>0.7*(len(p)+len(part)):
-            return '新密码与邮箱过于相似，请换一个密码。'
+            return ('Choose a password less similar to your email address.' if english else '新密码与邮箱过于相似，请换一个密码。')
     return None
 
 def hash_if_valid(encoded,password,new):

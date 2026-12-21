@@ -14,7 +14,7 @@ from tinyleaf import __version__, registry
 from tinyleaf.server import run_server
 
 DEFAULT_CONFIG_DIR = os.path.join(os.path.expanduser("~"), ".config", "tinyleaf")
-DEFAULT_PORT = 14159
+DEFAULT_PORT = 18473
 DEFAULT_HOST = "127.0.0.1"
 
 # hmac.compare_digest rejects non-ASCII str values, and very short tokens are

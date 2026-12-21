@@ -7,7 +7,7 @@ email=sys.argv[1].strip().lower()
 if not accounts.EMAIL.fullmatch(email):sys.exit('Invalid owner email')
 while True:
     password=getpass.getpass('New owner password: ') if sys.stdin.isatty() else sys.stdin.readline().rstrip('\r\n')
-    error=accounts.new_password_error(password,email)
+    error=accounts.new_password_error(password,email,english=True)
     if not error and sys.stdin.isatty() and password!=getpass.getpass('Confirm password: '):
         error='Passwords do not match.'
     if not error:break

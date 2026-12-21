@@ -143,7 +143,7 @@ if __name__=='__main__':
     install_parser=sub.add_parser('install')
     install_parser.add_argument('--dest',type=Path,required=True)
     install_parser.add_argument('--host',required=True)
-    install_parser.add_argument('--port',type=int,default=14159)
+    install_parser.add_argument('--port',type=int,default=18473)
     install_parser.add_argument('--owner',required=True)
     install_parser.add_argument('--enable',action='store_true')
     args=parser.parse_args()

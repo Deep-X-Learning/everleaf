@@ -1,8 +1,17 @@
-# 安全说明
+# Security
 
-Everleaf 面向互相信任的小组。管理员项目的 TeX 编译在服务账号下执行。成员工作进程通过 bubblewrap 隔离。请在独立主机或虚拟机中使用专用普通账号，不要在该账号下保存个人资料、SSH 密钥或其他服务凭据。隔离检查失败时停止部署。不要编译来源不明的项目。
+**English** · [简体中文](SECURITY.zh-CN.md)
 
-- 只对外提供 HTTPS，后端监听回环地址。谨慎审批成员，定期检查共享链接和编辑权限。只读链接可能暴露项目源码。
-- 使用专用、最小权限的外部服务凭据。启用 AI 前确认可将论文内容发送给所选服务商。为共享额度设置供应商预算并检查账单。
-- 保护实例目录和备份。不要将它们放入源码仓库。泄露凭据时立即在对应服务撤销，检查访问记录并更新配置。
-- 报告安全问题时请使用仓库 Security 页的私密报告渠道（如已开启），或私下联系维护者。请勿公开真实账号、论文、可复现的攻击细节、令牌或完整日志。
+## Trust boundary
+
+Everleaf is intended for trusted collaborators. Administrator projects compile as the service user. Member workers run in bubblewrap. Use a dedicated Linux account on a separate host or virtual machine. Keep personal SSH keys, unrelated documents and credentials for other services out of the account. Stop installation if the isolation test fails. Only compile projects from trusted sources.
+
+## Operating a site
+
+- Expose the HTTPS proxy only. Bind the application to loopback. Review membership, edit permissions and link sharing regularly. Viewer links can expose source files.
+- Use dedicated, narrowly scoped credentials for external integrations. Obtain permission before sending manuscript content to an AI provider. Set spending controls with the provider.
+- Restrict access to the installation directory and backups. Keep both out of Git. If a credential leaks, revoke it with the provider, check access logs and replace the credential.
+
+## Reporting a vulnerability
+
+Use the repository’s private vulnerability reporting option under Security if available, or contact the maintainers privately. Include the affected revision and a minimal reproduction with synthetic data. Keep credentials, paper content, raw logs and sensitive reproduction details out of public issues.

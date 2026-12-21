@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/svg+xml" sizes="any" href="/static/assets/everleaf-tab.svg">
-<title>重置密码 · 课题组 LaTeX 工作区</title>
+<title>Reset password · Everleaf</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f8f9fa;color:#1b222c;font:16px/1.5 system-ui,sans-serif}
 header{padding:41px 32px 9px}header img{display:block;width:142px;height:64px;object-fit:contain}
@@ -25,63 +25,65 @@ nav{align-items:center;font-size:15px}
 #error{color:#a5252c;text-align:left;font-size:14px;padding:10px 12px;background:#fff1f1;border-radius:6px}
 #error:empty{display:none}
 @media(max-width:575px){header{padding:32px 0 24px}header img{width:133px;height:60px;margin:auto}main{padding:32px 16px}}
+#auth-language{display:block;margin:16px auto 0;width:auto;padding:4px 8px;background:transparent;color:#086b50;font-size:14px;border:0;text-decoration:underline;cursor:pointer}
 </style>
 <header><img src="/static/assets/everleaf.svg" alt="Everleaf"></header>
-<main aria-labelledby="heading"><small>课题组 LaTeX 工作区 · 本站账号</small>
-<h1 id="heading" aria-live="polite">重置密码</h1><p id="info">输入注册邮箱，我们会发送密码重置链接。</p>
+<main aria-labelledby="heading"><small>Everleaf workspace account</small>
+<h1 id="heading" aria-live="polite">Reset password</h1><p id="info">Enter your account email to receive a password reset link.</p>
 <form method="post" hidden>
-<label id="address">邮箱地址<input id="email" type="email" autocomplete="email" required maxlength="254"></label>
+<label id="address">Email address<input id="email" type="email" autocomplete="email" required maxlength="254"></label>
 <div id="fields" hidden>
-<label>新密码<input id="first" type="password" minlength="8" autocomplete="new-password" required disabled></label>
-<label>确认新密码<input id="second" type="password" minlength="8" autocomplete="new-password" required disabled></label>
+<label>New password<input id="first" type="password" minlength="8" autocomplete="new-password" required disabled></label>
+<label>Confirm new password<input id="second" type="password" minlength="8" autocomplete="new-password" required disabled></label>
 </div>
-<button type="submit" id="submit">发送重置链接</button></form>
+<button type="submit" id="submit">Send reset link</button></form>
 <p role="alert" id="error"></p>
-<nav><a href="/user/password/reset" hidden id="retry">重新申请链接</a>
-<a href="/login">返回登录</a></nav></main>
+<nav><a href="/user/password/reset" hidden id="retry">Request a new link</a>
+<a href="/login">Back to sign in</a></nav><button type="button" id="auth-language" lang="zh-CN">简体中文</button></main>
+<script src="/static/js/auth-language.js"></script>
 <script>
 const by=id=>document.getElementById(id),form=document.querySelector('form'),btn=by('submit');
 const token=location.hash.slice(1);
 if(token)history.replaceState(null,'',location.pathname);
 function show(title,info){
- document.title=title+' · 课题组 LaTeX 工作区';by('heading').textContent=title;by('info').textContent=info;form.hidden=true;
+ document.title=title+' · Everleaf';by('heading').textContent=title;by('info').textContent=info;form.hidden=true;
 }
 async function post(path,data){
  const res=await fetch('/account/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
  const result=await res.json();
- if(!res.ok)throw new Error(result.error||'请稍后重试。');
+ if(!res.ok)throw new Error(authError(result.error)||authText("Please try again later."));
  return result;
 }
 async function start(){
  if(token){
-  show('正在检查链接','请稍候…');
+  show(authText("Checking link"),authText("Please wait…"));
   try{await post('reset-check',{token})}
-  catch(e){show('链接无法使用',e.message);by('retry').hidden=false;return}
-  show('设置新密码','至少 8 个字符，最多 72 个。请避免常见密码。');
+  catch(e){show(authText("Link unavailable"),e.message);by('retry').hidden=false;return}
+  show(authText("Set a new password"),authText("Use 8–72 characters. Avoid common passwords."));
   by('email').disabled=true;by('address').hidden=true;by('fields').hidden=false;
-  by('first').disabled=by('second').disabled=false;btn.textContent='重置密码';
+  by('first').disabled=by('second').disabled=false;btn.textContent=authText("Reset password");
  }else if(!__MAIL__){
-  by('info').textContent='邮件服务尚未启用。提交注册邮箱后，请联系课题组管理员核实身份并领取重置链接。';
-  btn.textContent='申请重置链接';
+  by('info').textContent=authText("Email delivery is unavailable. Submit your account email, then contact the administrator to verify your identity and obtain a reset link.");
+  btn.textContent=authText("Request reset link");
  }
  form.hidden=false;
 }
 form.onsubmit=async e=>{
  e.preventDefault();if(btn.disabled)return;
  const caption=btn.textContent;
- btn.disabled=true;btn.textContent=token?'正在重置…':'正在提交…';by('error').textContent='';
+ btn.disabled=true;btn.textContent=token?authText("Resetting…"):authText("Submitting…");by('error').textContent='';
  try{
   if(token){
-   if(by('first').value!==by('second').value)throw Error('两次输入的密码不一致。');
+   if(by('first').value!==by('second').value)throw Error(authText("Passwords do not match."));
    const result=await post('reset',{token,password:by('first').value});
-   form.reset();show('密码已重置',result.otherAccount?'已退出被重置账号的全部会话。此浏览器仍登录着另一个账号，请先退出该账号再登录。':'原有登录会话已退出，请用新密码登录。');
-   if(result.otherAccount){const link=document.querySelector('a[href="/login"]');link.href='/';link.textContent='返回当前账号'}
+   form.reset();show(authText("Password reset"),result.otherAccount?authText("All sessions for this account have ended. Sign out of the other account in this browser before signing in again."):authText("Previous sessions have ended. Sign in with your new password."));
+   if(result.otherAccount){const link=document.querySelector('a[href="/login"]');link.href='/';link.textContent=authText("Return to current account")}
   }else{
    const result=await post('forgot',{email:by('email').value});
-   if(result.delivery==='email')show('请查收邮件','若该邮箱关联了本站账号，你会收到一封邮件。请在 30 分钟内打开邮件中的重置链接。');
-   else show('申请已提交','请联系课题组管理员核实身份。管理员本人的密码可通过服务器终端重置。');
+   if(result.delivery==='email')show(authText("Check your email"),authText("If this address belongs to an account, you will receive a reset link. Open it within 30 minutes."));
+   else show(authText("Request submitted"),authText("Contact your administrator to verify your identity. Administrators can reset their own password on the server."));
   }
- }catch(e){by('error').textContent=e instanceof TypeError?'网络连接失败，请重试。':e.message;if(token && e.message.includes('失效'))by('retry').hidden=false}
+ }catch(e){by('error').textContent=e instanceof TypeError?authText("Connection failed. Try again."):e.message;if(token && /失效|expired/i.test(e.message))by('retry').hidden=false}
  finally{btn.disabled=false;btn.textContent=caption}
 };
 start();
