@@ -48,7 +48,7 @@ Create a dedicated user if needed with `sudo adduser everleaf`. Log in as that u
 
 ~~~bash
 pipx install uv
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="${PIPX_BIN_DIR:-$HOME/.local/bin}:$PATH"
 uv python install 3.10
 /usr/bin/bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 -- /usr/bin/true
 ~~~

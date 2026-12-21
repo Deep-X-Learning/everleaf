@@ -22,8 +22,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends bubblewrap latexmk texlive-latex-extra texlive-fonts-recommended ghostscript openssl
           pipx install --force uv==0.13.1
-          "$HOME/.local/bin/uv" python install 3.10
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "${PIPX_BIN_DIR:-$HOME/.local/bin}/uv" python install 3.10
+          echo "${PIPX_BIN_DIR:-$HOME/.local/bin}" >> "$GITHUB_PATH"
           node tools/checks/node_modules/playwright-core/cli.js install --with-deps chromium
       - name: Exercise installation, browser and collaboration
         run: bash tests/install.sh
