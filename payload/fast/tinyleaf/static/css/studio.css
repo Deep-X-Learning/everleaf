@@ -1,0 +1,164 @@
+/* Single-author desktop workspace. Keep editor themes for the editable page. */
+.desk {
+ --nav:#202c40; --rail:#263449; --slate:#35455e; --bar:#303f56;
+ --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,"PingFang SC",sans-serif;
+ --mono:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
+ --sidebar-width:clamp(225px,18vw,295px); --toolbar-height:48px; --statusbar-height:25px;
+ --radius:5px; --leaf:#158558;
+}
+.desk :focus-visible {outline:2px solid #46bda0;outline-offset:-2px}
+.desk .desk-icon {width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round;flex:none}
+.desk .desk-action {display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;height:30px;min-width:29px;border:0;background:none;color:inherit}
+.desk .desk-action:hover,.desk .desk-action[aria-expanded=true]:not(#desk-outline){background:#8195b33b}
+.desk #toolbar {background:var(--nav);border:0;gap:12px;padding:0 16px 0 10px;color:white}
+.desk #toolbar .toolbar-sep,.desk #btn-home img,.desk #btn-sidebar-status-toggle {display:none}
+.desk #btn-home {display:flex;align-items:center;font:600 20px Georgia,serif;letter-spacing:-.4px;cursor:default!important}
+.desk #btn-home:before {content:"";width:28px;height:31px;background:url('/static/assets/logo.svg') center/34px no-repeat}
+.desk #toolbar-project-name {position:absolute;left:50%;transform:translateX(-50%);max-width:32%;pointer-events:none}
+.desk #project-name {font-size:15px!important;color:#fff!important;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.desk #toolbar .icon-btn,.desk #btn-save {color:#dfe7f1;border:none;background:transparent;height:30px}
+.desk #btn-save {display:flex;align-items:center;gap:7px;font-weight:500;font-size:13px}
+.desk #btn-save svg{color:#7ce3b3;width:19px;height:19px}
+.desk #toolbar .icon-btn:hover,.desk #btn-save:hover {background:#41536c}
+.desk #layout-switcher {border:1px solid #536279;margin:0!important;border-radius:6px}
+.desk .layout-btn {height:27px;padding:0 8px;color:#b8c7da;border-color:#536279}
+.desk .layout-btn.active,.desk .layout-btn:hover {background:#465b78;color:white}
+.desk .layout-btn svg {width:17px}
+.desk-menu {position:fixed;z-index:120;background:var(--bg);color:var(--text);min-width:182px;max-height:80vh;overflow:auto;padding:12px;border:1px solid var(--border);border-radius:9px;box-shadow:0 8px 30px #10203b40}
+.desk-menu:not([hidden]) {display:flex;flex-direction:column;gap:7px}
+.desk-menu>.desk-text {color:var(--text-dim);font-size:12px;font-weight:600}
+.desk-menu #auto-compile-label{padding:6px 2px;gap:7px!important;font-size:13px!important}
+.desk-menu button.sm {padding:7px 9px;text-align:left}
+.desk-menu #main-file-select {max-width:280px}
+.desk .sidebar-tabs {background:var(--rail);width:44px;display:flex;flex-direction:column;align-items:center;border:0;gap:5px;padding-top:6px}
+.desk .sidebar-tab,.desk .sidebar-tab.active {flex:none;border:none;font-size:0;padding:0;display:grid;place-items:center;width:36px;height:36px;color:#c1cfe2;border-radius:6px}
+.desk .sidebar-tab .desk-icon {width:19px;height:19px}
+.desk .sidebar-tab:is(:hover,.active) {background:#465976;color:#fff}
+.desk .sidebar-tab.active {box-shadow:inset 0 -2px #62d4aa}
+.desk #tab-git{order:5}
+.desk #tab-outline{order:2}
+.desk #tab-search{order:3}
+.desk #sidebar {
+ --bg:#28374d;--bg-card:var(--slate);--bg-hover:#455872;--border:#51637d;
+ --text:#f4f7fc;--text-dim:#ced9eb;--accent:#94edc6;--green:#8ce9ba;--red:#ffa1a1;
+ background:var(--slate);border:0;scrollbar-color:#63748b transparent;scrollbar-width:thin;
+}
+.desk #sidebar:not(.collapsed){min-width:213px;max-width:32vw}
+.desk #sidebar .sidebar-section{display:flex;flex-direction:column;flex:1;overflow:hidden;border:0}
+.desk #sidebar .sidebar-header,.desk #desk-outline {
+ color:white;font-weight:600;font-size:13px;letter-spacing:0;text-transform:none;
+ height:42px;padding:0 10px;flex:none;background:#303f56;border-radius:0;
+}
+.desk #desk-outline {height:36px;justify-content:flex-start;gap:6px;border-block:1px solid #283549}
+.desk #desk-outline:hover {background:#40516b}
+.desk #sidebar.paired #sidebar-files {flex:1.3;min-height:115px}
+.desk #sidebar.paired.fold-outline #sidebar-outline {flex:0 0 36px}
+.desk #sidebar.paired.fold-outline #desk-outline svg {transform:rotate(-90deg)}
+.desk .sidebar-actions{gap:0}
+.desk #sidebar .sidebar-actions button {padding:4px;width:23px;height:25px}
+.desk #artifact-count {display:none}
+.desk #sidebar #file-tree,.desk #outline-tree {padding:5px 0;scrollbar-width:thin}
+.desk .file-item,.desk .tree-dir-header,.desk .outline-item {font:13px/20px var(--font);padding-block:4px;color:#e4edf9;letter-spacing:.05px}
+.desk .file-item.active {background:#107b55;color:white}
+.desk .file-item:before,.desk .tree-dir-header .arrow:after {content:"";display:inline-block;vertical-align:-2px;margin-right:8px;width:14px;height:15px;background:currentColor;opacity:.9;mask:var(--shape) center /contain no-repeat}
+.desk .file-item {--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 1h9l5 5v15H3zM12 1v6h5M6 11h8M6 15h6'/%3E%3C/svg%3E")}
+.desk .tree-dir-header .arrow {width:31px;gap:5px;transform:none;vertical-align:middle}
+.desk .tree-dir-header .arrow svg {flex:none}
+.desk .tree-dir-header .arrow.open svg {transform:rotate(90deg)}
+.desk .tree-dir-header .arrow:after {margin:0;flex:none;color:#d4dfef;--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M1 4Q1 2 3 2h5l2 3h7q2 0 2 2v10H1Z'/%3E%3C/svg%3E")}
+.desk #outline-status:empty,.desk .outline-filetag,.desk .outline-linenum{display:none}
+.desk .outline-item {font-size:12.5px;padding-block:3px;align-items:center}
+.desk .outline-item:before{content:"";width:5px;height:5px;border:1px solid #a6b5cc;border-top:0;border-left:0;transform:rotate(-45deg);margin:0 6px 0 2px}
+.desk .outline-item.active {color:white;background:#4b617e;box-shadow:inset 3px 0 #66d7ad}
+.desk #resize-sidebar {width:4px;background:var(--rail)}
+.desk .writebar,.desk #pdf-toolbar {display:flex;align-items:center;gap:3px;height:42px;flex:none;padding:0 9px;overflow-x:auto;scrollbar-width:none}
+.desk .writebar {background:var(--bg-card);border-bottom:1px solid var(--border);color:var(--text)}
+.desk .writebar>* {flex:none}
+.desk .writebar .code-title {display:inline-flex;align-items:center;gap:7px;font-weight:600;font-size:13px;padding:0 10px 0 3px;margin-right:2px;border-right:1px solid var(--border)}
+.desk .writebar .code-title svg{color:var(--accent)}
+.desk .desk-line{height:17px;width:1px;margin:0 4px;background:var(--border)}
+.desk .bold .desk-icon {stroke-width:2.8}
+.desk .math {font:600 17px Georgia,serif}
+.desk .writebar .find{margin-left:auto}
+.desk #editor-breadcrumb {display:none}
+.desk #editor-tabs {min-height:0;background:var(--bg-card);border-bottom:1px solid var(--border);scrollbar-width:thin}
+.desk .editor-tab {height:34px;font:12px var(--font);border:0;border-right:1px solid var(--border);padding-inline:12px}
+.desk .editor-tab.active {box-shadow:inset 0 -2px var(--leaf);background:var(--bg);color:var(--text)}
+.desk #editor-container .cm-editor .cm-scroller {font-size:inherit;line-height:1.65}
+.desk .cm-content {padding-block:12px 45vh}
+.desk .cm-line{padding-inline:11px 16px}
+.desk #editor-container .cm-editor .cm-gutters {background:var(--bg);border-right:1px solid var(--border);font-size:12px;color:var(--text-dim)}
+.desk .cm-lineNumbers .cm-gutterElement {padding-inline:9px 6px}
+.desk #editor-container .cm-editor :is(.cm-activeLine,.cm-activeLineGutter) {background:color-mix(in srgb,var(--accent) 7%,var(--bg))}
+.desk #resize-pdf{background:var(--rail);width:8px}
+.desk #resize-pdf:hover,.desk #resize-sidebar:hover {background:#557392}
+.desk .desk-arrows {display:flex;flex-direction:column;position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);border-radius:14px;background:var(--nav);color:white;padding:3px;gap:3px;box-shadow:0 2px 7px #13243b40}
+.desk .desk-arrows button {height:25px;min-width:23px;padding:2px;border-radius:50%}
+.desk #pdf-pane {border:0;background:#bcc5d2;container-type:inline-size}
+.desk #pdf-toolbar {background:var(--bar);border:0;color:white;gap:3px;--text:#fff;--text-dim:#e2e9f3}
+.desk #pdf-toolbar .sm {background:none;color:#fff;border:0;font-size:13px;padding:4px;height:28px;min-width:24px}
+.desk #pdf-toolbar .sm:hover {background:#526682}
+.desk #pdf-toolbar .toolbar-sep {display:none}
+.desk #pdf-page-input {background:#223147;border:1px solid #647893;height:24px;width:31px;color:white}
+.desk #pdf-page-nav {gap:2px}
+.desk #pdf-page-nav button.sm {font-size:10px;min-width:19px}
+.desk #pdf-toolbar .pdf-toolbar-spacer {min-width:0}
+.desk #pdf-toolbar .more svg {stroke-width:3.5}
+.desk #pdf-toolbar .desk-action{min-width:25px;padding-inline:4px}
+.desk #pdf-status {font-size:11px;overflow:hidden;text-overflow:ellipsis;max-width:70px}
+.desk #pdf-zoom-level {min-width:34px!important;font-size:12px!important}
+.desk .desk-group{display:inline-flex;align-items:center;flex:none;border-radius:16px;background:#118653;color:white;margin-right:4px}
+.desk .desk-group #btn-compile,.desk .desk-group #paper-mode {background:transparent;border:none;border-radius:16px 0 0 16px;color:white;height:30px;padding:0 10px;font-weight:600;font-size:13px}
+.desk .desk-group #paper-mode {border-radius:0 16px 16px 0;border-left:1px solid #ffffff52;padding:0 4px;font-size:12px;font-weight:500}
+.desk #paper-mode option {color:#162236;background:white}
+.desk .desk-group #btn-compile:hover,.desk .desk-group #paper-mode:hover {background:#096944}
+.desk .desk-group #btn-compile.compiling {background:#9c4c34}
+.desk #pdf-container {background:#c2cbd6;padding:16px;gap:14px}
+.desk #pdf-container canvas {border-radius:0;box-shadow:0 1px 5px #13264135}
+.desk #statusbar {background:var(--nav);color:#cfdaea;border:0;padding:0 12px;gap:7px;font-size:11px}
+.desk #statusbar .icon-btn{color:#cedbed}
+.desk #statusbar .icon-btn:hover {background:#394e6d}
+.desk #statusbar #status-left.success {color:#91edc0}
+.desk #statusbar .compile-badge.success {color:#97edc9;background:none}
+.desk #log-panel.open {height:min(24vh,180px)}
+@container (max-width:540px) {
+ .desk #pdf-toolbar #btn-pdf-zoom-fit {display:none}
+ .desk #pdf-toolbar {gap:1px;padding-inline:5px}
+}
+@container (max-width:468px) {
+ .desk #pdf-toolbar #btn-pdf-search,.desk #pdf-toolbar #btn-pdf-prev,.desk #pdf-toolbar #btn-pdf-next {display:none}
+}
+@container (max-width:389px) {
+ .desk #pdf-toolbar #pdf-zoom-level,.desk #pdf-toolbar #pdf-status,.desk #pdf-toolbar .log{display:none}
+}
+@media (max-width:1130px) {
+ .desk #sidebar:not(.collapsed){width:216px}
+ .desk .writebar .desk-action {min-width:23px;padding:0 3px}
+ .desk .writebar .code-title .desk-text {display:none}
+ .desk #project-name {font-size:13px!important}
+ .desk #toolbar-project-name {max-width:22%}
+}
+.desk #btn-home{color:#fff}
+.desk #btn-sidebar-toggle svg:not(.desk-icon){display:none}
+.desk #btn-sidebar-toggle {border-left:1px solid #4d5c73;border-radius:0;padding-left:14px}
+.desk #editor-container .cm-focused,.desk .cm-content:focus-visible{outline:none}
+.desk .outline-item:before {display:none}
+.outline-item[hidden]{display:none}
+.section-fold,.section-dot{display:inline-grid;place-items:center;width:14px;height:18px;padding:0;border:none;background:none;color:var(--text-dim);flex:none}
+.section-fold:before{content:'';width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin-top:-3px}
+.section-fold[aria-expanded=false]:before {transform:rotate(-45deg);margin:0}
+.section-dot:before{content:'';width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.7}
+.desk #sidebar .sidebar-actions {flex:0 1 auto;min-width:0;gap:1px}
+.desk #sidebar .sidebar-actions button{width:21px;padding:2px}
+.desk #sidebar .sidebar-header{padding-inline:9px}
+.desk #sidebar .sidebar-actions svg{width:14px;height:14px}
+.desk #sidebar .sidebar-actions button[hidden]{display:none}
+.desk #sidebar .sidebar-header>span {white-space:nowrap}
+.desk #pdf-pane:not(.collapsed):not(:only-child){max-width:100%}
+.desk #editor-pane:not(.hidden)~#pdf-pane{max-width:calc(100% - 290px)}
+.desk #workspace:has(#editor-pane.hidden) #pdf-pane{max-width:none}
+.desk #sidebar.paired:not(.fold-outline) #sidebar-outline{min-height:95px}
+.desk .sidebar-tab {overflow:hidden}
+.desk #sidebar .sidebar-actions button:hover {background:#536b89}
+.desk #toolbar:has(#desk-compile) #toolbar-project-name{display:none!important}
+.desk .cm-content {padding-bottom:20vh}

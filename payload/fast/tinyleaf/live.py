@@ -1,0 +1,146 @@
+"""Ordered text changes within a single isolated team worker."""
+from collections import deque
+from pathlib import Path
+import os, secrets, threading, time
+from tinyleaf import server, handlers, compiler, tracking
+from tinyleaf._vendor.httpserver import abort, JSONResponse
+
+lock=threading.RLock()
+files={}
+presence={}
+created=0
+
+def apply(content,edits):
+    # CodeMirror positions count UTF-16 units, including two units for emoji.
+    raw=content.encode('utf-16-le')
+    parts=[];pos=0
+    if not isinstance(edits,list) or not 1<=len(edits)<=20000:raise ValueError()
+    for start,end,text in edits:
+        if type(start)!=int or type(end)!=int or not isinstance(text,str) or '\r' in text or not pos<=start*2<=end*2<=len(raw):
+            raise ValueError()
+        parts.extend([raw[pos:start*2],text.encode('utf-16-le')])
+        pos=end*2
+    parts.append(raw[pos:])
+    result=b''.join(parts).decode('utf-16-le')
+    if len(result)>4000000:raise ValueError()
+    return result
+
+def stamp(path):
+    st=path.stat()
+    return st.st_mtime_ns,st.st_ino,st.st_size
+
+@server.app.put('/api/projects/<name>/create-text/<path:file_path>')
+def create_file(request,name,file_path):
+    global created
+    root=handlers._get_project_dir(server._config,name)
+    path=Path(handlers._ensure_within_project(root,file_path))
+    text=request.json().get('content')
+    if not isinstance(text,str):abort(400,'Invalid text')
+    with lock:
+        path.parent.mkdir(parents=True,exist_ok=True)
+        try:
+            with path.open('x',encoding='utf-8') as f:f.write(text)
+        except FileExistsError:abort(409,'File already exists')
+    created+=1
+    return dict(saved=True,path=file_path)
+
+@server.app.post('/api/projects/<name>/sync')
+def sync(request,name):
+    data=request.json()
+    if not isinstance(data,dict) or 'uid' not in data or 'author' not in data or 'access' not in data:abort(400,'Invalid session')
+    key=data.get('file')
+    client=data.get('client')
+    if not isinstance(key,str) or not isinstance(client,str) or len(client)>80 or not key or any(p in ('','.','..') for p in key.split('/')):
+        abort(400,'Invalid document')
+    config=server._config
+    root=handlers._get_project_dir(config,name)
+    path=Path(handlers._ensure_within_project(root,key))
+    with lock:
+        if not path.is_file():abort(404,'File unavailable')
+        if path.is_symlink():abort(400,'Cannot sync linked files')
+        store=tracking.location(config,root)
+        records=tracking.read(store)
+        entry=records.get(key,{})
+        rows=entry.get('rows',[])
+        doc=files.get(path)
+        if not doc or doc['stamp']!=stamp(path):
+            doc=files[path]=dict(stamp=stamp(path),version=secrets.token_hex(12),events=deque(),size=0)
+        # A refresh or another tab must not create a second cursor for this account.
+        who=(root,data['uid'])
+        now=time.monotonic()
+        for k in list(presence):
+            if presence[k]['expires']<now:del presence[k]
+        cursor=data.get('cursor')
+        if type(cursor)==int:
+            presence[who]=dict(file=key,author=data['author'],name=data.get('displayName',''),cursor=cursor,expires=now+12)
+        peers=[dict(uid=k[1],name=p['name'],author=p['author'],cursor=p['cursor'],file=p['file']) for k,p in presence.items() if k[0]==root and k!=who]
+        recent=next((job for job in reversed(list(compiler._jobs.values()))
+                     if job.project_dir==root and job.status=='success' and job.pdf_path),None)
+        meta={'access':data['access'],'revision':created,'anonymousPresent':bool(data.get('anonymousPresent')),
+              'preview':dict(id=recent.compile_id,path=recent.pdf_path) if recent else None}
+        if rows and 'digest' not in doc:
+            doc['digest']=tracking.digest(path.read_text(encoding='utf-8'))
+        if rows and entry['hash']!=doc['digest']:
+            meta['staleReview']=True
+            rows=[]
+        meta['suggestions']=rows
+        if data.get('overview') and not data.get('decision'):
+            meta['overview']={k:v['rows'] for k,v in records.items() if not any(p.startswith('.') for p in k.split('/'))}
+        base=data.get('base')
+        if data.get('decision') is not None:
+            if data['access'] not in ('owner','edit'):abort(403,'Read only')
+            if base!=doc['version'] or meta.get('staleReview'):abort(409,'Document changed. Refresh suggestions.')
+            rows,edits=tracking.decide(rows,data['decision'])
+            if not edits:
+                if rows:records[key]['rows']=rows
+                else:records.pop(key,None)
+                tracking.write(store,records)
+                return JSONResponse(dict(version=doc['version'],suggestions=rows),
+                                    headers={'X-Edit-Applied':'1'})
+            data['changes']=edits
+            data['tracking']=False
+        events=doc['events']
+        if base!=doc['version']:
+            for i,event in enumerate(events):
+                if event['base']==base:
+                    return dict(version=doc['version'],events=list(events)[i:],peers=peers,**meta)
+            result=handlers.handle_read_file(config,name,key)
+            return dict(result,version=doc['version'],peers=peers,**meta)
+        changes=data.get('changes')
+        if changes is not None:
+            if data['access']=='view':abort(403,'Read only')
+            if data['access']=='review':data['tracking']=True
+            tx=data.get('tx')
+            if not isinstance(tx,str) or len(tx)>80:abort(400,'Invalid edit')
+            before=path.read_text(encoding='utf-8')
+            try:updated=apply(before,changes)
+            except (ValueError,TypeError):abort(400,'Invalid change')
+            if meta.get('staleReview') and data.get('tracking'):abort(409,'File changed outside review. Check existing suggestions.')
+            save_rows=bool(rows or data.get('tracking') or data.get('decision'))
+            if save_rows:
+                rows=tracking.revise(rows,changes,before,updated,data['author'],data.get('tracking') is True)
+                if rows:records[key]={'hash':tracking.digest(updated),'rows':rows}
+                else:records.pop(key,None)
+                meta['suggestions']=rows
+            history=server.project_history(name)
+            with history.lock:
+                tmp=path.with_name('.save-'+secrets.token_hex(12))
+                try:
+                    tmp.write_text(updated,encoding='utf-8')
+                    if stamp(path)!=doc['stamp']:abort(409,'Document changed')
+                    os.replace(tmp,path)
+                finally:tmp.unlink(missing_ok=True)
+                doc['digest']=tracking.digest(updated)
+                if save_rows:tracking.write(store,records)
+                doc['stamp']=stamp(path)
+                doc['version']=secrets.token_hex(12)
+                events.append(dict(base=base,tx=tx,changes=changes,size=len(request.body)))
+                doc['size']+=len(request.body)
+                while len(events)>1000 or doc['size']>8000000:
+                    doc['size']-=events.popleft()['size']
+                history.checkpoint()
+        result=dict(version=doc['version'],peers=peers,accepted=changes is not None,**meta)
+        # A stale base returns catch-up events above, also with HTTP 200.
+        if changes:
+            return JSONResponse(result,headers={'X-Edit-Applied':'1'})
+        return result

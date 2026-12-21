@@ -1,0 +1,42 @@
+#editor-mode[data-mode=review]{background:#185939;color:white}
+.cm-content .tracked-insert,.cm-content .tracked-delete{cursor:pointer}
+.cm-content .tracked-delete{color:#9c4642;text-decoration:line-through;opacity:.9;white-space:pre-wrap}
+.track-popup{position:fixed;z-index:1600;width:min(500px,96vw);border-radius:5px;box-shadow:0 3px 10px #0003;border:1px solid #485366;background:#1b222c;color:#f4f5f6;padding-top:15px;resize:both;overflow:auto;min-width:min(300px,90vw);min-height:98px;max-height:70vh;font:12px/20px HomeSans,system-ui}
+.track-diff{overflow-wrap:anywhere;white-space:pre-wrap;max-height:35vh;overflow:auto}
+.track-popup .track-diff{background:#2e394b;padding:8px 16px}
+.track-diff del{font-weight:600;text-decoration:line-through;text-decoration-thickness:1.5px;color:inherit}
+.track-diff ins{font-weight:700;text-decoration:none;color:inherit}
+.track-card .track-diff{padding:8px 0}
+.track-card del{color:#df6767}
+.track-card ins{color:#13995c}
+.track-card strong,.track-card small{display:block;overflow-wrap:anywhere}
+.track-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.track-popup .track-actions{gap:8px;padding:8px;justify-content:flex-end}
+.track-popup button,.desk .team-panel .review .track-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 14px/20px HomeSans,system-ui;padding:2px 12px;cursor:pointer;border-radius:22px;border:1px solid transparent;color:#fff;background:#2e394b}
+.track-popup button.track-accept{background:transparent;border-color:currentColor}
+.track-popup button span,.track-actions button span{background:#485366;border-radius:10px;font-size:12px;line-height:18px;padding:0 6px}
+.track-popup .track-pin,.track-popup .track-close{width:24px;height:24px;padding:0;font-size:19px}
+.track-popup .track-pin{margin-right:auto}
+.track-popup button:hover,.track-popup .track-pin[aria-pressed=true]{background:#485366}
+.desk .team-panel .review .track-actions button{font-size:12px;padding:3px 6px;gap:3px}
+.desk .team-panel .review .track-actions .track-accept{background:#098842}
+.desk .team-panel .review .track-batch strong{display:block;margin-bottom:6px}
+.track-popup .track-preview{border:1px solid currentColor;width:26px;height:26px;background:transparent;padding:0}
+.track-popup .track-preview[aria-pressed=true]{background:#185939}
+.track-popup .accepted-preview del{display:none}
+.track-popup .accepted-preview ins{font-weight:inherit}
+.track-popup .track-actions button{height:26px;min-height:0;box-sizing:border-box}
+.track-popup .track-pin,.track-popup .track-close{height:24px}
+.cm-content .tracked-insert{background:rgba(29,169,99,.16);border-bottom:2px solid #148449}
+.cm-content .writing-suggestion{box-shadow:inset 0 -3px #ffda00;cursor:pointer}
+.cm-content .writing-suggestion:hover{background:rgba(255,218,0,.17)}
+.writing-popup .track-diff{font:12px/20px HomeSans,system-ui}
+.desk .writebar #writing-status{order:1;flex:none;font:600 12px/18px HomeSans,system-ui;padding:2px 5px;white-space:nowrap}
+.desk .writebar #writing-status[hidden]{display:none}
+.desk .writebar #writing-status[data-found=true]{box-shadow:inset 0 -3px #ffd800}
+.writing-origin{padding:6px 16px 0;color:#bec9da;font:11px/15px HomeSans,system-ui}
+.cm-content .writing-suggestion{border-bottom:3px solid #ffd500;box-shadow:none}
+.desk .assistant .proof-opt,.desk .assistant .proof-controls{display:flex;align-items:center;gap:7px;flex:none}
+.desk .assistant .proof-opt input{width:16px;height:16px;margin:0;padding:0;accent-color:#098842}
+.desk .assistant .proof-controls{padding:4px 8px;justify-content:space-between;flex-wrap:wrap}
+.desk .assistant .proof-controls button{font-size:12px;color:inherit;text-decoration:underline}

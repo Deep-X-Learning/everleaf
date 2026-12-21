@@ -1,0 +1,78 @@
+"""Pending suggestions use UTF-16 document offsets, never TeX markup."""
+import hashlib,json,os,secrets,time
+from pathlib import Path
+from tinyleaf._vendor.httpserver import abort
+
+def location(config,root):
+    s=Path(root).stat()
+    return Path(config['config_dir'])/('review-%x-%x.json'%(s.st_dev,s.st_ino))
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+def read(store):
+    return json.loads(store.read_text()) if store.exists() else {}
+
+def write(store,data):
+    tmp=store.with_name('.tracking-'+secrets.token_hex(12))
+    try:
+        with tmp.open('x',encoding='utf8') as f:
+            json.dump(data,f,ensure_ascii=False)
+        os.replace(tmp,store)
+    finally:tmp.unlink(missing_ok=True)
+
+def units(text):
+    return len(text.encode('utf-16-le'))//2
+
+def slice16(raw,start,end):
+    return raw[start*2:end*2].decode('utf-16-le')
+
+def revise(rows,edits,before,after,author,track):
+    # Walk backwards so every change uses the original batch coordinates.
+    raw=before.encode('utf-16-le')
+    now=int(time.time())
+    for start,end,text in reversed(edits):
+        delta=units(text)-(end-start)
+        lo,hi=start,end
+        same=[]
+        rest=[]
+        for r in rows:
+            a,b=r['from'],r['to']
+            overlap=(a<end and b>start) or (a==b and start<=a<=end)
+            join=track and r['author']==author and now-r['stamp']<=30 and (b==start or a==end)
+            if overlap or join:
+                same.append(r)
+                lo=min(lo,a);hi=max(hi,b)
+            else:
+                if a>=end:
+                    r['from']+=delta;r['to']+=delta
+                rest.append(r)
+        if track or same:
+            parts=[];p=lo
+            for r in same:
+                parts.extend([slice16(raw,p,r['from']),r['old']]);p=r['to']
+            old=''.join(parts)+slice16(raw,p,hi)
+            new=slice16(raw,lo,start)+text+slice16(raw,end,hi)
+            if old!=new:
+                rest.append({'id':secrets.token_hex(12),'author':author,'stamp':now,
+                  'from':lo,'to':hi+delta,'old':old,'new':new})
+        if same:raw=raw[:start*2]+text.encode("utf-16-le")+raw[end*2:]
+        rows=sorted(rest,key=lambda r:(r['from'],r['to']))
+    raw=after.encode('utf-16-le')
+    last=0;line=1
+    for r in rows:
+        if slice16(raw,r['from'],r['to'])!=r['new']:abort(409,'Suggestion moved. Reload the document.')
+        line+=slice16(raw,last,r['from']).count('\n')
+        last=r['from']
+        r['line']=line
+    return rows
+
+def decide(rows,decision):
+    if not isinstance(decision,dict) or decision.get('action') not in ('accept','reject'):abort(400,'Invalid decision')
+    ids=decision.get('ids')
+    if not isinstance(ids,list) or not ids or not all(isinstance(i,str) for i in ids):abort(400,'Invalid selection')
+    ids=set(ids)
+    target=[r for r in rows if r['id'] in ids]
+    if len(target)!=len(ids):abort(409,'Suggestions changed. Review the latest version.')
+    edits=[[r['from'],r['to'],r['old']] for r in target] if decision['action']=='reject' else []
+    return [r for r in rows if r['id'] not in ids],edits

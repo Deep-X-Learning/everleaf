@@ -1,0 +1,167 @@
+{
+  "version": 2,
+  "updated_at": "2026-12-17T10:28:07.758059+00:00",
+  "file_count": 32,
+  "files": {
+    "cm-view.js": {
+      "package": "@codemirror/view@6",
+      "size": 203641,
+      "sha256": "aaefbf17638d5ba32a64f85cc8e01a0076319d87c7f89c370bb709306fa730b9"
+    },
+    "cm-state.js": {
+      "package": "@codemirror/state@6",
+      "size": 47791,
+      "sha256": "d8d77234e67a02b5d930ef41c97d66aeb1802c6598522e77663e5a50c35981a9"
+    },
+    "cm-commands.js": {
+      "package": "@codemirror/commands@6",
+      "size": 29753,
+      "sha256": "62e66b136296071dae848eec742c60dc9553f1094ee0be978f9e2ba0d4a417d5"
+    },
+    "cm-language.js": {
+      "package": "@codemirror/language@6",
+      "size": 37323,
+      "sha256": "a66250ad6b2c3007a9d11d0540b2c2428a0b8e4ec143a120a5f399f33f7f4591"
+    },
+    "cm-autocomplete.js": {
+      "package": "@codemirror/autocomplete@6",
+      "size": 38736,
+      "sha256": "09b45bd6fd6a27e29fbcd8cc6e89bedeb40c31f29c6b1ee8656b6df2404869dd"
+    },
+    "cm-search.js": {
+      "package": "@codemirror/search@6",
+      "size": 21488,
+      "sha256": "7d9e3457754c54759c30f8c72df3b9f3a4ec99d47fc969b0d3873bf7fb05866a"
+    },
+    "lezer-highlight.js": {
+      "package": "@lezer/highlight@1",
+      "size": 7743,
+      "sha256": "3da297371ba99f831801bd43114ea7e238eb728cb02e81d211aab5ad709a9c49"
+    },
+    "cm-lang-latex.js": {
+      "package": "codemirror-lang-latex",
+      "size": 133027,
+      "sha256": "aec160d0cf12864c9f7dea9d6fea3ecb395d53edb5646dfd1e539a4de490d141"
+    },
+    "cm-lang-markdown.js": {
+      "package": "@codemirror/lang-markdown@6",
+      "size": 9696,
+      "sha256": "95e2d0c4754090be771d1598e89007b2f560b872ca414167f7166760a62845d4"
+    },
+    "cm-lang-javascript.js": {
+      "package": "@codemirror/lang-javascript@6",
+      "size": 9896,
+      "sha256": "1943324816bc342611c811d77caa8dd10b9a6de1fd4921824694ce60b2e6d029"
+    },
+    "cm-lang-python.js": {
+      "package": "@codemirror/lang-python@6",
+      "size": 7804,
+      "sha256": "814145ff7ddf51d692b75fbe28f08f2ac408832fce2424f83d1ced462e7d4b3e"
+    },
+    "cm-lang-json.js": {
+      "package": "@codemirror/lang-json@6",
+      "size": 1266,
+      "sha256": "25e4200a735f3650d5da37002a59711f31fe544f038889837ed15737cd9a46d3"
+    },
+    "cm-lang-css.js": {
+      "package": "@codemirror/lang-css@6",
+      "size": 11624,
+      "sha256": "3c744afe1a1025f5cbd274966e0af13033ee7cda2783c0213a1c2f0039aaa808"
+    },
+    "cm-lang-html.js": {
+      "package": "@codemirror/lang-html@6",
+      "size": 14920,
+      "sha256": "6c97c93eb08eb4dd90e8cc445a8407af2e08d86ffb7a7823f0e730af42b910a9"
+    },
+    "cm-lang-yaml.js": {
+      "package": "@codemirror/lang-yaml@6",
+      "size": 2694,
+      "sha256": "0ced151194f9961019318f8b0c77cd5e171cbd57d3271668eb11526d31b81ea9"
+    },
+    "pdfjs.js": {
+      "package": "pdfjs-dist@4.9.155/build/pdf.min.mjs",
+      "size": 348942,
+      "sha256": "b20bebbb3b5febecf6d574434bd90aceddeffc4ca4385aaf9917332061ec6a29"
+    },
+    "pdfjs-worker.js": {
+      "package": "pdfjs-dist@4.9.155/build/pdf.worker.min.mjs",
+      "size": 1370346,
+      "sha256": "bd60ec6eb849c4ae65fbd1c3695ebbd4518350cdff89536529f97dbaaca5ade8"
+    },
+    "dep-crelt1.0.7-5cf6c5.js": {
+      "package": "crelt@1.0.7",
+      "size": 966,
+      "sha256": "90ae625c5f891409880fad894bca5aaea1426db549a647160d30e25a68f71db7"
+    },
+    "dep-lezer-common1.5.3-85fd75.js": {
+      "package": "@lezer/common@1.5.3",
+      "size": 28183,
+      "sha256": "f7443053dc043456af1c1ee6b0bce5a067043e744b2dff9be227eed644d7775a"
+    },
+    "dep-style-mod4.1.4-7e9cfd.js": {
+      "package": "style-mod@4.1.4",
+      "size": 2597,
+      "sha256": "eff66029ad14612cde49ffa93ac1ddcdb7789310263587540f51c7f4a09c0264"
+    },
+    "dep-codemirror-streamparser6.0.0-54ec57.js": {
+      "package": "@codemirror/streamparser@6.0.0",
+      "size": 1984,
+      "sha256": "53ecc714738e542931c6584efd17db4902cdb896d70323e81b3ba1924ae081e9"
+    },
+    "dep-w3c-keyname2.2.8-6394a0.js": {
+      "package": "w3c-keyname@2.2.8",
+      "size": 1846,
+      "sha256": "2462b877422b349ddc583baa16cf2c8047b2a0fb741689ca4c1b5962ab6ee558"
+    },
+    "dep-lezer-markdown1.8.2-688977.js": {
+      "package": "@lezer/markdown@1.8.2",
+      "size": 37290,
+      "sha256": "139130b78dccaefe3329dffba53dd50e74db5b6352c0645212a5e30e5bd1453d"
+    },
+    "dep-marijn-find-cluster-break1.0.4-4f2faa.js": {
+      "package": "@marijn/find-cluster-break@1.0.4",
+      "size": 2711,
+      "sha256": "b53288737d811ed05543c71736e5f10e353574f2ca531e76b40d37aa9062d496"
+    },
+    "dep-lezer-lr1.4.12-2e6a94.js": {
+      "package": "@lezer/lr@1.4.12",
+      "size": 27618,
+      "sha256": "c33f7b19386958494a53267a3a9ea53e976ed92683c8a7645d3e6051b848fd69"
+    },
+    "dep-codemirror-lint6.9.8-76a80d.js": {
+      "package": "@codemirror/lint@6.9.8",
+      "size": 16820,
+      "sha256": "71e8606b485a53618b1e7fd56210956ce8df9de8831dfb93b1681a2502e812a8"
+    },
+    "dep-lezer-javascript1.5.4-f1d481.js": {
+      "package": "@lezer/javascript@1.5.4",
+      "size": 78201,
+      "sha256": "a4cdf915165d4318b24ff5d8e4eaf1779ba4f5bc36ab42334bdfdeb3c71baa42"
+    },
+    "dep-lezer-python1.1.18-527200.js": {
+      "package": "@lezer/python@1.1.18",
+      "size": 38345,
+      "sha256": "63c8ed8a956def69d64b7a1416d1c875b19a3c8fcdb0ad609b40e43daf861f7e"
+    },
+    "dep-lezer-css1.1.9-73dbf0.js": {
+      "package": "@lezer/css@1.1.9",
+      "size": 12298,
+      "sha256": "36f66d89023093d4374ad4ada36ffab5d566778a8a2d24842fe76fdb6d5b2aa8"
+    },
+    "dep-lezer-json1.0.3-64e3de.js": {
+      "package": "@lezer/json@1.0.3",
+      "size": 2080,
+      "sha256": "188afc4ac579eeb28f6ea4b9d459c456d408683e4a4adc8a0eb46ca43ed5a61a"
+    },
+    "dep-lezer-yaml1.1.0-d263ee.js": {
+      "package": "@lezer/yaml@1.1.0",
+      "size": 11755,
+      "sha256": "4b1f20be25403a4e417638c2f09a4ce6bd2d6bcd13c20b357d963c68df6cbca1"
+    },
+    "dep-lezer-html1.3.13-5b6f9b.js": {
+      "package": "@lezer/html@1.3.13",
+      "size": 14853,
+      "sha256": "9180ecd8d71500ec4f075ac0666ad81613dd01a38f752f4faa8adeb42d7c0441"
+    }
+  }
+}

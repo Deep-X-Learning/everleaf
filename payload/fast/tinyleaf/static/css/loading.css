@@ -1,0 +1,103 @@
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  --brand-fill: white;
+  flex-direction: column;
+  background: #1b222c;
+  color: #aeb6c2;
+  transition: opacity .15s;
+}
+:root[data-shade="light"] #loading-overlay {
+  --brand-fill: #128900;
+  background: white;
+  color: #485568;
+}
+#loading-overlay.hidden { opacity: 0; pointer-events: none }
+:root[data-shade="light"] .loading-mark { background: #9c9c9c }
+.loading-mark {
+  position: relative;
+  width: min(200px, 44vw, 48vh);
+  aspect-ratio: 130 / 150;
+  background: #858d99;
+  -webkit-mask: url(../assets/everleaf-icon.svg) center bottom / contain no-repeat;
+  mask: url(../assets/everleaf-icon.svg) center bottom / contain no-repeat;
+}
+.loading-mark::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  background: var(--brand-fill);
+  height: var(--progress,20%);
+  transition: height .5s;
+}
+.loading-caption {
+  padding-top: min(24px, 4vh);
+  font: 400 clamp(22px, 8vw, 32px)/1.3 Georgia, serif;
+}
+:root[lang="zh"] .loading-en, :root:not([lang="zh"]) .loading-zh { display: none }
+.loading-caption i { font-style: normal; animation: load-dot 1.4s both infinite }
+.loading-caption i:nth-of-type(2) { animation-delay: .2s }
+.loading-caption i:nth-of-type(3) { animation-delay: .4s }
+@keyframes load-dot { 0%,100% {opacity:.2} 20% {opacity:1} }
+@media (prefers-reduced-motion: reduce) {
+  #loading-overlay, .loading-mark::after { transition: none }
+  .loading-caption i { animation: none }
+}
+
+/* Keep the label in layout so the split button and adjacent controls stay put. */
+.desk #desk-compile #btn-compile.compiling,
+.team-view .desk #pdf-toolbar .viewer-refresh[aria-busy=true],
+.desk #actions .green[aria-busy=true] {
+  position: relative;
+  color: transparent!important;
+  transition: none;
+  -webkit-text-fill-color: transparent;
+  background: #098842;
+  opacity: 1;
+  text-shadow: none;
+}
+#btn-compile.compiling::after,
+.viewer-refresh[aria-busy=true]::after,
+#actions .green[aria-busy=true]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 2.5px solid white;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: compile-rotate .8s linear infinite;
+  pointer-events: none;
+}
+@keyframes compile-rotate { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: reduce) {
+  #btn-compile.compiling::after,.viewer-refresh[aria-busy=true]::after,#actions .green[aria-busy=true]::after {animation:none}
+}
+.desk :is(#pdf-container,#preview)[aria-busy=true]:not(:has(canvas,iframe,img)) {
+  background: #e7e9ee;
+  color: transparent!important;
+}
+html[data-shade=dark] .desk :is(#pdf-container,#preview)[aria-busy=true]:not(:has(canvas,iframe,img)) {
+  background: #2e394b;
+}
+#pdf-container[aria-busy=true] .pdf-placeholder {visibility:hidden}
+:is(#pdf-container,#preview)[aria-busy=true]:not(:has(canvas,iframe,img))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url(../assets/everleaf-icon.svg) center / min(228px,70%) auto no-repeat;
+  filter: brightness(0);
+  opacity: .09;
+  pointer-events: none;
+}
+html[data-shade=dark] :is(#pdf-container,#preview)[aria-busy=true]::before {
+  filter: brightness(0) invert(1);
+  opacity: .1;
+}

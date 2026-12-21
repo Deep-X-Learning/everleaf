@@ -1,0 +1,32 @@
+.version-window{padding:0;inset:0;margin:auto;width:100vw;height:100vh;max-width:none;max-height:none;border:0;color:var(--paper-ink);background:var(--paper-white);font:14px var(--font)}
+.version-window[open]{display:flex;flex-direction:column}
+.version-window button{background:transparent;border:0;color:inherit;font:inherit;cursor:pointer}
+.version-window button:hover{background:var(--paper-soft)}
+.version-head,.version-controls,.version-tabs{display:flex;align-items:center;gap:12px;padding:12px 18px;border-bottom:1px solid var(--paper-line);min-height:58px}
+.version-head{justify-content:space-between}
+.version-live{color:var(--paper-muted);font-size:13px}
+.version-window .back,.version-window .restore{background:var(--paper-green);color:white;padding:7px 14px;border-radius:20px}
+.version-window .back:hover,.version-window .restore:hover{background:#056331}
+.version-window .restore:disabled{opacity:.45;cursor:default}
+.version-body{display:flex;flex:1;min-height:0}
+.version-main,.version-list{display:flex;flex-direction:column;min-width:0;flex:1}
+.version-list{flex:none;width:clamp(290px,24vw,370px);border-left:1px solid var(--paper-line)}
+.version-tabs{padding:0;gap:0}
+.version-tabs button{flex:1;height:57px;border-radius:0;border-bottom:3px solid transparent}
+.version-tabs button[aria-pressed=true]{border-color:var(--paper-green);font-weight:600;color:var(--paper-strong)}
+.version-controls{background:var(--paper-soft);flex-wrap:wrap}
+.version-controls select{max-width:42%;padding:5px 10px;font:inherit;color:inherit;background:var(--paper-white)}
+.version-files{margin-right:auto}
+.version-caption{padding:12px 20px;color:var(--paper-muted);overflow-wrap:anywhere}
+.version-rows,.version-preview{flex:1;overflow:auto;min-height:0}
+.version-preview{font:14px/1.7 var(--mono);padding:12px 0 65px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.version-preview span{display:block;padding:0 20px}
+.version-preview .added{background:#159b4326;border-left:3px solid #159b43}
+.version-preview .removed{background:#d93c4924;border-left:3px solid #d93c49;text-decoration:line-through}
+.version-preview .hunk{background:var(--paper-soft);color:var(--paper-muted);margin:12px 0}
+.version-row{display:flex;align-items:center;border-bottom:1px solid var(--paper-line);padding-right:12px}
+.version-row.current{box-shadow:inset 4px 0 var(--paper-green);background:var(--paper-tint)}
+.version-row .version-time{display:grid;text-align:left;gap:6px;flex:1;min-width:0;padding:17px 20px;white-space:normal;overflow-wrap:anywhere}
+.version-time span{color:var(--paper-muted);font-size:13px}
+.version-time .tag{font-weight:600;color:var(--paper-strong)}
+.version-row .version-tag{font-size:20px;padding:4px 10px}

@@ -1,0 +1,54 @@
+/* Project navigation is also available in the sessionless reader. */
+#reader-home,.desk #toolbar #btn-home{
+ position:relative;display:flex;align-items:center;justify-content:center;
+ width:32px;height:32px;flex:none;border-radius:50%;overflow:visible;
+ --home-tip:"Back to your projects";color:#1b222c
+}
+html[lang^=zh] :is(#reader-home,#toolbar #btn-home){--home-tip:"返回项目列表"}
+.desk #toolbar #btn-home{margin:0 6px 0 2px}
+#reader-home{margin-left:-4px}
+#reader-home::before{content:"";width:21px;height:25px;background:url('/static/assets/everleaf-icon.svg') center/contain no-repeat}
+:is(#reader-home,.desk #toolbar #btn-home):is(:hover,:focus-visible){background:#e7eaef}
+:is(#reader-home,.desk #toolbar #btn-home):is(:hover,:focus-visible)::before{
+ width:18px;height:18px;background:#1b222c;filter:none!important;
+ clip-path:polygon(10% 43%,50% 7%,90% 43%,90% 91%,62% 91%,62% 56%,38% 56%,38% 91%,10% 91%)
+}
+:is(#reader-home,.desk #toolbar #btn-home):is(:hover,:focus-visible)::after{
+ display:block!important;content:var(--home-tip);position:fixed;top:39px;left:5px;
+ font:400 14px/20px OpenSans,HomeSans,system-ui;letter-spacing:normal;white-space:nowrap;
+ background:#111e;color:white;border-radius:4px;padding:8px 16px;box-shadow:0 4px 12px #0002;
+ pointer-events:none;z-index:1100
+}
+:is(#reader-home,.desk #toolbar #btn-home):is(:hover,:focus-visible)>i{
+ position:absolute;bottom:-4px;left:11px;border:5px solid transparent;border-bottom-color:#111e;z-index:1100
+}
+.team-view .desk :is(#settings-popup [data-tab=notifications],#settings-popup [data-section=notifications]){display:none!important}
+.team-view .desk .mode-options button:disabled,#popup.viewer-modes button:disabled{color:#aeb6c5;opacity:1;cursor:default;background:none}
+.team-view .desk .mode-options:not([hidden]),#popup.viewer-modes{border:0;box-shadow:0 4px 14px #0002}
+html:not([data-shade=dark]) #format #toggle button:not(.on){color:#495365}
+#popup.viewer-modes{width:240px;padding:4px}
+#popup.viewer-modes button{gap:9px;height:60px;font:400 14px/20px OpenSans,system-ui;padding:8px;align-items:center}
+#popup.viewer-modes small{display:block;font:400 12px/18px OpenSans,system-ui}
+#popup.viewer-modes svg,.team-view .desk .mode-options .view-only svg{fill:currentColor;fill-rule:evenodd;stroke:none}
+#popup.viewer-modes button svg{width:19px;height:19px}
+html:not([data-shade=dark]) #format #viewing[aria-expanded=true],html.team-view[data-shade=light] .desk .writebar #editor-mode[aria-expanded=true]{background:#f1f4f7}
+#format #viewing svg:first-child,.team-view .desk #editor-mode svg:nth-child(2){stroke:none;fill:currentColor;fill-rule:evenodd}
+html.team-view .desk .writebar.tiny #editor-mode{width:42px;height:20px;justify-content:center}
+html.team-view .desk .writebar.tiny #editor-mode .desk-text{display:none}
+#editor{container-type:inline-size}
+@container(max-width:475px){
+ #format #viewing .name,.team-view .desk .writebar #editor-mode .desk-text{display:none}
+ #format #viewing{height:20px;min-width:42px}
+}
+html[data-shade=light] .desk #settings-popup .pref-row select:disabled{
+ border:0;background:#e7e9ee;color:#aeb6c5;-webkit-text-fill-color:#aeb6c5;opacity:1
+}
+html[data-shade=light] .desk #settings-popup .pref-row:has(>select:disabled)::after{color:#aeb6c5}
+html[data-shade=light] .desk #settings-popup .pref-row input.pref-check:not(:checked){background:#485365}
+.desk #settings-popup .pref-row input.pref-check:disabled{opacity:1;cursor:not-allowed}
+.team-view .desk #settings-popup [data-section=editor]{padding-top:16px}
+.team-view .desk :is(.file-actions,.edit-actions) .desk-action.menu-item:disabled{color:#aeb6c5}
+.team-view[data-shade=dark] .desk :is(.file-actions,.edit-actions,.file-actions .sub-menu):not([hidden]){background:#1b222c;color:#f4f5f6;border-color:#495365}
+.team-view[data-shade=dark] .desk :is(.file-actions,.edit-actions) .menu-item:is(:enabled:hover,:focus-visible,[aria-expanded=true]){background:#495365}
+#popup.viewer-modes .on{font-weight:400}
+.terms-editor{--paper-line:#dce1e8;--paper-white:white;--paper-ink:#1b222c}

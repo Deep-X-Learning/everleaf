@@ -1,0 +1,73 @@
+{
+  "name": "codemirror-lang-latex",
+  "version": "0.6.2",
+  "description": "LaTeX language support for CodeMirror 6",
+  "author": "Fares Abawi <fares@abawi.me> (https://abawi.me)",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/texlyre/codemirror-lang-latex.git"
+  },
+  "homepage": "https://texlyre.github.io/codemirror-lang-latex/",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "generate-parser": "node scripts/generate-parser.cjs",
+    "build": "npm run generate-parser && tsc && rollup -c",
+    "prepare": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --test tests/*.test.js",
+    "update-permissions": "node scripts/update-permissions.cjs",
+    "sync-upstream": "node scripts/sync-upstream.cjs",
+    "build:example": "cd example/webpack-bundled-example && npm install",
+    "build:pages-example": "npm run update-permissions && node scripts/setup-pages-example.cjs",
+    "example": "cd example/webpack-bundled-example && npm start",
+    "pages-example": "cd example/github-pages-example && npm start"
+  },
+  "peerDependencies": {
+    "@codemirror/autocomplete": "^6.20.1",
+    "@codemirror/commands": "^6.10.3",
+    "@codemirror/language": "^6.12.3",
+    "@codemirror/lint": "^6.9.5",
+    "@codemirror/search": "^6.6.0",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.41.0",
+    "@lezer/common": "^1.5.2",
+    "@lezer/generator": "^1.8.0",
+    "@lezer/highlight": "^1.2.3",
+    "@lezer/lr": "^1.4.8"
+  },
+  "devDependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/common": "^1.5.5",
+    "@lezer/generator": "^1.8.1",
+    "@lezer/highlight": "^1.2.5",
+    "@lezer/lr": "^1.4.12",
+    "@typescript/typescript6": "^6.0.2",
+    "rollup": "^4.68.3",
+    "rollup-plugin-dts": "^6.5.1",
+    "tslib": "^2.9.1",
+    "typescript": "^7.0.2"
+  },
+  "files": [
+    "dist/",
+    "src/",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "codemirror",
+    "codemirror6",
+    "language",
+    "latex",
+    "lezer"
+  ]
+}

@@ -1,0 +1,101 @@
+.desk .team-panel .team-body.references{padding:0;gap:0;min-width:0;overflow:hidden;--chip:var(--paper-soft);--copy:#376dbc;--by:#606b7a;font:14px/20px HomeSans,system-ui}
+[data-shade=dark] .desk .team-panel .team-body.references{--chip:#485366;--copy:#98b7e4;--by:#aeb6c3}
+.desk .sidebar-tabs .rail-library.active svg{fill:currentColor;stroke:none}
+.desk .sidebar-tabs .rail-library.active path{fill-rule:evenodd;d:path("M6 2H20V22H6Q3 22 3 19V5Q3 2 6 2ZM6 18Q4 20 6 20H18V18ZM10 4V12L13 10L16 12V4Z")}
+.team-panel .references [hidden]{display:none!important}
+.team-panel .references button{font:inherit;color:inherit;border:none;border-radius:0;cursor:pointer;white-space:normal;text-align:left;min-width:0;padding:0}
+.references .ref-tabs,.references .ref-tools,.references .ref-summary,.references .ref-actions{display:flex;align-items:center;flex:none}
+.references .ref-tabs{height:37px;border-bottom:1px solid var(--paper-line)}
+.team-panel .ref-tabs button{padding:0 12px;height:100%;border-bottom:3px solid transparent}
+.team-panel .ref-tabs button[aria-selected=true]{border-bottom-color:#098842}
+.team-panel .ref-tabs button:hover{background:var(--paper-soft);text-decoration:none}
+.references .ref-tools{position:relative;gap:8px;padding:6px 12px}
+.team-panel .ref-tools input{height:27px;flex:1;min-width:0;border:1px solid currentColor;padding:2px 4px 2px 32px;line-height:20px;font-size:14px}
+.ref-glass{display:flex;position:absolute;left:20px;pointer-events:none}
+.team-panel .references button.ref-add{display:grid;place-items:center;width:26px;height:26px;flex:none;border-radius:50%;border:1px solid currentColor}
+.ref-summary{gap:14px;padding:10px 14px;height:42px;border-bottom:1px solid var(--paper-line)}
+.ref-summary strong{font-weight:600}
+.references input[type=checkbox]{appearance:none;flex:none;width:16px;height:16px;border:1px solid #8993a4;background:transparent;border-radius:4px;margin:0;padding:0;cursor:pointer;display:grid;place-items:center}
+[data-shade=dark] .references input[type=checkbox]{border-color:#cbd0d8}
+.references input[type=checkbox]:is(:checked,:indeterminate){background:#088747;color:white;border-color:#088747}
+.references input[type=checkbox]:checked:before{content:'✓';font:bold 13px system-ui}
+.references input[type=checkbox]:indeterminate:before{content:'−'}
+.references .reference-list{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;overflow-wrap:anywhere}
+.team-panel .references .ref-file{display:block;width:100%;font-size:12px;padding:6px 12px;border-bottom:1px solid var(--paper-line);position:sticky;top:0;background:var(--paper-white);z-index:1}
+.references .reference-list article.ref-card{display:grid;grid-template-columns:16px minmax(0,1fr);gap:14px;padding:8px 12px 8px 14px;border:0}
+.ref-card input[type=checkbox]{margin-top:4px}
+.ref-card:has(:checked),.ref-card:hover{background:var(--paper-soft)}
+.ref-key-row,.ref-byline{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.team-panel .references button.ref-key{font:14px/20px Menlo,monospace;overflow-wrap:anywhere;border-radius:4px;background:var(--chip);padding:2px 4px}
+.team-panel .references button.ref-copy{display:grid;place-items:center;color:var(--copy);width:18px;height:24px;flex:none}
+.team-panel .references button.ref-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font:600 14px/20px HomeSans,system-ui;margin:6px 0 4px}
+.ref-byline{color:var(--by);white-space:nowrap}
+.ref-byline span:first-child{overflow:hidden;text-overflow:ellipsis}
+.ref-actions,.ref-form,.ref-info,.references .reference-list article.ref-result{padding:10px 12px;gap:8px}
+.ref-actions{justify-content:space-between;border-bottom:1px solid var(--paper-line)}
+.ref-form{display:flex;flex-direction:column}
+.ref-form textarea,.ref-form select{width:100%;border-radius:4px;background:var(--paper-white);color:inherit;font:inherit;padding:5px;border:1px solid var(--by)}
+.ref-form textarea{resize:vertical;font-size:13px}
+.ref-result p{color:var(--by);margin:5px 0}
+.team-panel .references :is(.ref-form,.ref-result,.ref-actions) button:not(.positive){color:var(--copy);font-size:13px;margin-right:8px}
+.team-panel .references .positive{text-align:center}
+.desk .team-panel .references :is(button,input){min-width:0;min-height:0;box-sizing:border-box}
+.desk .team-panel .references input[type=checkbox]{width:16px;height:16px;max-width:16px;max-height:16px;padding:0;border-radius:4px}
+.desk .team-panel .references .ref-add{height:26px;width:26px;flex-basis:26px}
+.desk .team-panel .references .ref-key{line-height:20px;letter-spacing:.1px}
+.desk .team-panel .ref-tabs button{height:36px}
+.desk .team-panel .ref-tools input{height:27px}
+.desk .team-panel .ref-card .ref-title{font-size:14px;line-height:20px}
+.desk .team-panel .ref-card .ref-byline{font-size:14px}
+.desk #sidebar .team-panel:has(.references) .side-title{border:0}
+.references .ref-summary{padding:0 12px 0 14px;gap:0}
+.ref-summary strong{margin-left:14px;flex:1;line-height:16px}
+.team-panel .references .ref-summary button{width:24px;height:28px;display:grid;place-items:center;color:inherit}
+.ref-summary .ref-clear{margin-left:14px}
+.references .ref-summary.has-selection,.references .ref-card:has(:checked){background:#daf3e5}
+[data-shade=dark] .references :is(.ref-summary.has-selection,.ref-card:has(:checked)){background:#185939;color:#eaf7ef}
+[data-shade=dark] .references input[type=checkbox]:is(:checked,:indeterminate){background:#eaf7ef;color:#1b222c;border-color:transparent}
+.references input[type=checkbox]:is(:checked,:indeterminate):before{content:'';width:6px;height:3px;border:solid currentColor;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg);border-radius:1px}
+.references input[type=checkbox]:indeterminate:before{height:0;border-left:0;transform:none;width:8px}
+.references .ref-actions{border-top:1px solid var(--paper-line);border-bottom:none;padding:5px 12px}
+.desk .team-panel .references input[type=checkbox]::after{content:none!important}
+.desk .team-panel .references .ref-card .ref-title{margin:6px 0 8px}
+.references .ref-card .ref-data{min-width:0}
+.desk .references .ref-tools.online{display:grid;grid-template-columns:minmax(0,1fr);padding:6px 8px 8px;border-bottom:1px solid var(--paper-line)}
+.ref-tools.online .ref-glass{top:10px;left:16px}
+.desk .team-panel .ref-tools.online :is(input,select){width:100%;min-width:0;box-sizing:border-box;height:27px;font:14px/20px HomeSans,system-ui;padding:2px 6px;background:var(--paper-white);color:inherit;border:1px solid #939eae;border-radius:4px}
+[data-shade=dark] .desk .team-panel .ref-tools.online :is(input,select){border-color:#cbd0d8}
+.desk .team-panel .ref-tools.online input[type=search]{padding-left:30px}
+.ref-filters{display:grid;gap:8px}
+.ref-filters label{display:grid;grid-template-columns:max(48px,24%) minmax(0,1fr);align-items:center;gap:8px;text-align:right;font-weight:600}
+.ref-buttons{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.desk .team-panel .ref-buttons button{border-radius:30px;font:600 14px/20px HomeSans,system-ui;padding:2px 12px;color:white;background:#098842}
+.desk .team-panel .ref-buttons button:first-child{color:inherit;background:var(--chip);padding:3px 12px}
+.ref-buttons button:disabled{opacity:.48;cursor:default}
+.ref-welcome{text-align:center;padding:16px 8px 30px;text-wrap:pretty}
+.ref-welcome .ref-intro{border:1px solid #d6eadf;background:#e9f6ef;border-radius:8px;color:#1b222c;padding:16px}
+.ref-welcome strong{display:block;font:600 16px/24px HomeSans,system-ui}
+.ref-welcome .ref-intro p{margin:8px 0 0;color:#485366}
+.ref-welcome>p{margin:4px 8px 8px}
+.ref-welcome a{color:var(--copy);text-decoration:underline}
+.ref-brand{display:flex;align-items:center;justify-content:center;gap:5px;font-size:20px;line-height:28px;margin-top:20px}
+.crossref-mark{display:grid;place-items:center;background:white;border-radius:50%;width:64px;height:64px;margin:0 auto 8px}
+.crossref-mark:before{content:'';width:62%;height:65%;background:linear-gradient(164deg,#fabe23 0 34%,#ef493a 34% 50%,#42c6cf 50% 67%,#376885 67%);clip-path:polygon(0 0,100% 24%,100% 48%,50% 36%,0 49%,100% 74%,100% 100%,0 75%)}
+.ref-brand .crossref-mark{margin:0;width:24px;height:24px;background:none}
+.desk #sidebar .team-panel:has(.connections) .side-title{border:none}
+.desk .team-panel .team-body.connections{padding:0 8px;gap:0;font:14px/20px HomeSans,system-ui}
+.desk .team-panel .connections .integration-row{width:100%;display:flex;align-items:flex-start;gap:8px;flex:none;text-align:left;padding:8px 0;background:none;color:inherit;border:none;border-bottom:1px solid var(--paper-line);border-radius:0;font:inherit;white-space:normal}
+.desk .team-panel .connections .integration-row:hover{background:var(--paper-soft);text-decoration:none}
+.integration-row small{display:block;font:12px/18px HomeSans,system-ui;opacity:.95}
+.integration-icon{display:grid;place-items:center;background:white;width:40px;height:40px;flex:none;border-radius:8px;margin:0}
+.desk .sidebar-tabs .rail-integrations.active svg{stroke:none;fill:currentColor;fill-rule:evenodd}
+.desk .sidebar-tabs .rail-integrations.active path{d:path("M9 4H5Q3 4 3 6V22H21V6Q21 4 19 4H15Q12 -2 9 4ZM11 3H13V5H11ZM9 9L5 13L9 17L10.5 15.5L8 13L10.5 10.5ZM15 9L19 13L15 17L13.5 15.5L16 13L13.5 10.5Z")}
+.desk .team-panel .ref-tools.online select{min-height:0;appearance:none;padding-right:28px}
+.ref-filters{position:relative}
+.ref-filters:after{content:'';position:absolute;top:9px;right:14px;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+.desk .team-panel .ref-tools.online input[type=search]{font-size:14px}
+.desk .team-panel .ref-tools.online input[type=search]::placeholder{font:14px/20px HomeSans,system-ui;color:#9099a8;opacity:1}
+.desk .team-panel .ref-buttons button:first-child{padding:2px 12px;border:1px solid transparent}
+.desk .team-panel .ref-buttons button:first-child:disabled{opacity:1;color:var(--by);background:var(--paper-soft)}
+[data-shade=dark] .desk .team-panel .ref-buttons button:first-child:disabled{background:#384150;color:#667183}
+.desk .team-panel .ref-tabs button[aria-selected=true]:hover{background:transparent}

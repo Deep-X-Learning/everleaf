@@ -1,0 +1,49 @@
+#pdf-container .pdf-page-wrapper { flex:none; line-height:0; }
+#pdf-container .pdf-page-wrapper canvas { display:block; -webkit-user-select:none; user-select:none; }
+.pdf-text-layer {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  line-height:1;
+  text-align:initial;
+  -webkit-text-size-adjust:none;
+  text-size-adjust:none;
+  forced-color-adjust:none;
+  transform-origin:0 0;
+  caret-color:transparent;
+  -webkit-user-select:text;
+  user-select:text;
+}
+.pdf-text-layer :is(span,br) {
+  position:absolute;
+  white-space:pre;
+  color:transparent;
+  cursor:text;
+  transform-origin:0 0;
+  -webkit-user-select:text;
+  user-select:text;
+}
+.pdf-text-layer ::selection { color:transparent; background:rgba(59,132,246,.32); }
+.pdf-text-layer br::selection { background:transparent; }
+#pdf-container.synctex-ready .pdf-text-layer,
+#pdf-container.synctex-ready .pdf-text-layer span { cursor:crosshair; }
+#pdf-container .pdf-page-wrapper > a.pdf-link {
+  position:absolute;
+  display:block;
+  z-index:3;
+  cursor:pointer;
+  background:transparent;
+  pointer-events:auto;
+}
+#pdf-container .pdf-link:focus-visible { outline:2px solid #3575cb;outline-offset:1px }
+#pdf-container .pdf-destination {
+  position:absolute;
+  inset-inline:0;
+  height:18px;
+  background:rgba(255,210,0,.25);
+  box-shadow:inset 3px 0 #d9a500;
+  pointer-events:none;
+  z-index:2;
+  animation:pdf-destination-fade 1.4s ease-out forwards;
+}
+@keyframes pdf-destination-fade { 50% {opacity:1} 100% {opacity:0} }

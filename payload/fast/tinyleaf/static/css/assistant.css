@@ -1,0 +1,48 @@
+.desk #sidebar:has(.assistant):not(.collapsed){min-width:min(285px,80vw)}
+.desk #sidebar:has(.ai-wide):not(.collapsed){min-width:min(470px,82vw)}
+.desk #sidebar .team-panel:has(.assistant) .side-title{height:44px;border:0;gap:2px;padding:0 12px}
+.team-panel:has(.assistant) .side-title span{margin-right:auto}
+.team-panel:has(.assistant) .side-title button{display:grid;place-items:center;height:24px;background:transparent;border:0;color:inherit;cursor:pointer}
+.desk .team-panel .assistant.chat-mode{--edge:var(--paper-line);--muted:#626e80;position:relative;padding:0;gap:0;overflow:hidden;font:14px/20px HomeSans,system-ui}
+[data-shade=dark] .desk .assistant.chat-mode{--edge:#2e394b;--muted:#939faf}
+.team-panel .assistant.chat-mode .ai-log{padding:4px 12px 22px;min-height:0}
+.ai-log h4{font:400 12px/16px HomeSans,system-ui;margin:16px 4px}
+.desk .team-panel .assistant .ai-card{display:flex;width:100%;align-items:flex-start;padding:12px 10px;gap:8px;border:1px solid var(--edge);border-radius:8px;font:400 14px/24px HomeSans,system-ui;color:var(--muted);margin-bottom:12px;text-align:left;white-space:normal}
+.ai-card svg{display:block;margin-top:3px}
+.ai-card small{display:block;margin-top:2px;line-height:16px}
+.desk .team-panel .assistant button:is(.ai-card,.ai-send,.ai-down):hover{color:var(--paper-ink);background:var(--paper-soft);text-decoration:none}
+.desk .team-panel .assistant .ai-connect{justify-content:center;border-color:var(--paper-strong)}
+.ai-composer{flex:none;margin:3px 7px 0;padding:12px 12px 8px;border:1px solid var(--edge);background:var(--paper-soft);border-radius:5px}
+.ai-location{max-width:100%;display:inline-block;padding:5px 8px;border-radius:4px;background:var(--edge);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top}
+.ai-location:empty{display:none}
+.desk .assistant .ai-composer textarea{display:block;min-height:58px;height:58px;resize:none;margin:10px 0 4px;padding:4px 2px;border:none;outline:none;box-shadow:none}
+.ai-composer:focus-within{border-color:var(--paper-strong)}
+.desk .team-panel .assistant .ai-controls button{display:grid;place-items:center;color:var(--muted);padding:4px}
+.desk .team-panel .assistant .ai-down{position:absolute;bottom:200px;left:50%;transform:translateX(-50%);border:1px solid currentColor;border-radius:50%;height:38px;width:38px;color:inherit;background:var(--paper-white);padding:0;box-shadow:0 2px 5px #0002}
+.ai-down svg{vertical-align:middle}
+.desk .team-panel .assistant-head button{font:400 12px/16px HomeSans,system-ui;color:var(--muted);width:100%;padding:4px 2px}
+[data-shade=dark] .assistant .ai-location{background:#485366}
+.desk .assistant .ai-log .ai-card{letter-spacing:.05px}
+.desk .assistant .ai-log .ai-card:first-of-type{margin-bottom:16px}
+.desk .team-panel .assistant .ai-down[hidden]{display:none}
+.desk .team-panel .assistant .ai-log .ai-card{padding-inline:10px 12px}
+.desk .team-panel .assistant .ai-log .ai-card small{font-size:12px;line-height:16px}
+.desk .team-panel .assistant .ai-location{font-size:14px;min-width:110px}
+.desk .team-panel .assistant .ai-composer{margin-inline:7px}
+.ai-composer{position:relative}
+.ai-files{display:flex;gap:4px;flex-wrap:wrap;max-height:84px;overflow:auto}
+.ai-files:not(:empty){margin-top:6px}
+.desk .team-panel .assistant .ai-files button{background:var(--edge);color:inherit;border-radius:4px;padding:3px 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ai-attachments{position:absolute;left:0;right:0;bottom:42px;z-index:3;background:var(--paper-white);border:1px solid var(--edge);border-radius:6px;padding:5px;box-shadow:0 5px 20px #0004;max-height:min(280px,40vh);overflow:auto}
+.desk .team-panel .assistant .ai-attachments button{display:block;width:100%;text-align:left;color:inherit;padding:7px 9px;border-radius:4px;overflow-wrap:anywhere}
+.desk .team-panel .assistant .ai-attachments button:hover{background:var(--paper-soft)}
+.ai-running .ai-files{pointer-events:none;opacity:.6}
+.ai-controls small{order:1;margin:auto}
+.ai-controls .ai-send{order:2}
+.ai-edit{border:1px solid var(--edge);border-radius:6px;padding:8px;margin-block:8px;overflow-wrap:anywhere}
+.ai-edit pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;padding:4px;font-size:12px}
+.ai-before{background:#ef444426}
+.ai-after{background:#16a34a33}
+.ai-status{font-size:12px}
+.desk .team-panel .assistant .ai-edit .ai-apply{background:#098842;color:white;padding:4px 12px;border-radius:16px}
+.desk .team-panel .assistant .ai-edit .ai-apply:disabled{opacity:.5}

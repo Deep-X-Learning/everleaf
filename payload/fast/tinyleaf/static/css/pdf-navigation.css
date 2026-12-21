@@ -1,0 +1,40 @@
+.desk #resize-pdf .desk-arrows{
+  --nav-hover:#e7e9ee;
+  display:flex;flex-direction:column;align-items:center;box-sizing:border-box;
+  position:absolute;left:5px;top:max(28px,calc(25% - 38px));transform:translate(-50%,-50%);
+  width:26px;height:50px;padding:0;gap:0;background:#fff;color:#1b222c;
+  border:1px solid var(--nav-hover);border-radius:14px;box-shadow:none;cursor:default
+}
+html[data-shade=dark] .desk #resize-pdf .desk-arrows{
+  --nav-hover:#495365;border-color:#2f3a4c;background:#1b222c;color:#f4f5f6
+}
+.desk #resize-pdf .desk-arrows button{
+  display:grid;place-items:center;box-sizing:border-box;width:24px;min-width:24px;
+  height:24px;min-height:0;flex:0 0 24px;border:0;padding:0;margin:0;color:inherit;
+  background:none;border-radius:50%;cursor:pointer
+}
+.desk #resize-pdf .desk-arrows button:is(:hover,:focus-visible){background:var(--nav-hover)}
+.desk #resize-pdf .desk-arrows button svg{
+  width:16px;height:16px;stroke:currentColor;stroke-width:2.7;fill:none;
+  stroke-linecap:round;stroke-linejoin:round
+}
+.desk #resize-pdf .desk-arrows .left svg{transform:rotate(180deg)}
+.desk #resize-pdf .desk-arrows button[aria-busy]{cursor:progress;background:var(--nav-hover)}
+.desk #resize-pdf .desk-arrows button[aria-busy] svg{display:none}
+.desk #resize-pdf .desk-arrows button[aria-busy]::before{
+  content:"";box-sizing:border-box;width:16px;height:16px;opacity:.6;
+  border:3px solid currentColor;border-bottom-color:transparent;border-radius:50%;
+  animation:pdf-locating .8s linear infinite
+}
+@keyframes pdf-locating{to{transform:rotate(360deg)}}
+.desk .pdf-navigation-tip{
+  position:fixed;z-index:1300;pointer-events:none;box-sizing:border-box;
+  background:rgba(0,0,0,.90);color:#fff;padding:8px 16px;border-radius:4px;
+  font:400 14px/20px HomeSans,OpenSans,system-ui,sans-serif;text-align:left;
+  width:max-content;max-width:320px;box-shadow:0 4px 12px #0003
+}
+.pdf-navigation-tip::before{
+  content:"";position:absolute;top:50%;left:-5px;transform:translateY(-50%);
+  border-block:5px solid transparent;border-right:5px solid rgba(0,0,0,.90)
+}
+.pdf-navigation-tip.flip::before{left:100%;transform:translateY(-50%) rotate(180deg)}

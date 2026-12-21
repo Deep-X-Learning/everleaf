@@ -1,0 +1,140 @@
+.desk #pdf-toolbar #pdf-page-nav{gap:5px;align-items:center}
+.desk #pdf-toolbar #pdf-page-nav .pdf-colors{color:var(--paper-ink);width:26px}
+.desk #pdf-toolbar #pdf-page-nav .pdf-colors:before{content:none}
+html:not([data-shade=dark]) .desk #pdf-toolbar #pdf-page-nav .pdf-colors{display:none}
+.desk #pdf-toolbar #pdf-page-nav #pdf-page-input{width:32px;height:24px;appearance:textfield;padding:0;text-align:center;border:1px solid currentColor;border-radius:4px;color:var(--paper-ink);background:var(--paper-white);font:14px HomeSans,system-ui}
+#pdf-page-input::-webkit-inner-spin-button,#pdf-page-input::-webkit-outer-spin-button{appearance:none}
+.desk #pdf-toolbar #pdf-page-total,.desk #pdf-toolbar #pdf-zoom-level{font:14px/20px HomeSans,system-ui!important;white-space:nowrap}
+.desk #pdf-toolbar #btn-pdf-zoom-out,.desk #pdf-toolbar #btn-pdf-zoom-in{width:30px;height:24px;font:20px/20px system-ui}
+.desk #pdf-toolbar>.down{margin-left:11px;gap:4px}
+.desk #pdf-toolbar>.down svg{display:none}
+.desk #pdf-toolbar>.down:before{content:'';border:4px solid transparent;border-top-color:currentColor;margin-top:5px}
+@container(max-width:510px){.desk #pdf-toolbar #pdf-page-nav .pdf-colors{display:none}.desk #pdf-toolbar>.down{margin-left:0}.desk #pdf-toolbar #pdf-page-nav{gap:2px}}
+.desk .writebar:not(.compact){gap:1px}
+.desk .writebar:not(.compact)>.desk-action:not(.down,.pencil,.find,.list){width:25px;justify-content:center}
+.desk .writebar:not(.compact) .quick-insert{gap:1px;height:24px;margin-left:4px}
+.desk .writebar:not(.compact)>.desk-line:first-of-type{display:block;order:1;margin-left:auto;margin-right:5px}
+.desk .writebar:not(.compact) .editor-toggle{margin-left:0}
+.desk .writebar:not(.compact) .list{border-right:1px solid var(--paper-line);border-radius:0;margin-right:4px}
+.desk .writebar .desk-line{width:1px}
+.desk .writebar #writing-status:not([data-found=true]){display:none}
+.desk .writebar:not(.compact) #writing-status[data-found=true]{width:auto;margin-right:6px}
+.desk .writebar:not(.viewing) #editor-mode[data-mode=edit]{background:var(--paper-soft)}
+.desk .writebar .down:focus,.desk .writebar .down[aria-expanded=true]{background:var(--paper-soft)}
+.desk .prose :is(.tex-paragraph,.tex-subparagraph){font-weight:600}
+.desk .desk-menu.paragraph-options:not([hidden]){min-width:125px;width:max-content;padding:0;gap:0;border-radius:6px}
+.desk .paragraph-options .desk-action.menu-item{height:48px;padding:0 12px;font:600 14px/20px HomeSans,system-ui}
+.desk .paragraph-options .menu-item:first-child{font-weight:400}
+.desk .paragraph-options .menu-item:nth-child(2){font-size:20px}
+.desk .paragraph-options .menu-item:nth-child(3){font-size:16px}
+.desk .paragraph-options .menu-item svg{display:none}
+.desk .desk-menu.prompt-actions:not([hidden]){width:min(550px,96vw);background:none;border:none;box-shadow:none;overflow:visible;padding:0;pointer-events:none}
+.desk .prompt-actions>*{pointer-events:auto;background:var(--paper-white);width:min(205px,96vw);margin:0}
+.desk .prompt-actions .quick-question{width:100%;display:flex;align-items:center;gap:12px;height:40px;padding:0 12px;box-shadow:0 3px 10px #0002}
+.quick-question input{min-width:0;flex:1;background:none;border:none;color:inherit;font:14px HomeSans,system-ui}
+.quick-question input:focus{outline:none}
+.quick-question .right{border-radius:50%;background:var(--paper-green);width:24px;height:24px;justify-content:center;color:#fff}
+.quick-question .right:disabled{background:var(--paper-line);color:var(--paper-muted)}
+.desk .prompt-actions .desk-action.menu-item{background:var(--paper-white);height:31px;font:14px HomeSans,system-ui}
+.desk .prompt-actions .menu-item:before{position:absolute;left:10px;font-size:15px;content:'✦'}
+.desk .prompt-actions .menu-item:nth-child(2):before{content:'⁂'}
+.desk .prompt-actions .menu-item:nth-child(3):before{content:'▤'}
+.desk .prompt-actions .menu-item:nth-child(4):before{content:'Ⓐ'}
+.desk .prompt-actions .menu-item:last-child{border-top:1px solid var(--paper-line);height:42px}
+.desk .prompt-actions .menu-item:is(:hover,:focus){background:var(--paper-soft)}
+.desk .writebar:not(.compact)>.desk-action{color:var(--paper-ink)}
+.desk .writebar:not(.compact)>.more{display:none}
+.desk .writebar .desk-icon{stroke-width:2.4}
+.desk .writebar .desk-action:is(.bold,.italic) svg{stroke-width:3.5}
+.desk .writebar .desk-action.math{font:700 17px Georgia,serif}
+.desk .writebar:not(.compact)>.desk-action.down{gap:6px}
+.desk .writebar .quick-insert .desk-action{padding:0 3px}
+.desk .writebar .quick-insert .desk-action.addNote svg{fill:currentColor;stroke:none;fill-rule:evenodd}
+.desk .writebar:not(.compact) .desk-action:is(.table,.formula) svg{fill:currentColor;stroke:none;fill-rule:evenodd}
+.desk .prompt-actions .menu-rule{display:none}
+.desk .prompt-actions .quick-question input:focus{outline:0!important;box-shadow:none!important}
+.desk .prompt-actions .quick-question .right{padding:0;height:24px;min-height:24px;width:24px;min-width:24px}
+.desk .prompt-actions .quick-question .right:disabled{opacity:.6}
+.desk .prompt-actions .menu-item:nth-child(2){margin-top:0;height:37px;padding-top:5px}
+.desk .prompt-actions .menu-item:is(:focus,:hover):after{content:'↵';margin-left:auto;color:var(--paper-muted)}
+.desk .prompt-actions .menu-item{gap:2px!important}
+.desk .paragraph-options .menu-item:hover{background:var(--paper-soft)}
+@container(min-width:540px){
+ .desk #pdf-toolbar #pdf-page-nav{gap:6px}
+ .desk #pdf-toolbar #pdf-page-nav button{width:25px}
+ .desk #pdf-toolbar #pdf-page-nav #pdf-page-input{margin-left:2px}
+ .desk #pdf-toolbar #pdf-page-nav #pdf-page-total{margin-right:5px}
+ .desk #pdf-toolbar>.down{margin-left:14px}
+}
+.desk #pdf-toolbar #pdf-page-nav button:before{border-width:2px 0 0 2px}
+.desk .prompt-actions:has(input:focus:placeholder-shown):not(:has(.menu-item:hover)) .menu-item:nth-child(2){background:var(--paper-line)}
+.desk .prompt-actions:has(input:focus:placeholder-shown):not(:has(.menu-item:hover)) .menu-item:nth-child(2):after{content:'↵';margin-left:auto;color:var(--paper-muted)}
+.desk .writebar:not(.compact) .quick-insert button{width:25px;justify-content:center}
+.desk .writebar .desk-action.bot svg{stroke-width:2}
+.desk .writebar .quick-insert .image svg{fill:currentColor;stroke:none;fill-rule:evenodd}
+.desk .prose .tex-citation{color:#158ea3}
+.desk .prose .tex-citation:before{content:'📚';font-size:.8em;margin-right:.2em}
+.desk .writebar.narrow:not(.tiny)>.bot,.desk .writebar.narrow:not(.tiny)>.down{display:inline-flex}
+.desk .writebar.narrow:not(.tiny)>.down{gap:2px}
+.desk .writebar.narrow:not(.tiny)>.desk-line:nth-of-type(2){display:block}
+.desk .writebar.compact .desk-action.more{display:inline-flex}
+.desk .writebar.compact:not(.narrow) .desk-action.more{display:none}
+.desk .writebar.compact:not(.narrow) .desk-action{padding-inline:3px}
+.desk .cm-compileWarnings{width:16px}
+.desk .cm-compileWarnings+.cm-lineNumbers .cm-gutterElement{padding-left:2px;min-width:28px}
+.desk .cm-compileWarnings .compile-warning-marker{display:inline-grid;place-items:center;vertical-align:top;width:16px;min-height:0;height:1lh;line-height:inherit;font-size:inherit;padding:0;border:0;background:transparent;cursor:pointer}
+.desk .cm-editor>.compile-warning-tip{position:absolute;z-index:30;left:4px;box-sizing:border-box;width:max-content;max-width:calc(100% - 8px);max-height:80%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f5;color:#111;border:1px solid #aaa;border-left:5px solid #f59a00;padding:6px 9px;font:12px/17px Arial,sans-serif}
+.desk .cm-editor>.compile-warning-tip.dark{background:#2e3642;color:#f4f5f7;border-color:#687180;border-left-color:#ffae31}
+.desk .compile-warning-tip button{display:flex;align-items:center;gap:5px;border:0;border-radius:20px;margin-top:5px;padding:2px 12px;min-height:0;color:white;background:linear-gradient(105deg,#6094e0,#20467d);font:700 14px/20px Arial,sans-serif;cursor:pointer}
+.desk .compile-warning-tip button:hover{filter:brightness(1.1)}
+
+/* Editing and reviewing controls */
+.desk .writebar:not(.viewing) #editor-mode svg:nth-child(2){stroke:none;width:15px;height:15px}
+.desk .writebar:not(.viewing) #editor-mode[aria-expanded=true]{color:var(--paper-ink);background:var(--paper-soft)}
+.desk .desk-menu.mode-options .menu-item>.desk-icon{left:8px;stroke:none}
+.desk .desk-menu.mode-options .menu-item[aria-checked=true]:is(:hover,:focus-visible){
+  background:var(--paper-tint);color:var(--paper-strong)
+}
+[data-shade=dark] .desk .desk-menu.mode-options .menu-item[aria-checked=true]:is(:hover,:focus-visible){
+  background:#195a39;color:#eaf6ef
+}
+[data-shade=dark] .desk .mode-options .menu-item:not(:disabled) small{color:#e7e9ee}
+.desk .writebar.narrow:not(.tiny) .editor-toggle button.desk-action{
+  font:600 14px/20px HomeSans,system-ui;height:22px;max-height:22px;padding:0 8px
+}
+.desk .writebar.narrow:not(.tiny) .editor-toggle button.desk-action:after{content:none}
+.desk .writebar.compact:not(.tiny) .editor-toggle{position:relative}
+.desk .writebar.compact:not(.tiny) .editor-toggle:before{
+  content:"";position:absolute;left:-7px;width:1px;height:16px;background:var(--paper-line)
+}
+.desk .writebar.narrow:not(.tiny) .find{border-left:1px solid var(--paper-line);border-radius:0;padding-left:9px}
+.desk .writebar.narrow:not(.tiny) .more{border-left:1px solid var(--paper-line);border-radius:0;padding-left:9px;margin-right:7px}
+.desk .writebar.narrow:not(.tiny) .more svg{stroke-width:3;width:16px}
+.desk .desk-menu.mode-options button[hidden]{display:none}
+@container (min-width:555px) and (max-width:697px){
+  .desk .writebar.narrow:not(.viewing) .quick-insert{display:flex}
+  .desk .writebar.narrow .quick-insert :is(.citeBook,.image),.desk .writebar.narrow>.table{display:none}
+  .desk .writebar.narrow .quick-insert svg{width:17px;height:17px}
+  .desk .writebar.narrow .quick-insert .tagRef svg{stroke:none}
+}
+
+/* Source toolbar. Keep the type symbol independent of the UI font. */
+.desk .writebar .down .type-size{order:1}
+.desk .writebar .down{flex-direction:row-reverse}
+.desk .writebar :is(.bot,.formula,.table,.citeBook,.tagRef,.addNote,.image) .desk-icon,
+.desk .writebar .down .type-size,.desk .prompt-actions .quick-question > .desk-icon:first-child{
+  stroke:none;fill:currentColor;fill-rule:evenodd
+}
+.desk .writebar .desk-action:is(.undo,.redo,.link,.list) svg{stroke-width:2}
+.desk .writebar .desk-action:is(.bold,.italic) svg{stroke-width:3.5;width:16px;height:16px}
+.desk .writebar .desk-action:is(.bot,.tagRef,.addNote,.citeBook) svg{width:16px;height:16px}
+.desk .writebar:not(.narrow) .desk-action:is(.bot,.tagRef,.addNote,.citeBook)>.desk-icon{width:16px;height:16px}
+.desk .writebar:not(.compact)>.desk-action.down{width:43px;justify-content:center;gap:4px;padding:0}
+.desk .writebar:not(.compact)>.formula{margin-left:1px}
+.desk .writebar:not(.compact) .desk-line:not(:first-of-type){margin-inline:3px}
+.desk .writebar:not(.compact) .list{width:31px;padding:0 5px 0 0}
+html[data-shade=dark] .desk .writebar{--rule:#393f46}
+html[data-shade=dark] .desk .writebar:not(.viewing) :is(.quick-insert,button.desk-action:not(#editor-mode,.source,.visual)){color:#c7cacc}
+html[data-shade=dark] .desk .writebar:not(.viewing) button.desk-action:not(:disabled):hover{color:white}
+html[data-shade=dark] .desk .writebar .desk-line{background:var(--rule)}
+html[data-shade=dark] .desk .writebar :is(.quick-insert,.list,.more,.find){border-color:var(--rule)}

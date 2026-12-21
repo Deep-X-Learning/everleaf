@@ -1,0 +1,126 @@
+.desk :is(#resize-sidebar,#resize-pdf).resize-handle {
+  --track:#e7e9ee; --grip:#9da9bc; --tab:#afb6c2;
+  --surface-color:#fff; --arrow:#1b222c;
+  position:relative; z-index:5; width:7px; flex:none; background:var(--track);
+  cursor:col-resize; touch-action:none; user-select:none; overflow:visible;
+}
+html[data-shade=dark] .desk :is(#resize-sidebar,#resize-pdf).resize-handle {
+  --track:#495365; --grip:#9da9bc; --tab:#858fa1; --surface-color:#1b222c; --arrow:#f4f5f6;
+}
+.desk :is(#resize-sidebar,#resize-pdf).resize-handle::before,
+.desk :is(#resize-sidebar,#resize-pdf).resize-handle::after {
+  content:""; position:absolute; left:2px; right:auto; top:25%; width:3px; height:18px;
+  background:repeating-linear-gradient(var(--grip) 0 3px, transparent 3px 5px);
+  pointer-events:none; transform:translateY(-50%);
+}
+.desk :is(#resize-sidebar,#resize-pdf).resize-handle::after{top:75%}
+.desk .resize-handle button.pane-toggle {
+  position:absolute; top:50%; left:0; box-sizing:border-box; min-height:0; transform:translateY(-50%);
+  display:grid; place-items:center; width:7px; min-width:0; height:50px; padding:0;
+  background:var(--tab); border:0; border-radius:0; cursor:pointer;
+}
+.desk .resize-handle .pane-toggle::before {
+  content:""; width:3px; height:3px; box-sizing:content-box;
+  border:solid white; border-width:0 1.5px 1.5px 0; transform:translateX(1.25px) rotate(135deg);
+}
+.desk #resize-pdf:not(.folded) .pane-toggle::before,
+.desk #resize-sidebar.folded .pane-toggle::before{transform:translateX(-1.25px) rotate(-45deg)}
+.desk #resize-pdf.folded .desk-arrows,
+main :is(aside,#pdf).collapsed,main[data-layout=pdf] .resize-handle,
+main[data-layout=code] #resize-pdf, main aside[hidden]+#resize-sidebar{display:none}
+main #pdf{border-left:0}
+@media(min-width:851px){
+  main #reader-side{width:var(--side-width,clamp(184px,14.6vw,330px));border-right:0;overflow:hidden;max-width:calc(100% - 55px)}
+  main:not([data-layout=pdf]) #pdf{flex:var(--pdf-flex,1)}
+  main:not([data-layout=pdf]) #editor{min-width:0}
+}
+@media(max-width:850px){main .resize-handle{display:none}}
+.reader-sync-mark{position:absolute;left:0;right:0;height:20px;transform:translateY(-50%);background:#ffcf3766;pointer-events:none}
+
+/* Compact reader toolbar follows the pane width, including after a drag. */
+#format::before{content:"";height:16px;border-left:1px solid var(--line)}
+#format #toggle{font:600 14px OpenSans,system-ui}
+#format #toggle button{height:22px;padding:0 8px}
+#format #toggle .on{box-shadow:0 2px 4px #0003}
+#format>button:last-child{padding:3px 9px}
+#format>button:last-child svg{width:18px;height:18px}
+#tabs button{font-size:14px}
+#code .cm-gutters{min-width:49px;justify-content:flex-end}
+@container(max-width:560px){
+  #format #viewing .name{display:none}
+  #format #viewing{width:42px;height:20px;justify-content:center}
+}
+/* Panel-specific widths are starting sizes. An explicit drag takes precedence. */
+@media(min-width:901px){
+  .desk #editor-view #sidebar:not(.collapsed){
+    min-width:0;max-width:none;flex-shrink:1;
+  }
+  .desk #editor-view #sidebar.collapsed{width:0!important}
+  .desk #editor-view #sidebar:has(.team-body.review):not(.collapsed){width:max(231px,var(--sidebar-width))}
+  .desk #editor-view #sidebar:has(.assistant):not(.collapsed){width:max(285px,var(--sidebar-width))}
+  .desk #editor-view #sidebar:has(.code-pane):not(.collapsed){width:max(320px,var(--sidebar-width))}
+  .desk #editor-view #sidebar:has(.ai-wide):not(.collapsed){flex-basis:470px}
+  .desk #workspace:has(#resize-pdf:not(.hidden)){min-width:7px}
+  .desk #workspace #editor-pane:not(.hidden) ~ #pdf-pane:not(.collapsed){max-width:none}
+}
+@media(max-width:900px){
+  .desk #editor-view.mobile-pane-files #sidebar{width:100%!important;max-width:none}
+}
+@media(min-width:601px){
+  .version-window .version-body :is(.version-tree,.version-list){flex-shrink:1;min-width:0}
+  .version-window .version-main,.version-window .version-list{overflow:hidden}
+}
+@media(max-width:600px){
+  .version-window .version-body .version-list{width:100%!important}
+}
+
+.desk .resize-handle button.pane-toggle:is(:hover,:focus-visible){background:#098842}
+.desk .pane-toggle:is(:hover,:focus-visible)::after{
+ content:attr(aria-label);position:absolute;left:calc(100% + 5px);top:50%;transform:translateY(-50%);
+ width:max-content;pointer-events:none;padding:8px 16px;border-radius:4px;box-shadow:0 4px 12px #0003;
+ color:#fff;background:#000e;font:400 14px/20px HomeSans,OpenSans,system-ui,sans-serif
+}
+.desk #resize-pdf .pane-toggle:is(:hover,:focus-visible)::after{left:auto;right:calc(100% + 5px)}
+.desk .pane-toggle:is(:hover,:focus-visible){overflow:visible}
+/* The tooltip pointer must never occupy a second grid row beside the chevron. */
+.desk .resize-handle .pane-toggle > span{
+ position:absolute;top:calc(50% - 5px);pointer-events:none;
+}
+.desk .pane-toggle:is(:hover,:focus-visible) span{
+ left:100%;border-block:5px solid transparent;border-right:5px solid #000e;pointer-events:none
+}
+.desk #resize-pdf .pane-toggle span{left:auto;right:100%;transform:rotate(180deg)}
+.desk #editor-pane:has(.project-asset.active) .writebar,
+#editor:has(#reader-asset:not([hidden])) #format,
+.desk #sidebar.paired.figure-open :is(#outline-tree,#outline-status){display:none!important}
+.desk #sidebar.paired.figure-open #sidebar-files{flex:1 1 0}
+.desk #sidebar.paired.figure-open #sidebar-outline{min-height:0;flex:0 0 36px}
+.desk #sidebar.figure-open #desk-outline{opacity:.5;cursor:default}
+.desk #sidebar.figure-open #desk-outline svg{transform:rotate(-90deg)}
+.desk #editor-tabs .editor-tab.figure-tab:before{
+ width:13px;height:13px;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.75' y='1.75' width='12.5' height='12.5' fill='none' stroke='black' stroke-width='1.5' rx='.5'/%3E%3Cpath d='M3.5 11l2.5-3.4 1.6 2.1L10 6.5l3 4.5z'/%3E%3C/svg%3E") center/contain no-repeat
+}
+.desk .editor-tab-pane.project-asset.active,#editor #reader-asset:not([hidden]){
+ display:flex;flex-direction:column;align-items:center;box-sizing:border-box;gap:12px;
+ overflow:auto;padding:12px;background:var(--paper-white,var(--bg,#fff));color:var(--paper-ink,inherit)
+}
+html[data-shade=dark] .desk .project-asset.active,html[data-shade=dark] #editor #reader-asset:not([hidden]){background:#1b222c;color:#f4f5f6}
+.desk .project-asset .asset-download,#reader-asset .asset-download{
+ display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:none;
+ font:600 16px/24px HomeSans,OpenSans,system-ui,sans-serif;border:1px solid currentColor;
+ color:inherit;border-radius:24px;padding:6px 16px;cursor:pointer;text-decoration:none;background:none
+}
+.desk .asset-download:hover{background:#8995a533}
+.desk .project-asset .asset-download:before{
+ content:"";width:16px;height:16px;background:currentColor;
+ mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'%3E%3Cpath d='M8 2v8m-3-3 3 3 3-3M2 12v2h12v-2'/%3E%3C/svg%3E") center/contain no-repeat
+}
+.desk .project-asset :is(img,canvas),#editor #reader-asset :is(img,canvas){
+ flex:none;box-sizing:border-box;max-width:100%;height:auto;box-shadow:0 2px 4px #8995a5aa;border:1px solid #657286
+}
+.desk:has(.project-asset.active) .menubar-item.source-menu,
+main:has(#reader-asset:not([hidden])) #outline{display:none!important}
+.desk .team-comments[inert],.desk #resize-pdf .desk-arrows .right:disabled,
+#outlineHead button:disabled{opacity:.45;cursor:default}
+.desk #editor-tabs .editor-tab.active .editor-tab-close{opacity:1}
+.desk .resize-handle button.pane-toggle{transition:none}

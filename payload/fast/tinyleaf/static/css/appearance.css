@@ -1,0 +1,15 @@
+html[data-shade] .desk{
+ --paper-white:var(--bg);--paper-ink:var(--text);--paper-muted:var(--text-dim);
+ --paper-soft:var(--bg-card);--paper-line:var(--bg-hover);--paper-green:#098842;
+ --paper-tint:#eaf6ef;--paper-strong:#1e6b41;--paper-stage:#e7e9ee
+}
+html[data-shade=dark] .desk{
+ --paper-tint:#1c4837;--paper-strong:#86caa5;--paper-stage:#252e3c;
+ --green:#53b57f;--red:#ff8585
+}
+.desk #settings-popup .pref-row[hidden]{display:none}
+.desk #settings-popup .pref-row .editor-choice{width:160px}
+html[data-shade=dark] .desk #settings-popup .pref-row select{border-color:#afb5c0}
+html[data-shade=dark] .desk #settings-popup .pref-row .pref-check:not(:checked){background:#677283}
+html[data-shade=dark] .pref-copy small,html[data-shade=dark] .pref-heading{color:var(--paper-muted)}
+html[data-shade] .desk #settings-popup.appearance-open .settings-popup-panel{box-shadow:0 10px 35px #10182844}

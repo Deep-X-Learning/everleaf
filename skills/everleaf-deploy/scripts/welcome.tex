@@ -1,0 +1,44 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,booktabs}
+\usepackage[margin=1in]{geometry}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+
+\title{Welcome to Everleaf}
+\author{A shared LaTeX workspace}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Your first project}
+Edit this paragraph and click \textbf{Recompile}.
+Double-click a sentence in the PDF to return to its source.
+
+\section{A small experiment}
+For observations $x_1,\ldots,x_n$, the sample mean is
+\begin{equation}
+  \bar{x} = \frac{1}{n}\sum_{i=1}^n x_i .
+  \label{eq:mean}
+\end{equation}
+Try changing one measurement in Table~\ref{tab:data}
+and updating the mean using Equation~\eqref{eq:mean}.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lrrr}
+    \toprule
+    Trial & A & B & Mean \\
+    \midrule
+    Baseline & 12 & 16 & 14 \\
+    Revised  & 14 & 18 & 16 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Sample measurements.}
+  \label{tab:data}
+\end{table}
+
+\section{Write together}
+Invite a colleague with \textbf{Share}. Select a few
+words and leave a comment for your coauthor.
+\end{document}

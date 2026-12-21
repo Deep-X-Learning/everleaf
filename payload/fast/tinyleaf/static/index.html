@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="/static/css/confirm-action.css?v=1">
+<script defer src="/static/js/confirm-action.js?v=1"></script>
+<title>LaTeX Editor</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/static/assets/tab-idle-v2.png">
+<script src="/static/js/loading.js?v=1"></script>
+<link rel="stylesheet" href="/static/css/app.css?v=localfonts1">
+<link rel="stylesheet" href="/static/css/loading.css?v=report4">
+<link rel="stylesheet" href="/static/css/studio.css?v=2">
+<link rel="stylesheet" href="/static/css/paper.css?v=everleaf1">
+<link rel="stylesheet" href="/static/css/menus.css">
+<link rel="stylesheet" href="/static/css/panels.css">
+<link rel="stylesheet" href="/static/css/pdf-selection.css?v=linknav2">
+<link rel="stylesheet" href="/static/css/history.css?v=state1">
+<link rel="stylesheet" href="/static/css/workspace.css?v=compilebadge1">
+<link rel="stylesheet" href="/static/css/preferences.css?v=tex26a">
+<link rel="stylesheet" href="/static/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/static/css/editor-palettes.css">
+<link rel="stylesheet" href="/static/css/appearance.css">
+<link rel="stylesheet" href="/static/css/dashboard.css?v=profile1">
+<link rel="stylesheet" href="/static/css/viewer-ui.css?v=viewdetail1">
+<link rel="stylesheet" href="/static/css/desk-split.css?v=track3">
+<link rel="stylesheet" href="/static/css/pdf-navigation.css?v=track3">
+</head>
+<body>
+
+<div id="loading-overlay" role="status">
+  <div class="loading-mark" aria-hidden="true"></div>
+  <div class="loading-caption"><span class="loading-en">Loading</span><span class="loading-zh">加载中</span><span aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></div>
+</div>
+
+<div id="app">
+  <!-- Toolbar -->
+  <div id="toolbar">
+    <span class="toolbar-brand" id="btn-home" role="button" tabindex="0" aria-label="Projects" data-i18n-label="projects" style="cursor:pointer"><img src="/static/assets/everleaf-icon.svg" alt="" class="toolbar-logo"></span>
+    <button class="icon-btn mobile-home-btn" id="btn-home-mobile" title="Projects" data-i18n-title="projects" aria-label="Projects" data-testid="mobile-home"><svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg></button>
+    <span id="toolbar-project-name" style="display:none;align-items:center;gap:8px">
+    <span class="toolbar-sep"></span>
+    <span id="project-name" style="font-size: 13px; color: var(--text-dim);">&mdash;</span>
+    </span>
+    <button class="icon-btn" id="btn-sidebar-toggle" title="Toggle sidebar (Shift+Mod+B)" data-i18n-title="toggle_sidebar_shortcut" style="display:none"><svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+    <span style="flex:1"></span>
+
+    <span id="toolbar-project" style="display:none;align-items:center;gap:8px">
+    <select id="main-file-select" title="Main file" data-i18n-title="main_file" aria-label="Main file" data-testid="main-file-select"></select>
+    <select id="engine-select" title="Engine" data-i18n-title="engine" aria-label="Engine" data-testid="engine-select">
+      <option value="latexmk" selected>pdfLaTeX</option>
+      <option value="latex">LaTeX</option>
+      <option value="lualatex">LuaLaTeX</option>
+      <option value="xelatex">XeLaTeX</option>
+    </select>
+    <label id="auto-compile-label" style="display:flex;align-items:center;gap:3px;font-size:11px;color:var(--text-dim);cursor:pointer" title="Auto compile on save" data-i18n-title="auto_compile_title">
+      <input type="checkbox" id="auto-compile-toggle" style="cursor:pointer" checked data-testid="auto-compile-toggle">
+      <span data-i18n="auto_compile">Auto</span>
+    </label>
+    <select id="paper-mode" aria-label="编译范围" title="切换后立即编译，自动保存沿用当前模式">
+      <option value="body">正文快编</option>
+      <option value="full">全文含附录</option>
+    </select>
+    <button id="btn-compile" class="primary" data-i18n="compile" data-testid="compile-button">Compile</button>
+    <span id="compile-badge" class="compile-badge" data-testid="compile-badge" hidden></span>
+    <button id="btn-clean" class="sm danger" data-i18n="clean" title="Remove build artifacts" data-i18n-title="clean_title" data-testid="clean-button">Clean</button>
+    <button id="btn-export-zip" class="sm" data-i18n="export_zip" title="Export project as ZIP" data-i18n-title="export_zip_title" data-testid="export-button">Export ZIP</button>
+    <span class="toolbar-sep"></span>
+    <button id="btn-save" class="sm" data-i18n="save" data-testid="save-button">Save</button>
+    <button class="icon-btn toolbar-more-btn" id="btn-toolbar-more" title="More actions" data-i18n-title="more_actions" aria-label="More actions" aria-controls="toolbar-more-menu" aria-expanded="false" data-testid="toolbar-more" style="display:none">⋯</button>
+    </span>
+    <div id="toolbar-more-menu" class="overflow-menu" role="group" aria-label="More actions" hidden></div>
+  </div>
+
+  <div id="main">
+    <!-- Project List View -->
+    <div id="project-list-view">
+      <div class="project-header">
+        <h1 data-i18n="projects">Projects</h1>
+        <div class="project-toolbar">
+          <input type="text" id="project-search" data-i18n-placeholder="search_projects" data-i18n-label="search_projects" placeholder="Search projects..." aria-label="Search projects" data-testid="project-search">
+          <select id="project-sort" title="Sort projects" data-i18n-title="sort_projects" aria-label="Sort projects" data-testid="project-sort">
+            <option value="last_opened" data-i18n="sort_last_opened">Last opened</option>
+            <option value="name" data-i18n="sort_name">Name</option>
+          </select>
+          <button class="sm" id="btn-open-folder" style="font-size:12px" data-testid="open-folder"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" style="vertical-align:-2px"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg> <span data-i18n="open_folder">Open Folder</span></button>
+          <button class="sm primary" id="btn-new-project" style="font-size:12px" data-testid="new-project"><svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" fill="none" stroke-width="2" style="vertical-align:-2px"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> <span data-i18n="new_project">New Project</span></button>
+          <button class="view-toggle active" id="btn-view-grid" title="Grid view" data-i18n-title="grid_view" aria-label="Grid view" data-testid="view-grid"><svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></button>
+          <button class="view-toggle" id="btn-view-list" title="List view" data-i18n-title="list_view" aria-label="List view" data-testid="view-list"><svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+          <button class="icon-btn project-more-btn" id="btn-project-more" title="More actions" data-i18n-title="more_actions" aria-label="More actions" aria-controls="project-more-menu" aria-expanded="false" data-testid="project-more" style="display:none">⋯</button>
+          <div id="project-more-menu" class="overflow-menu" role="group" aria-label="More actions" hidden></div>
+        </div>
+      </div>
+      <div id="project-grid" class="project-grid"></div>
+    </div>
+
+    <!-- Editor View -->
+    <div id="editor-view">
+      <div id="mobile-pane-switch" role="tablist" aria-label="Workspace pane">
+        <button class="mobile-pane-btn active" data-pane="files" role="tab" aria-selected="true" data-i18n="pane_files" data-testid="pane-files">Files</button>
+        <button class="mobile-pane-btn" data-pane="editor" role="tab" aria-selected="false" data-i18n="pane_editor" data-testid="pane-editor">Editor</button>
+        <button class="mobile-pane-btn" data-pane="pdf" role="tab" aria-selected="false" data-i18n="pane_pdf" data-testid="pane-pdf">PDF</button>
+      </div>
+      <div style="display: flex; flex: 1; overflow: hidden;">
+        <!-- Sidebar -->
+        <div id="sidebar">
+          <div class="sidebar-tabs" role="tablist" aria-label="Sidebar">
+            <button class="sidebar-tab active" data-tab="files" data-i18n="files" id="tab-files" role="tab" aria-selected="true" aria-controls="sidebar-files" data-testid="sidebar-tab-files">Files</button>
+            <button class="sidebar-tab" data-tab="git" id="tab-git" role="tab" aria-selected="false" aria-controls="sidebar-git" data-testid="sidebar-tab-git">Git</button>
+            <button class="sidebar-tab" data-tab="search" id="tab-search" data-i18n="search" role="tab" aria-selected="false" aria-controls="sidebar-search" data-testid="sidebar-tab-search">Search</button>
+            <button class="sidebar-tab" data-tab="outline" id="tab-outline" data-i18n="outline" role="tab" aria-selected="false" aria-controls="sidebar-outline" data-testid="sidebar-tab-outline">Outline</button>
+          </div>
+          <div id="sidebar-files" role="tabpanel" aria-labelledby="tab-files">
+          <div class="sidebar-section">
+            <div class="sidebar-header">
+              <span data-i18n="files">Files</span>
+              <div class="sidebar-actions">
+                <button class="icon-btn artifact-toggle-btn" id="btn-artifact-toggle" title="Show build artifacts" aria-label="Show build artifacts" aria-pressed="false" data-testid="artifact-toggle" hidden><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg><span class="artifact-count" id="artifact-count" data-testid="artifact-count" hidden></span></button>
+                <button class="icon-btn" id="btn-collapse-all" title="Collapse all" data-i18n-title="collapse_all"><svg viewBox="0 0 24 24"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
+                <button class="icon-btn" id="btn-search-file" title="Search files" data-i18n-title="search_files_title"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+                <button class="icon-btn" id="btn-upload-file" title="Upload file" data-i18n-title="upload_file_title"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></button>
+                <button class="icon-btn" id="btn-new-folder" title="New folder" data-i18n-title="new_folder_title"><svg viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><line x1="12" y1="10" x2="12" y2="16"/><line x1="9" y1="13" x2="15" y2="13"/></svg></button>
+                <button class="icon-btn" id="btn-new-file" title="New file" data-i18n-title="new_file_title"><svg viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg></button>
+              </div>
+            </div>
+            <div id="file-search-box">
+              <input type="text" id="file-search-input" placeholder="Search files..." data-i18n="search_files" data-i18n-label="search_files">
+            </div>
+            <div id="file-tree" data-testid="file-tree"></div>
+          </div>
+          </div>
+          <div id="sidebar-git" role="tabpanel" aria-labelledby="tab-git">
+            <div class="sidebar-header">
+              <div id="git-branch-selector" style="position:relative">
+                <button id="git-branch-btn" class="git-branch-btn" title="Switch branch">
+                  <span id="git-branch">master</span>
+                  <span class="git-branch-arrow">▾</span>
+                </button>
+                <div id="git-branch-dropdown" class="git-branch-dropdown" style="display:none">
+                  <div id="git-branch-list"></div>
+                  <div class="git-branch-dropdown-footer">
+                    <button id="btn-git-create-branch" class="sm" data-i18n="new_branch">+ New branch</button>
+                  </div>
+                </div>
+              </div>
+              <span style="flex:1"></span>
+              <button class="sm" id="btn-git-refresh" style="font-size:10px;padding:1px 6px" title="Refresh" data-i18n-title="refresh">&#x21bb;</button>
+            </div>
+            <div class="git-sub-tabs" role="tablist" aria-label="Git panels">
+              <button class="git-sub-tab active" data-git-tab="changes" data-i18n="changes" id="git-tab-changes" role="tab" aria-selected="true" aria-controls="git-changes-panel" data-testid="git-tab-changes">Changes</button>
+              <button class="git-sub-tab" data-git-tab="history" data-i18n="history" id="git-tab-history" role="tab" aria-selected="false" aria-controls="git-history-panel" data-testid="git-tab-history">History</button>
+              <button class="git-sub-tab" data-git-tab="versions" data-i18n="versions" id="git-tab-versions" role="tab" aria-selected="false" aria-controls="git-versions-panel" data-testid="git-tab-versions">Versions</button>
+            </div>
+            <div id="git-changes-panel" role="tabpanel" aria-labelledby="git-tab-changes">
+            <div id="git-files"></div>
+            <div id="git-diff-view" style="display:none"></div>
+            <div id="git-commit-area">
+              <textarea id="git-commit-msg" placeholder="Commit message..." data-i18n-placeholder="commit_message" rows="2"></textarea>
+              <div id="git-commit-btns">
+                <button class="sm" id="btn-git-select-sources" data-i18n="sources_only" data-testid="git-select-sources">Sources only</button>
+                <button class="sm primary" id="btn-git-commit-selected" data-i18n="commit">Commit</button>
+                <button class="sm" id="btn-git-push" data-i18n="push">Push</button>
+              </div>
+              <button class="sm git-ignore-btn" id="btn-git-ignore-artifacts" data-i18n="stop_tracking_artifacts" data-testid="git-ignore-artifacts">Stop tracking build artifacts</button>
+            </div>
+            </div>
+            <div id="git-history-panel" role="tabpanel" aria-labelledby="git-tab-history" style="display:none">
+              <div id="git-log-list"></div>
+            </div>
+            <div id="git-versions-panel" role="tabpanel" aria-labelledby="git-tab-versions" style="display:none">
+              <div id="git-worktree-list"></div>
+              <div style="padding:6px 8px;border-top:1px solid var(--border)">
+                <button class="sm" id="btn-git-add-worktree" data-i18n="add_worktree">+ Add worktree</button>
+              </div>
+            </div>
+          </div>
+          <div id="sidebar-search" role="tabpanel" aria-labelledby="tab-search">
+            <div id="search-input-area">
+              <div class="search-row">
+                <input type="text" id="project-search-input" data-i18n-placeholder="search_in_project_placeholder" data-i18n-label="search_in_project_placeholder" placeholder="Search all project files" autocomplete="off" spellcheck="false">
+                <button type="button" id="search-submit" data-i18n="search">Search</button>
+              </div>
+              <div id="search-options">
+                <button type="button" aria-pressed="false" aria-label="Match case" data-i18n-title="match_case" id="search-case-cb">Aa</button>
+                <button type="button" aria-pressed="false" aria-label="Use regular expression" data-i18n-title="match_regex" id="search-regex">[.*]</button>
+                <button type="button" aria-pressed="false" aria-label="Match whole word" data-i18n-title="match_word" id="search-word">W</button>
+              </div>
+            </div>
+            <div id="search-status" role="status"></div>
+            <div id="search-results"></div>
+          </div>
+          <div id="sidebar-outline" role="tabpanel" aria-labelledby="tab-outline">
+            <div id="outline-status"></div>
+            <div id="outline-tree"></div>
+          </div>
+        </div>
+
+        <div class="resize-handle" id="resize-sidebar"></div>
+
+        <!-- Workspace -->
+        <div id="workspace">
+          <div id="editor-pane">
+            <div id="editor-breadcrumb">
+              <button class="icon-btn" id="btn-locate-file" title="Locate in tree" data-i18n-title="locate_in_tree"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><line x1="12" y1="2" x2="12" y2="6" stroke="currentColor" stroke-width="2"/><line x1="12" y1="18" x2="12" y2="22" stroke="currentColor" stroke-width="2"/><line x1="2" y1="12" x2="6" y2="12" stroke="currentColor" stroke-width="2"/><line x1="18" y1="12" x2="22" y2="12" stroke="currentColor" stroke-width="2"/></svg></button>
+              <span id="breadcrumb-path">—</span>
+              <button class="icon-btn" id="btn-copy-link" title="Copy link" data-i18n-title="copy_link" aria-label="Copy link" data-testid="copy-link"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
+              <span style="flex:1"></span>
+              <button class="icon-btn" id="btn-close-file" title="Close tab" data-i18n-title="close_tab" style="display:none;padding:2px 4px"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="2"/><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="2"/></svg></button>
+            </div>
+            <div id="editor-tabs" role="tablist" aria-label="Open files" data-testid="editor-tabs"></div>
+            <div id="editor-container"></div>
+            <!-- Diff viewer pane — shown in place of the editor when a git diff is open -->
+            <div id="diff-pane">
+              <div id="diff-toolbar">
+                <svg viewBox="0 0 24 24" style="width:14px;height:14px;flex-shrink:0;stroke:var(--text-dim);fill:none;stroke-width:2"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></svg>
+                <span id="diff-title">—</span>
+                <span style="flex:1"></span>
+                <button class="icon-btn" id="btn-diff-refresh" title="Refresh diff" data-i18n-title="refresh_diff" style="padding:2px 4px">
+                  <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2"><path d="M1 4v6h6"/><path d="M23 20v-6h-6"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>
+                </button>
+                <button class="icon-btn" id="btn-diff-close" title="Close diff" data-i18n-title="close_diff" style="padding:2px 4px">
+                  <svg viewBox="0 0 24 24" style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div id="diff-content"></div>
+            </div>
+          </div>
+          <div class="resize-handle" id="resize-pdf"></div>
+          <div id="pdf-pane">
+            <div id="pdf-toolbar">
+              <span id="pdf-status" data-i18n="no_pdf">No PDF</span>
+              <div class="pdf-toolbar-spacer"></div>
+              <span id="pdf-page-nav" class="hidden">
+                <button class="sm" id="btn-pdf-prev" title="Previous page" data-i18n-title="prev_page">◀</button>
+                <input id="pdf-page-input" type="number" min="1" value="1">
+                <span id="pdf-page-total">/ 0</span>
+                <button class="sm" id="btn-pdf-next" title="Next page" data-i18n-title="next_page">▶</button>
+              </span>
+              <button class="sm" id="btn-pdf-zoom-out" title="Zoom out" data-i18n-title="zoom_out">−</button>
+              <span id="pdf-zoom-level" style="min-width:40px;text-align:center;font-size:11px">100%</span>
+              <button class="sm" id="btn-pdf-zoom-in" title="Zoom in" data-i18n-title="zoom_in">+</button>
+              <button class="sm" id="btn-pdf-zoom-fit" title="Fit width" data-i18n-title="fit_width" data-i18n="fit">Fit</button>
+              <button class="sm" id="btn-pdf-zoom-comfort" title="Comfortable width" data-i18n-title="comfort_width" data-i18n="comfort">Comfort</button>
+              <span class="toolbar-sep"></span>
+              <button class="sm" id="btn-pdf-hd" title="Toggle HD/Fast" data-i18n-title="toggle_hd">HD</button>
+              <span class="toolbar-sep"></span>
+              <button class="sm" id="btn-pdf-refresh" data-i18n="refresh">Refresh</button>
+              <span class="toolbar-sep"></span>
+              <button class="sm" id="btn-pdf-search" title="Search in PDF" data-i18n-title="pdf_search_title"><svg viewBox="0 0 24 24" style="width:14px;height:14px;vertical-align:-2px" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+            </div>
+            <div id="pdf-search-bar" class="hidden">
+              <input id="pdf-search-input" type="text" placeholder="Search in PDF..." data-i18n-placeholder="pdf_search_placeholder" data-i18n-label="pdf_search_placeholder">
+              <span id="pdf-search-count"></span>
+              <button class="sm" id="btn-pdf-search-prev" title="Previous match" data-i18n-title="pdf_search_prev">▲</button>
+              <button class="sm" id="btn-pdf-search-next" title="Next match" data-i18n-title="pdf_search_next">▼</button>
+              <button class="sm" id="btn-pdf-search-close" title="Close search" data-i18n-title="pdf_search_close">×</button>
+            </div>
+            <div id="pdf-container">
+              <div class="pdf-placeholder" data-i18n="compile_to_preview">Compile to see PDF preview</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compile Log -->
+      <div id="log-panel">
+        <div id="log-header">
+          <span data-i18n="compile_log">Compile Log</span>
+          <span id="log-status" role="status" aria-live="polite"></span>
+          <span style="flex:1"></span>
+          <button id="btn-log-copy" class="sm" style="font-size:11px;padding:2px 8px" title="Copy log" data-i18n-title="copy_log" data-i18n="copy" data-testid="log-copy">Copy</button>
+        </div>
+        <div id="log-content" role="log" aria-label="Compile log"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status bar -->
+  <div id="statusbar">
+    <button class="sidebar-status-toggle" id="btn-sidebar-status-toggle" title="Toggle sidebar" data-i18n-title="toggle_sidebar" style="display:none;margin-right:6px">
+      <svg viewBox="0 0 20 14" fill="none"><rect x="1" y="1" width="6" height="12" rx="1" fill="currentColor" opacity="0.9"/><rect x="8" y="1" width="11" height="12" rx="1" fill="currentColor" opacity="0.22"/></svg>
+    </button>
+    <div class="layout-switcher" id="layout-switcher" role="group" style="display:none;margin-right:8px">
+      <button class="layout-btn" id="layout-btn-editor" data-layout="editor" title="Editor only" data-i18n-title="layout_editor">
+        <svg viewBox="0 0 20 14" fill="none"><rect x="1" y="1" width="11" height="12" rx="1" fill="currentColor" opacity="0.9"/><rect x="13" y="1" width="6" height="12" rx="1" fill="currentColor" opacity="0.2"/></svg>
+      </button>
+      <button class="layout-btn active" id="layout-btn-split" data-layout="split" title="Split view" data-i18n-title="layout_split">
+        <svg viewBox="0 0 20 14" fill="none"><rect x="1" y="1" width="8" height="12" rx="1" fill="currentColor" opacity="0.9"/><rect x="11" y="1" width="8" height="12" rx="1" fill="currentColor" opacity="0.9"/></svg>
+      </button>
+      <button class="layout-btn" id="layout-btn-pdf" data-layout="pdf" title="PDF only" data-i18n-title="layout_pdf">
+        <svg viewBox="0 0 20 14" fill="none"><rect x="1" y="1" width="6" height="12" rx="1" fill="currentColor" opacity="0.2"/><rect x="8" y="1" width="11" height="12" rx="1" fill="currentColor" opacity="0.9"/></svg>
+      </button>
+    </div>
+    <span id="status-left" data-i18n="ready" role="status" aria-live="polite" data-testid="status-left">Ready</span>
+    <span style="flex:1"></span>
+    <span id="status-right"></span>
+    <button class="icon-btn" id="btn-wordcount" title="Word count" data-i18n-title="word_count" aria-label="Word count" data-testid="wordcount-button" style="padding:2px 4px;font-size:11px;font-family:var(--mono)">Wc</button>
+    <button class="icon-btn" id="btn-log-toggle" title="Toggle compile log (Ctrl+\`)" data-i18n-title="toggle_log" aria-label="Toggle compile log" data-testid="log-toggle" style="padding:2px 4px"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></button>
+    <button class="icon-btn" id="btn-shortcuts" title="Keyboard shortcuts" data-i18n-title="keyboard_shortcuts" aria-label="Keyboard shortcuts" data-testid="shortcuts-button" style="padding:2px 4px"><svg viewBox="0 0 24 24" style="width:14px;height:14px" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6" y2="8"/><line x1="10" y1="8" x2="10" y2="8"/><line x1="14" y1="8" x2="14" y2="8"/><line x1="18" y1="8" x2="18" y2="8"/><line x1="6" y1="12" x2="6" y2="12"/><line x1="10" y1="12" x2="10" y2="12"/><line x1="14" y1="12" x2="14" y2="12"/><line x1="18" y1="12" x2="18" y2="12"/><line x1="8" y1="16" x2="16" y2="16"/></svg></button>
+    <button class="icon-btn" id="btn-settings" title="Settings" data-i18n-title="settings" aria-label="Settings" data-testid="settings-button" style="padding:2px 4px"><svg viewBox="0 0 24 24" style="width:14px;height:14px"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+  </div>
+</div>
+
+<!-- Settings popup (centered modal) -->
+<div class="settings-popup" id="settings-popup" onclick="this.classList.remove('open')">
+  <div class="settings-popup-panel" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="settings-title" data-testid="settings-panel">
+    <button class="icon-btn settings-close" id="btn-settings-close" title="Close settings" data-i18n-title="close_settings" aria-label="Close settings" data-testid="settings-close">&times;</button>
+    <h3 id="settings-title" data-i18n="settings">Settings</h3>
+    <!-- Appearance -->
+    <div class="settings-popup-item">
+      <label data-i18n="theme">Theme</label>
+      <select id="theme-select"></select>
+    </div>
+    <div class="settings-popup-item">
+      <label data-i18n="language">Language</label>
+      <select id="lang-select">
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+      </select>
+    </div>
+    <div class="settings-popup-item">
+      <label data-i18n="highlight_schema">Highlight</label>
+      <select id="highlight-select"></select>
+    </div>
+    <div class="settings-popup-item">
+      <label data-i18n="editor_font_size">Font size</label>
+      <select id="fontsize-select">
+        <option value="10">10px</option><option value="11">11px</option><option value="12">12px</option>
+        <option value="13">13px</option>
+        <option value="14" selected>14px</option>
+        <option value="15">15px</option>
+        <option value="16">16px</option>
+        <option value="18">18px</option>
+        <option value="20">20px</option><option value="22">22px</option><option value="24">24px</option>
+      </select>
+    </div>
+    <div class="settings-popup-item">
+      <label data-i18n="auto_save">Auto save</label>
+      <select id="autosave-select">
+        <option value="1000">1s</option>
+        <option value="2000" selected>2s</option>
+        <option value="5000">5s</option>
+        <option value="0" data-i18n="off">Off</option>
+      </select>
+    </div>
+    <div class="settings-divider"></div>
+    <!-- Docker -->
+    <div class="settings-popup-item">
+      <label data-i18n="use_docker">Docker</label>
+      <input type="checkbox" id="docker-toggle">
+    </div>
+    <div class="settings-collapsible" id="docker-image-row">
+    <div class="settings-popup-item">
+      <label data-i18n="docker_image">Image</label>
+      <div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0">
+        <select id="docker-image-select" style="flex:1;min-width:0"></select>
+        <button id="btn-docker-pull" class="sm" style="font-size:11px;padding:2px 6px" data-i18n="pull" data-testid="docker-pull-button">Pull</button>
+        <button id="btn-docker-rmi" class="sm danger" style="font-size:11px;padding:2px 6px" data-i18n="delete" data-testid="docker-remove-button">Del</button>
+      </div>
+    </div>
+    <div class="pull-progress" id="pull-progress" hidden></div>
+    </div>
+    <div class="settings-popup-item settings-collapsible" id="debian-toggle-row">
+      <label data-i18n="show_debian">Show Debian</label>
+      <input type="checkbox" id="show-debian-toggle" data-testid="show-debian-toggle">
+    </div>
+    <div class="settings-popup-item settings-collapsible" id="registry-mirror-row">
+      <label data-i18n="registry_mirror">Registry Mirror</label>
+      <input id="registry-mirror-input" type="text" placeholder="docker.1ms.run" data-testid="registry-mirror-input">
+      <button class="sm" id="btn-registry-mirror-apply" data-i18n="apply" data-testid="registry-mirror-apply">Apply</button>
+    </div>
+    <div class="settings-divider"></div>
+    <!-- Advanced -->
+    <div class="settings-popup-item">
+      <label data-i18n="http_proxy">HTTP Proxy</label>
+      <input id="proxy-input" type="text" placeholder="http://localhost:7890">
+    </div>
+    <div class="settings-popup-item">
+      <label data-i18n="js_modules">JS Modules</label>
+      <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+        <span id="vendor-status" style="font-size:12px;color:var(--text-dim)">—</span>
+        <button id="btn-update-vendor" class="sm" style="font-size:11px;padding:2px 8px" data-i18n="update">Update</button>
+      </div>
+    </div>
+    <div class="settings-divider"></div>
+    <!-- API access -->
+    <div class="settings-api" data-testid="api-access">
+      <h4 data-i18n="api_access">API access</h4>
+      <div class="settings-popup-item">
+        <label data-i18n="auth_state">Authentication</label>
+        <span id="api-auth-state" class="api-state" data-testid="api-auth-state">—</span>
+      </div>
+      <div class="settings-popup-item api-links">
+        <a href="/api/health" target="_blank" rel="noopener" data-testid="api-health-link">/api/health</a>
+        <a href="/api/schema" target="_blank" rel="noopener" data-testid="api-schema-link">/api/schema</a>
+      </div>
+      <button class="sm danger api-logout" id="btn-api-logout" data-i18n="sign_out" data-testid="api-logout" hidden>Sign out</button>
+    </div>
+  </div>
+</div>
+<div class="shortcuts-popup" id="shortcuts-popup" onclick="this.classList.remove('open')">
+  <div class="shortcuts-popup-panel" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+    <h3 id="shortcuts-title" data-i18n="keyboard_shortcuts">Keyboard Shortcuts</h3>
+    <div id="shortcuts-content"></div>
+  </div>
+</div>
+<div class="wordcount-popup" id="wordcount-popup" onclick="this.classList.remove('open')">
+  <div class="wordcount-popup-panel" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="wordcount-title">
+    <h3 id="wordcount-title" data-i18n="word_count">Word Count</h3>
+    <div id="wordcount-content"></div>
+  </div>
+</div>
+
+<!-- Context menu -->
+<div class="context-menu" id="context-menu"></div>
+
+<!-- Hidden file upload input -->
+<input type="file" id="file-upload-input" multiple>
+
+<!-- Modal -->
+<div id="modal-overlay" class="modal-overlay" style="display:none" role="dialog" aria-modal="true" aria-labelledby="modal-title" data-testid="modal-overlay">
+  <div class="modal" onclick="event.stopPropagation()">
+    <h3 id="modal-title"></h3>
+    <div id="modal-body"></div>
+    <div class="modal-actions" id="modal-actions"></div>
+  </div>
+</div>
+
+<!-- Quick Open (Ctrl+P) -->
+<div id="quick-open-overlay" role="dialog" aria-modal="true" aria-label="Command palette">
+  <div class="quick-open-panel" onclick="event.stopPropagation()">
+    <input id="quick-open-input" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="quick-open-results">
+    <div id="quick-open-results" role="listbox" aria-label="Results"></div>
+    <div class="qo-footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> <span data-i18n="quick_open_hint_nav">navigate</span></span>
+      <span><kbd>↵</kbd> <span data-i18n="quick_open_hint_open">open</span></span>
+      <span><kbd>Esc</kbd> <span data-i18n="quick_open_hint_close">close</span></span>
+      <span data-i18n="quick_open_actions_hint">&gt; actions</span>
+    </div>
+  </div>
+</div>
+
+<!-- Token prompt: shown when /api/mode returns 401 -->
+<div id="auth-prompt" class="auth-prompt" role="dialog" aria-modal="true" aria-labelledby="auth-title" data-testid="auth-prompt">
+  <form class="auth-panel" id="auth-form">
+    <h3 id="auth-title" data-i18n="auth_title">Authentication required</h3>
+    <p class="auth-hint" data-i18n="auth_hint">Enter the server token. It is used only for this sign-in request.</p>
+    <label for="auth-token" data-i18n="auth_token_label">Access token</label>
+    <input id="auth-token" type="password" autocomplete="off" spellcheck="false" data-testid="auth-token">
+    <div id="auth-error" class="auth-error" role="alert" hidden data-testid="auth-error"></div>
+    <button type="submit" class="primary" id="auth-submit" data-i18n="auth_submit" data-testid="auth-submit">Sign in</button>
+  </form>
+</div>
+
+<link rel="stylesheet" href="/static/css/code-extensions.css?v=long1">
+<link rel="stylesheet" href="/static/css/team.css?v=sync1">
+<link rel="stylesheet" href="/static/css/references-panel.css?v=side4">
+<link rel="stylesheet" href="/static/css/review-panel.css?v=tree2">
+<link rel="stylesheet" href="/static/css/assistant.css?v=attach1">
+<link rel="stylesheet" href="/static/css/project-search.css?v=search1">
+<link rel="stylesheet" href="/static/css/track-changes.css?v=aiwrite1">
+<link rel="stylesheet" href="/static/css/editor-bars.css?v=bar3">
+<link rel="stylesheet" href="/static/css/tree-new.css?v=tree1">
+<link rel="stylesheet" href="/static/css/add-files.css?v=1">
+<link rel="stylesheet" href="/static/css/upload-pane.css?v=1">
+<link rel="stylesheet" href="/static/css/reader-build.css?v=keepreport1">
+<script type="module" src="/static/js/projects.js?v=syncblank1"></script>
+</body>
+</html>

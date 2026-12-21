@@ -1,0 +1,20 @@
+.desk .desk-menu:not([hidden]){padding:5px 0;gap:0;min-width:222px;max-height:calc(100vh - 64px)}
+.desk .desk-menu .desk-action.menu-item{justify-content:space-between;flex:none;border-radius:0;gap:24px;height:32px;padding:0 15px 0 34px;position:relative;font:400 14px var(--font)}
+.desk .desk-menu .menu-item:focus-visible,.desk .desk-menu .menu-item:hover,.desk .desk-menu .menu-item[aria-expanded=true]{background:var(--paper-soft);outline:none}
+.desk .menu-item[aria-checked=true]:before{content:'✓';position:absolute;left:12px}
+.desk .desk-menu .menu-item[aria-haspopup] kbd{font:20px/1 sans-serif}
+.desk .desk-menu>.desk-text{padding:7px 14px 4px;color:var(--paper-muted)}
+.desk .menu-rule{width:100%;border:0;border-top:1px solid var(--paper-line);margin:5px 0}
+.desk .desk-menu .sub-menu{z-index:125;min-width:184px}
+.desk .legacy-controls,.desk #editor-tabs:not(.menu-visible){display:none!important}
+.desk #editor-breadcrumb.menu-visible{display:flex}
+.desk .settings-popup-panel{max-height:90vh;overflow:auto}
+.compiler-settings{padding-bottom:8px;margin-bottom:10px;border-bottom:1px solid var(--paper-line)}
+.compiler-settings select{max-width:230px}
+.rename-title{width:200px;text-align:center}
+#pick-filter,#pick-options{width:100%;margin-bottom:10px}
+#pick-options{height:210px;background:var(--bg);color:var(--text);border:1px solid var(--border)}
+#pick-options option{padding:6px}
+.desk .desk-menu .menu-item>.desk-icon{position:absolute;left:10px;stroke-width:1.8}
+.desk .desk-menu .desk-action.menu-item{font-family:inherit;font-size:14px}
+.desk .desk-menu .menu-item:focus-visible{box-shadow:inset 3px 0 #098543}

@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en" data-state="__STATE__">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/static/assets/everleaf-tab.svg">
+<link rel="stylesheet" href="/static/css/confirm-action.css?v=1">
+<script defer src="/static/js/confirm-action.js?v=1"></script>
+<title>Everleaf</title>
+<script>
+const pref=k=>localStorage.getItem((document.documentElement.dataset.state==='owner'?'':'member-__ID__-')+k);
+const zh=pref('tinyleaf-lang')==='zh',t=(en,cn)=>zh?cn:en;
+document.documentElement.lang=zh?'zh-CN':'en';
+</script>
+<style>
+@font-face{font-family:OpenSans;src:url(/static/assets/OpenSans-Regular.woff2)}
+@font-face{font-family:OpenSans;font-weight:600;src:url(/static/assets/OpenSans-SemiBold.woff2)}
+*{box-sizing:border-box}
+:root{--bg:#f6f8fa;--panel:#fff;--text:#1b222c;--muted:#566376;--line:#dfe4ea;--green:#087640;--tint:#e6f5ed;--danger:#b23232;--soft:#f7f9fb}
+.dark{color-scheme:dark;--bg:#161d26;--panel:#1e2733;--text:#f4f5f6;--line:#394556;--muted:#b5c1d2;--green:#62df9b;--tint:#153e30;--danger:#ff9696;--soft:#242f3f}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 OpenSans,"PingFang SC","Microsoft YaHei",sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:0 clamp(16px,4vw,64px);height:72px;display:flex;align-items:center;gap:24px}
+header img{display:block;width:130px;height:38px}
+.dark header img{filter:brightness(0) saturate(100%) invert(65%) sepia(51%) saturate(3258%) hue-rotate(107deg) brightness(94%) contrast(89%)}
+.brand{margin-right:auto}
+a{color:inherit;text-decoration:none}
+a:hover{color:var(--green)}
+header .admin{display:none}
+.approvals header .admin{display:block}
+#exit{border:1px solid var(--line);border-radius:24px;padding:6px 16px}
+main{background:var(--panel);border:1px solid var(--line);border-radius:12px;color:inherit}
+main{margin:8vh auto;max-width:640px;width:92%;padding:32px}
+.approvals main{max-width:1080px;margin:46px auto;padding:0;background:none;border:none}
+h1{font-size:32px;line-height:1.35;margin:0 0 12px}
+p,small,#email{color:var(--muted);overflow-wrap:anywhere}
+#email{margin-bottom:10px;font-size:13px}
+#email::before{content:attr(data-prefix)}
+#message{margin:0 0 26px}
+button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line)}
+button{border-radius:24px;cursor:pointer;padding:6px 16px;white-space:nowrap}
+button:hover,#exit:hover{background:var(--soft);border-color:var(--muted)}
+button:disabled{cursor:wait;opacity:.6}
+button.primary{background:#098842;color:white;border-color:#098842}
+button.primary:hover{background:#076435}
+button.danger,#error{color:var(--danger)}
+input{width:100%;padding:9px 12px;border-radius:6px;margin:8px 0}
+:focus-visible{outline:2px solid #4596ef;outline-offset:2px}
+#error:not(:empty){margin:12px 0}
+.tools,.tools nav,.actions,.row,.toolbar{display:flex;align-items:center;gap:10px}
+.toolbar{justify-content:space-between;margin-bottom:14px}
+.toolbar input{max-width:320px;margin:0;border-radius:8px;padding-left:36px}
+.toolbar svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.toolbar label{position:relative;flex:1;color:var(--muted)}
+.toolbar label svg{position:absolute;top:12px;left:11px}
+.toolbar button{display:flex;align-items:center;gap:7px}
+.tools{background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:12px 12px 0 0;padding:0 22px}
+.tools nav{gap:24px;flex-wrap:wrap}
+nav button{padding:16px 2px;border:0;border-radius:0;border-bottom:3px solid transparent;color:var(--muted)}
+nav button:hover{border-bottom-color:transparent}nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{color:var(--green);border-color:var(--green);font-weight:600}
+nav span{display:inline-block;min-width:22px;border-radius:15px;padding:0 6px;background:var(--bg);margin-left:7px;font-size:12px}
+nav [aria-pressed=true] span{background:var(--tint)}
+.users{background:var(--panel);border:1px solid var(--line);border-radius:0 0 12px 12px}
+.row{padding:20px 24px;justify-content:space-between;gap:22px}
+.row+.row{border-top:1px solid var(--line)}
+.row div{min-width:0;overflow-wrap:anywhere}
+.row strong{font-weight:600;font-size:16px}
+.row p{white-space:pre-wrap;margin:6px 0 0}
+.row small{display:block;font-size:13px;margin-top:3px}
+.row .warning{color:var(--danger)}
+.actions{flex:none;flex-wrap:wrap}
+.empty{text-align:center;padding:52px 12px;margin:0}
+@media(max-width:740px){
+ header{min-height:60px;height:auto;flex-wrap:wrap;gap:12px;font-size:13px;padding:8px 12px}
+ header img{width:clamp(80px,26vw,112px);height:auto}
+ #exit{padding:5px 10px}
+ .approvals main{margin:26px auto}
+ h1{font-size:26px}
+ .row{align-items:flex-start;flex-direction:column;padding:16px;gap:14px}
+ .tools{padding:0 8px}
+ .tools nav{width:100%;gap:0;justify-content:space-between}
+ nav button{font-size:13px;padding:13px 0}
+ nav span{margin-left:3px;min-width:16px;padding:0 3px}
+ .toolbar label{min-width:0}
+ .actions{gap:6px;max-width:100%}
+ .actions button{padding:6px 12px}
+}
+@media(max-width:430px){
+ .approvals header{display:grid;grid-template-columns:1fr auto;gap:6px 12px}
+ .approvals #exit{grid-column:2;grid-row:1;justify-self:end}
+ .approvals header .admin[href="/user/settings"]{justify-self:end}
+}
+</style>
+<body>
+<header><a href="/#projects" class="brand" aria-label="Everleaf projects"><img src="/static/assets/everleaf.svg" alt="Everleaf"></a>
+<a class="admin" href="/#projects" data-cn="项目主页">Projects</a><a class="admin" href="/user/settings" data-cn="账户设置">Account settings</a><a href="/login" id="exit" data-cn="退出登录">Log out</a></header>
+<main><div id="email">__EMAIL__</div><h1 id="title"></h1><p id="message"></p><style>
+#group-ai{margin:20px 0;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+#group-ai h2{margin:0;font-size:18px}#group-ai p{margin:4px 0 14px;color:var(--muted)}
+#group-ai .ai-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:20px}
+#group-ai form{display:grid;gap:10px;margin:0;background:var(--soft);padding:14px;border:1px solid var(--line);border-radius:9px;min-width:0}
+#group-ai .ai-row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#group-ai input{display:block;width:100%;font:inherit;margin:4px 0 0;padding:8px 10px;border:1px solid var(--line);background:var(--panel);color:inherit;border-radius:6px}
+#group-ai button{padding:6px 14px;border:1px solid var(--line);border-radius:20px;background:var(--panel);color:inherit;font:inherit;cursor:pointer}
+#group-ai button:disabled{opacity:.55;cursor:default}
+#group-ai [role=switch]{display:inline-flex;align-items:center;gap:8px;padding-inline:10px}
+#group-ai [role=switch]::before{content:"";width:28px;height:16px;border-radius:10px;background:radial-gradient(circle at 8px center,white 5px,transparent 6px) #64748b}
+#group-ai [aria-checked=true]::before{background:radial-gradient(circle at 20px center,#087640 5px,transparent 6px) white}
+#group-ai .save,#group-ai [aria-checked=true]{background:#087640;color:white;border-color:#087640}
+#group-ai .key-state{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#group-ai .key-state.saved{font-weight:600;color:#087640}
+html.dark #group-ai .key-state.saved{color:#86d5a7}
+#group-ai .remove{color:var(--danger)}#group-ai output{color:var(--muted);font-size:13px}
+</style>
+<section id="group-ai" hidden><h2 data-cn="课题组 AI 服务">Group AI services</h2>
+<p data-cn="启用后，已审批成员可在有编辑权限的项目中使用共享 API 额度。请求经服务器转发，费用由对应的 API 账户承担。关闭后停止新请求。">Approved members can use shared API credit in projects they can edit. Everleaf forwards requests to the provider, who bills the configured API account. Turning off sharing blocks new requests.</p>
+<div class="ai-grid"></div><output role="status"></output></section>
+<script>
+document.querySelector('#email').dataset.prefix=t('Current account · ','当前账户 · ');
+if(zh){
+ document.querySelector('.brand').ariaLabel='Everleaf 项目主页';
+ document.querySelectorAll('[data-cn]').forEach(el=>el.textContent=el.dataset.cn);
+}
+if(document.documentElement.dataset.state==='owner'&&location.hash!=='#password'){
+ const root=document.querySelector('#group-ai')
+ root.hidden=false
+ async function groupRequest(data){
+  const r=await fetch('/account/group-ai',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json','X-Workspace-Id':'__ID__','X-Account-Context':'__ACCOUNT_CONTEXT__'},body:JSON.stringify(data)})
+  if(!r.ok)throw Error(r.status===409?t('Settings changed. Reload this page.','设置已更新，请刷新页面。'):r.status===400?t('Check the API key.','请检查 API 密钥。'):t('Could not update settings. Check your sign-in or try again later.','无法更新，请检查登录状态或稍后重试。'))
+  return r.json()
+ }
+ function card(provider,label,record){
+  const form=document.createElement('form')
+  form.innerHTML='<div class="ai-row"><strong></strong><button type="button" role="switch"></button></div><label>' + t('API key','API 密钥') + '<input type="password" autocomplete="new-password" spellcheck="false" maxlength="503"></label><div class="key-state"></div><div class="ai-row"><button class="save">' + t('Save settings','保存配置') + '</button><button type="button" class="remove">' + t('Remove key','移除密钥') + '</button></div><output role="status"></output>'
+  form.querySelector('strong').textContent=label
+  const token=form.querySelector('input'),[toggle,save,remove]=form.querySelectorAll('button'),note=form.querySelector('output')
+  const keyState=form.querySelector('.key-state')
+  function syncSave(){save.disabled=!token.value.trim()}
+  token.oninput=syncSave
+  toggle.ariaLabel=label+t(' group sharing',' 课题组共享')
+  function draw(){
+   toggle.setAttribute('aria-checked',String(!!record?.enabled))
+   toggle.textContent=record?.enabled?t('Sharing on','已开启共享'):t('Sharing off','共享已关闭')
+   remove.disabled=!record
+   token.required=!record
+   keyState.classList.toggle('saved',!!record)
+   keyState.textContent=record?t('✓ API key saved · Encrypted on server','✓ API 密钥已保存 · 服务器加密存储'):t('No API key saved','尚未保存 API 密钥')
+   token.placeholder=record?t('••••••••  Enter a new key to replace','••••••••  输入新密钥可替换'):t('Enter a dedicated API key','输入专用 API 密钥')
+   token.value=''
+   syncSave()
+  }
+  async function update(op,enabled,edit=false){
+   if(form.ariaBusy==='true')return
+   form.ariaBusy='true'
+   for(const el of form.elements)el.disabled=true
+   note.textContent=t('Saving…','正在保存…')
+   try{
+    const next=await groupRequest({op,provider,revision:record?.revision,enabled,token:edit?token.value.trim():''})
+    record=next[provider]
+    note.textContent=!record?t('Key removed.','密钥已移除。'):record.enabled?t('Saved. Members can choose Use group credit in Integrations.','已保存。成员可在「集成」中选择「使用课题组额度」。'):t('Saved. Sharing is off.','已保存，当前未共享。')
+    const draft=token.value
+    draw()
+    if(record&&!edit)token.value=draft
+   }catch(e){note.textContent=e.message}
+   finally{
+    form.ariaBusy='false'
+    for(const el of form.elements)el.disabled=false
+    remove.disabled=!record
+    syncSave()
+   }
+  }
+  form.onsubmit=e=>{e.preventDefault();update('save',!!record?.enabled,true)}
+  toggle.onclick=()=>{
+   if(!record&&!token.value.trim()){
+    note.textContent=t('Enter an API key, then click the switch to save and share it.','请先输入 API 密钥，再点击开关保存并开启共享。')
+    token.focus()
+    return
+   }
+   update('save',!record?.enabled,!record?.enabled)
+  }
+  remove.onclick=async()=>{if(await everConfirm(t('Remove the ','移除 ')+label+t(' key and turn off sharing?',' 的共享密钥并关闭共享？'),t('Remove key','移除密钥'),{danger:true}))update('remove',false)}
+  draw()
+  root.querySelector('.ai-grid').append(form)
+ }
+ groupRequest({op:'status'}).then(rows=>{
+  card('claude','Claude Code',rows.claude)
+  card('codex','Codex',rows.codex)
+ }).catch(e=>root.querySelector('output').textContent=e.message)
+}
+</script>
+<section id="panel"></section><div id="error" role="alert"></div><details hidden style="margin-top:24px"><summary data-cn="修改密码">Change password</summary><form id="change">
+<input type="password" placeholder="Current password" data-placeholder="当前密码" autocomplete="current-password" required>
+<input type="password" placeholder="New password (8–72 characters)" data-placeholder="新密码（8–72 个字符）" minlength="8" autocomplete="new-password" required>
+<button data-cn="保存并退出其他设备">Save and sign out other devices</button></form></details><!--closure--></main>
+<script>
+if(zh){
+ document.querySelectorAll('#change [data-placeholder]').forEach(el=>el.placeholder=el.dataset.placeholder);
+ document.querySelectorAll('main>details [data-cn]').forEach(el=>el.textContent=el.dataset.cn);
+}
+if(document.documentElement.dataset.state==='approved'||(document.documentElement.dataset.state==='owner'&&location.hash==='#password')){
+ document.querySelector('main').hidden=true;
+ location.replace('/user/settings');
+}else{
+
+document.querySelector('#exit').onclick=async e=>{
+ e.preventDefault();const r=await fetch('/api/auth/logout',{method:'POST',headers:{'X-Account-Context':'__ACCOUNT_CONTEXT__'}});
+ if(r.ok)location.replace('/login');else error.textContent=t('Could not log out. Please try again.','退出失败，请重试')
+};
+document.querySelector('#change').onsubmit=async e=>{
+ e.preventDefault();const f=e.target;
+ const r=await fetch('/account/password',{method:'POST',headers:{'X-Account-Context':'__ACCOUNT_CONTEXT__','Content-Type':'application/json'},body:JSON.stringify({password:f.elements[0].value,new:f.elements[1].value})});
+ f.reset();
+ if(r.ok&&document.querySelector('#closure-status')?.textContent){location.reload();return}
+ error.textContent=r.ok?t('Password changed. Other devices have been signed out.','密码已修改，其他设备已退出。'):await accountError(r);
+};
+const state=document.documentElement.dataset.state;
+const active=['owner','approved'].includes(state);
+const approvals=state==='owner' && location.hash!=='#password';
+const settings=active && !approvals;
+document.documentElement.classList.toggle('approvals',approvals);
+if(approvals){
+ const theme=localStorage.getItem('home-theme')||'light';
+ document.documentElement.classList.toggle('dark',theme==='dark'||(theme==='system'&&matchMedia('(prefers-color-scheme:dark)').matches));
+}
+const passwordPane=document.querySelector('details');
+if(approvals)passwordPane.remove();
+else{
+ passwordPane.hidden=false;
+ passwordPane.open=settings || location.hash==='#password';
+}
+window.addEventListener('hashchange',()=>{
+ if(state==='owner' && approvals !== (location.hash!=='#password'))location.reload();
+});
+const panel=document.querySelector('#panel'),error=document.querySelector('#error');
+const titles={
+ owner:[t('User approvals','用户审批'),t('Verify each applicant’s identity. Approval creates a private workspace. Review account closure requests separately.','请核实申请人身份。批准注册后将分配独立工作区，注销申请请单独审核。')],
+ pending:[t('Awaiting approval','申请待审批'),t('Refresh this page after administrator approval to open your workspace.','管理员批准后刷新此页即可进入你的个人工作区。')],
+ approved:[t('Account approved','申请已通过'),t('Your workspace is ready.','你的个人工作区已就绪。')],
+ rejected:[t('Application declined','申请未通过'),t('Contact an administrator to request another review.','如需重新审核，请联系管理员。')],
+ disabled:[t('Account disabled','账号已停用'),t('Your workspace has been preserved. Contact an administrator to restore access.','工作区已保留。请联系管理员恢复访问。')]
+};
+const heading=settings?t('Account settings','账户设置'):titles[state][0];
+document.title=heading+' · Everleaf';
+document.querySelector('#title').textContent=heading;
+document.querySelector('#message').textContent=settings?t('Account type · ','账户类型：')+(state==='owner'?t('Administrator','管理员'):t('Member','普通用户')):titles[state][1];
+async function accountError(response){
+ const {error}=await response.json();
+ if(zh&&error)return error;
+ if(response.status===429)return 'Too many attempts. Try again later.';
+ if(response.status===409)return 'Account information changed. Reload this page.';
+ if(response.url.endsWith('/password')){
+  if(response.status===401)return 'Check your current password.';
+  if(error?.startsWith('请使用英文字母'))return 'Use English letters, digits or these symbols without spaces · '+error.split('：')[1];
+  if(error?.includes('邮箱'))return 'Choose a password different from your email address and username.';
+  if(error?.includes('相同'))return 'Your new password must differ from your current password.';
+  return 'Check your password. Use 8–72 characters.';
+ }
+ return t('Request failed. Reload this page.','请求失败，请刷新。');
+}
+function add(parent,tag,text='',cls=''){
+ const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n;
+}
+function button(parent,text,fn,cls=''){
+ const b=add(parent,'button',text,cls);b.onclick=async()=>{
+  error.textContent='';b.disabled=true;
+  try{await fn()}catch(e){error.textContent=e.message}finally{b.disabled=false}
+ };return b;
+}
+async function submit(data){
+ const r=await fetch(data.ticket?'/account/closure':'/account/action',{method:'POST',headers:{'X-Account-Context':'__ACCOUNT_CONTEXT__','Content-Type':'application/json'},body:JSON.stringify(data)});
+ if(!r.ok)throw Error(await accountError(r));
+}
+if(state==='pending')button(panel,t('Refresh approval status','刷新审批状态'),()=>location.replace('/'),'primary');
+
+const labels={pending:t('Pending','待审批'),approved:t('Approved','已批准'),rejected:t('Rejected','已拒绝'),disabled:t('Disabled','已停用'),closure:t('Closure requests','注销申请')};
+const actions={pending:[['approved',t('Approve','批准')],['rejected',t('Reject','拒绝')]],approved:[['disabled',t('Disable','停用')]],rejected:[['approved',t('Approve again','重新批准')]],disabled:[['approved',t('Restore','恢复')]],closure:[['approve',t('Approve closure','批准注销')],['deny',t('Decline closure','驳回注销')]]};
+if(approvals){
+ let filter='pending',people=[],revision=0;
+ const toolbar=add(panel,'div','','toolbar'),searchBox=add(toolbar,'label');
+ const icon=(parent,path)=>parent.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24">'+path+'</svg>');
+ icon(searchBox,'<circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/>');
+ const search=add(searchBox,'input');search.type='search';search.placeholder=t('Search emails or application notes','搜索邮箱或申请说明');search.setAttribute('aria-label',search.placeholder);
+ const refresh=button(toolbar,t('Refresh','刷新'),load);
+ icon(refresh,'<path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/>');
+ const nav=add(add(panel,'div','','tools'),'nav'),list=add(panel,'section','','users');
+ nav.setAttribute('aria-label',t('Filter by approval status','按审批状态筛选'));
+ const tabs=new Map();
+ for(const [key,label] of Object.entries(labels)){
+  const tab=add(nav,'button',label);
+  tabs.set(key,{tab,count:add(tab,'span')});
+  tab.onclick=()=>{filter=key;render()};
+ }
+ function confirmAction(text,u,action){
+  const title=zh?'确认'+text+'？':text+'?';
+  const message=u.email+' · '+({approve:t('All sessions and sharing permissions will be revoked. The profile and password will be deleted and projects archived. This account cannot be restored.','所有会话和共享权限将失效，个人资料与密码将删除，项目封存，无法恢复原账号。'),deny:t('The account will keep its current status.','账号将保持当前状态。'),approved:t('This user will gain access to their workspace.','用户将获得个人工作区的访问权限。'),disabled:t('This user will be signed out. Existing projects will be preserved.','用户将退出登录，已有项目会保留。'),rejected:t('This user will lose access to the workspace. You can approve them again later.','用户将无法访问工作区，之后可以重新批准。')})[action];
+  return everConfirm(message,text,{title,danger:action!=='approved'});
+ }
+ async function load(){
+  const ticket=++revision;
+  const res=await fetch('/account/users',{cache:'no-store',headers:{'X-Account-Context':'__ACCOUNT_CONTEXT__'}});
+  if(!res.ok)throw Error(t('Could not load users. Refresh and try again.','无法读取用户列表，请刷新后重试。'));
+  const data=await res.json();if(ticket!==revision)return;
+  people=data.map(u=>({...u,category:u.ticket?'closure':u.state}));render();
+ }
+ search.oninput=render;
+ function render(){
+  list.replaceChildren();
+  for(const [key,{tab,count}] of tabs){
+   count.textContent=people.filter(u=>u.category===key).length;
+   tab.setAttribute('aria-pressed',String(filter===key));
+  }
+  const query=search.value.trim().toLowerCase();
+  for(const u of people.filter(u=>u.category===filter&&[u.email,u.note].some(value=>value?.toLowerCase().includes(query)))){
+   const row=add(list,'div','','row'),desc=add(row,'div'),options=add(row,'div','','actions');
+   add(desc,'strong',u.email);add(desc,'small',t('Applied on ','申请时间 ')+new Date(u.created*1000).toLocaleString(document.documentElement.lang));
+   if(u.note)add(desc,'p',u.note);
+   if(u.ticket)add(desc,'small',labels[u.state]+t(' · Closure requested on ',' · 注销申请 ')+new Date(u.requested*1000).toLocaleString(document.documentElement.lang),'warning');
+   if(u.recovery){
+    add(desc,'small',t('Password reset requested. Verify the user’s identity through another channel first.','有密码重置申请，请先通过其他渠道核实身份。'),'warning');
+    button(options,t('Generate reset link','生成重置链接'),async()=>{
+     if(!await everConfirm(t('Have you verified the identity of ','已核实 ')+u.email+t('? Share the link privately with this user only.',' 的身份？链接仅可私下交给本人。'),t('Generate link','生成链接')))return;
+     const r=await fetch('/account/reset-link',{method:'POST',headers:{'X-Account-Context':'__ACCOUNT_CONTEXT__','Content-Type':'application/json'},body:JSON.stringify({id:u.id,expected:u.expected,stamp:u.recoveryStamp})});
+     if(!r.ok)throw Error(await accountError(r));const data=await r.json();
+     window.prompt(t('Share only with the verified user. This link expires in 30 minutes and will not be shown again.','仅交给已核实的本人，30 分钟内有效，关闭后不再显示。'),data.url);
+     await load();
+    });
+   }
+   for(const [action,text] of actions[filter])button(options,text,async()=>{
+    if(!await confirmAction(text,u,action))return;
+    await submit({action,id:u.id,ticket:u.ticket,expected:u.expected});await load()
+   },action==='approved'?'primary':'danger');
+  }
+  if(!list.children.length)add(list,'p',query?t('No matching users.','没有匹配的用户。'):filter==='pending'?t('No pending applications.','暂无待审批的申请。'):t('No users in this category.','此分类中暂无用户。'),'empty');
+ }
+ load().catch(e=>error.textContent=e.message);
+}
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+}</script></html>

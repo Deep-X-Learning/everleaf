@@ -1,0 +1,24 @@
+@font-face{font-family:"OpenDyslexic Mono";src:url(/static/assets/OpenDyslexicMono-Regular.woff2)}
+#editor-container{display:flex;flex-direction:column;flex:1;min-height:0}
+html.reader-dark-editor #code .cm-editor .cm-activeLine{background:#ffffff14}
+.desk #settings-popup .pref-row #reader-font{width:160px}
+#pdf.inverted iframe{filter:invert(1) hue-rotate(180deg)}
+html[data-shade=dark] body{
+ --ink:#f4f5f6;--line:#495365;--stage:#151b24;--active:#20513c;
+ --surface:#1b222c;--card:#2f3a4c;--soft:#d0d5dd;--highlight:#95e2b4;
+ background:var(--surface)
+}
+html[data-shade=dark] #settings-popup{
+ --paper-ink:var(--ink);--paper-line:var(--line);--paper-white:var(--card);
+ --paper-tint:var(--active);--paper-strong:var(--highlight)
+}
+html[data-shade=dark] :is(aside,.settings-popup-panel,#tabs .on){background:var(--surface)}
+html[data-shade=dark] :is(#popup,#notice,#pdf-page-input,.reader-menu,.reader-count){
+ background:var(--card);border-color:var(--line);color:var(--ink)
+}
+html[data-shade=dark] :is(.reader-count p,.reader-menu kbd,.pref-page small){color:var(--soft)}
+html[data-shade=dark] :is(#rail,#tree,#popup) .on{color:var(--highlight)}
+html[data-shade=dark] :is(#format,#zoom,.reader-menu hr){border-color:var(--line)}
+html[data-shade=dark] :is(#menus,.reader-menu) button:is(:enabled:hover,:focus-visible,[aria-expanded=true]){
+ background:var(--line)
+}

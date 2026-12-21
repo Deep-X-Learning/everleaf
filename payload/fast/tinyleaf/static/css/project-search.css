@@ -1,0 +1,21 @@
+.desk #sidebar-search{min-width:0;background:var(--paper-white);color:var(--paper-ink);font:14px/20px HomeSans,system-ui}
+[data-shade=dark] .desk #sidebar-search{--paper-white:#1b222c;--paper-ink:#f4f5f6;--paper-line:#2f3a4c;--paper-soft:#2e394b}
+.desk #sidebar-search .side-title{height:36px;flex:none;padding:0 8px;font:600 14px/20px HomeSans,system-ui;border:none}
+.desk #sidebar-search .side-title button{width:24px;height:24px;padding:0}
+.desk #sidebar #search-input-area{padding:8px 8px 12px;gap:6px;border-bottom:1px solid var(--paper-line)}
+#search-input-area .search-row{display:flex;align-items:center;gap:4px}
+.desk #sidebar #project-search-input{height:27px;min-height:0;flex:1;min-width:0;padding:2px 6px;font:14px/20px HomeSans,system-ui;background:transparent;color:inherit;border:1px solid #687385;border-radius:4px}
+[data-shade=dark] .desk #sidebar #project-search-input{border-color:#cbd0d8}
+.desk #sidebar #project-search-input::placeholder{color:#8d98a9;opacity:1}
+.desk #sidebar #search-submit{font:600 14px/20px HomeSans,system-ui;padding:2px 12px;min-height:0;height:24px;background:#098842;color:white;border:0;border-radius:24px;cursor:pointer}
+.desk #sidebar #search-submit:hover{background:#077338}
+.desk #sidebar #search-options{color:inherit;gap:8px;height:25px}
+.desk #sidebar #search-options button{font:14px/20px HomeSans,system-ui;color:inherit;border:none;background:transparent;border-radius:4px;min-width:20px;height:24px;min-height:0;padding:0 2px;cursor:pointer}
+.desk #sidebar #search-options button:hover{background:var(--paper-soft)}
+.desk #sidebar #search-options button[aria-pressed=true]{background:#185939;color:#e6f6ed}
+.desk #sidebar-search #search-status:empty{display:none}
+.desk #sidebar-search #search-status{font-size:12px;padding:6px 8px;overflow-wrap:anywhere}
+.desk #sidebar #project-search-input:focus:not(:focus-visible){outline:none;box-shadow:none}
+.desk #sidebar #search-options button,.desk #sidebar #project-search-input::placeholder{font:14px/20px HomeSans,system-ui;letter-spacing:normal}
+.desk #sidebar #search-options{gap:9px}
+.desk #sidebar #search-options button{padding:0 2px}

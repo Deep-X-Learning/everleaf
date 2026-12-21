@@ -1,0 +1,50 @@
+.desk #settings-popup{background:#10182977;z-index:250}
+.desk .settings-popup-panel{padding:0;width:min(810px,90vw);max-width:none;overflow:hidden;border:none;border-radius:12px;background:var(--paper-white);color:var(--paper-ink);font:14px var(--font)}
+.desk #settings-title{font-size:20px;margin:0;padding:18px 24px;border-bottom:1px solid var(--paper-line)}
+.desk #btn-settings-close{right:20px;top:18px;font-size:24px}
+.desk .settings-popup-panel>.settings-divider{display:none}
+.pref-shell{display:flex;height:min(475px,65vh)}
+.pref-nav{background:var(--paper-soft);padding:16px 10px;width:190px;flex:none}
+.desk .pref-nav button.desk-action{display:flex;justify-content:start;width:100%;gap:12px;padding:0 14px;height:40px;font:500 14px var(--font);margin-bottom:3px}
+.desk .pref-nav button[aria-pressed=true],.desk .log-actions button[aria-pressed=true],.desk #pdf-toolbar>.log[aria-pressed=true]{color:var(--paper-strong);background:var(--paper-tint)}
+.pref-page{flex:1;overflow:auto;padding:24px 28px}
+.pref-page h4{font-size:18px;margin:0 0 16px}
+.desk .pref-page .settings-popup-item{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:62px;border-bottom:1px solid var(--paper-line);margin:0;font:14px var(--font)}
+.desk .pref-page .settings-popup-item label{font-size:14px;color:inherit}
+.desk .pref-page .settings-popup-item select{width:240px;max-width:55%;height:35px;padding:5px 9px;border:1px solid var(--border);border-radius:5px;font:14px var(--font);background:var(--paper-white);color:inherit}
+.pref-check{accent-color:var(--paper-green);width:18px;height:18px}
+.pref-footer{display:flex;justify-content:end;padding:13px 22px;border-top:1px solid var(--paper-line)}
+.desk .pref-footer .done{border-radius:20px;color:white;background:var(--paper-green);padding:0 18px;height:34px}
+.desk .pref-footer .done:hover{background:#066733}
+.desk .compile-options .menu-item[hidden]{display:none}
+.desk .compile-options>.desk-text{font-size:13px;color:var(--paper-ink);padding-left:16px}
+.desk #pdf-pane{position:relative}
+.desk #log-panel{display:none}
+.desk #pdf-pane #log-panel.open{position:absolute;inset:32px 0 0;height:auto;display:flex;flex-direction:column;z-index:6;background:var(--paper-white);color:var(--paper-ink);font:14px var(--font);border:none}
+.desk #log-header{display:none}
+.desk #log-content{order:2;height:auto;flex:1;min-height:0}
+.log-filters,.log-actions{display:flex;align-items:center;flex:none;border-bottom:1px solid var(--paper-line);padding:0 10px;gap:4px;overflow:auto}
+.desk .log-filters button.desk-action{font-size:13px;white-space:nowrap;height:44px;flex:none;border-radius:0;border-bottom:3px solid transparent;padding:0 9px}
+.desk .log-filters button[aria-pressed=true]{border-color:var(--paper-green);color:var(--paper-strong);font-weight:600}
+.log-filters .total{padding:1px 6px;border-radius:12px;background:var(--paper-line);font-size:11px}
+.log-filters .close,.log-actions .download{margin-left:auto}
+.log-actions{order:3;padding:9px;border-top:1px solid var(--paper-line)}
+.log-issues{overflow:auto;flex:1;min-height:0;padding:14px;background:var(--paper-soft)}
+.log-issues p{text-align:center;margin:44px auto;color:var(--paper-muted)}
+.issue{margin-bottom:9px;border:1px solid var(--paper-line);background:var(--paper-white);border-radius:6px;overflow-wrap:anywhere;border-left:4px solid #ca8103}
+.issue.error{border-left-color:#cf3541}
+.issue.box{border-left-color:#5083ba}
+.issue summary{padding:13px;cursor:pointer;font-weight:500}
+.issue div{white-space:pre-wrap;padding:12px;font:12px/1.6 var(--mono);border-top:1px solid var(--paper-line)}
+.desk #pdf-toolbar>.log{position:relative;margin-right:5px}
+.issue-count{position:absolute;right:-6px;top:0;padding:0 3px;border-radius:7px;background:#f4c256;color:#202634;font:600 10px/13px var(--font)}
+.issue-count.red{background:#c43240;color:white}
+.desk .pref-page #main-file-select{max-width:55%;width:240px}
+.desk #editor-container.custom-font .cm-scroller{font-family:var(--desk-font),monospace!important}
+.desk #editor-container.custom-leading .cm-scroller,.desk #editor-container.custom-leading .cm-line{line-height:var(--desk-leading)!important}
+.desk #pdf-pane:has(#log-panel.open) #pdf-toolbar>:is(#pdf-page-nav,#btn-pdf-zoom-in,#btn-pdf-zoom-out,.down){visibility:hidden}
+.desk .pref-page .settings-collapsible.collapsed{min-height:0;border:0}
+.desk .pref-shell{height:clamp(280px,58vh,440px)}
+.desk .pref-page .settings-popup-item{min-height:55px}
+.desk #settings-popup .pref-page .settings-collapsible.collapsed{display:none}
+@container(max-width:490px){.desk .log-filters button.desk-action{font-size:12px;padding:0 3px;gap:3px}.log-filters{padding:0 4px}}

@@ -1,0 +1,76 @@
+import {workspaceFetch} from './workspace-request.js?v=1';
+import {diffLines} from '../assets/chat/diff.js';
+
+export function chatStore(project,plugin,mode,tr){
+ return async (op,fields={})=>{
+  const res=await workspaceFetch('/account/extension-chats',{method:'POST',redirect:'error',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({op,project,plugin,mode,...fields})});
+  if(res.status===409)throw Error(tr('Chat changed in another tab. Reload to avoid overwriting it.','其他页面已更改会话，请刷新以免覆盖。'));
+  if(res.status===413)throw Error(tr('Chat storage full. Delete old chats or start a shorter chat.','会话存储已满，请删除旧会话或开始较短的新会话。'));
+  if(!res.ok)throw Error(tr('Chat storage unavailable. Check access.','会话存储不可用，请检查项目权限。'));
+  return res.json();
+ };
+}
+export function context(messages,turns){
+ let left=48000;
+ const result=[];
+ for(const {role,content,citations} of messages.slice().reverse().slice(0,turns*2)){
+  if(!left)break;
+  const text=content.slice(0,left);
+  left-=text.length;
+  result.unshift({role,content:text,citations});
+ }
+ return result;
+}
+
+export function reviewDiff(card,source,edit,make,tr){
+ const {original,replacement}=edit;
+ const start=source.indexOf(original);
+ const line=source.slice(0,start).split('\n').length;
+ let old=line,next=line;
+ const parts=diffLines(original,replacement,{maxEditLength:1500,timeout:80})||
+  [{removed:true,value:original},{added:true,value:replacement}];
+ const box=make(card,'div','','chat-diff');
+ for(const part of parts){
+  const lines=part.value.replace(/\n$/,'').split('\n');
+  const type=part.added?'plus':part.removed?'minus':'same';
+  for(let i=0;i<lines.length;i++){
+   if(type==='same'&&i===2&&lines.length>6){
+    const n=lines.length-4;
+    make(box,'div','⋯ '+n+tr(' unchanged lines',' 行未改动'),'skip');
+    old+=n;next+=n;i+=n;
+   }
+   const a=part.added?'':old++,b=part.removed?'':next++;
+   const row=make(box,'div','',type);
+   make(row,'span',String(a).padStart(3)+' '+String(b).padStart(3)+' '+(part.added?'+':part.removed?'−':' '),'diff-number');
+   make(row,'span',lines[i]);
+  }
+ }
+ if(original.endsWith('\n')!==replacement.endsWith('\n'))make(box,'div',tr('Trailing newline changed','末尾换行已变更'),'skip');
+}
+
+export function askPermission(parent,make,tr,signal,requests){
+ return new Promise((resolve,reject)=>{
+  signal.throwIfAborted();
+  const box=make(parent,'section','','chat-approval');
+  make(box,'strong',tr('Allow in the temporary copy?','允许在临时副本中执行吗？'));
+  for(const r of requests){
+   make(box,'div',r.name);
+   make(box,'pre',typeof r.input==='string'?r.input:JSON.stringify(r.input,null,2));
+  }
+  function finish(ok){
+   signal.removeEventListener('abort',abort);box.remove();
+   if(ok)resolve(ok);else reject(Error(tr('Declined. Run stopped.','已拒绝，本轮已停止。')));
+  }
+  const abort=()=>finish(false);
+  signal.addEventListener('abort',abort,{once:true});
+  const buttons=make(box,'div','','approval-actions');
+  const deny=make(buttons,'button',tr('Decline','拒绝'));
+  const allow=make(buttons,'button',tr('Allow once','允许一次'),'positive');
+  const repeat=make(buttons,'button',tr('Allow identical actions this turn','本轮允许相同操作'));
+  repeat.onclick=()=>finish('repeat');
+  deny.onclick=abort;allow.onclick=()=>finish(true);
+  parent.scrollTop=parent.scrollHeight;
+  deny.focus({preventScroll:true});
+ });
+}

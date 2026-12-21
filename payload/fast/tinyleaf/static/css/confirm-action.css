@@ -1,0 +1,33 @@
+dialog.ever-confirm {
+  --surface:#fff;--ink:#1b222c;--secondary:#495365;--rule:#e7e9ee;--hover:#f3f4f6;
+  position:fixed;inset:0;margin:auto;padding:0;box-sizing:border-box;
+  width:min(480px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);
+  background:var(--surface);color:var(--ink);border:1px solid var(--rule);
+  border-radius:6px;box-shadow:0 12px 40px #0003;
+  font:400 14px/1.55 HomeSans,OpenSans,system-ui,sans-serif;text-align:left;
+}
+:is(html[data-shade=dark],html.dark,body.dark) dialog.ever-confirm {
+  --surface:#1b222c;--ink:#f4f5f6;--secondary:#d8dde6;--rule:#394556;--hover:#2f3a4c;
+}
+dialog.ever-confirm::backdrop {background:rgb(20 28 40 / 54%)}
+dialog.ever-confirm[open] {display:flex;flex-direction:column}
+.ever-confirm :is(.confirm-top,.confirm-actions) {
+  display:flex;align-items:center;gap:10px;flex:none;padding:14px 16px;
+}
+.ever-confirm .confirm-top {justify-content:space-between;border-bottom:1px solid var(--rule)}
+#ever-confirm-title {margin:0;font:600 18px/1.4 HomeSans,OpenSans,system-ui,sans-serif;color:inherit;overflow-wrap:anywhere}
+#ever-confirm-message {padding:18px 16px;color:var(--secondary);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.ever-confirm .confirm-actions {justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--rule)}
+dialog.ever-confirm button {
+  display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  min-height:34px;max-width:100%;height:auto;padding:5px 16px;border:1px solid transparent;
+  border-radius:24px;background:transparent;color:inherit;cursor:pointer;
+  font:600 14px/22px HomeSans,OpenSans,system-ui,sans-serif;white-space:normal;
+}
+dialog.ever-confirm button.confirm-close {min-height:30px;width:30px;padding:0;flex:none}
+dialog.ever-confirm button.confirm-cancel {border-color:var(--secondary)}
+dialog.ever-confirm button:hover {background:var(--hover)}
+dialog.ever-confirm button:focus-visible {outline:2px solid #4798eb;outline-offset:2px}
+dialog.ever-confirm button.confirm-accept {background:#098842;color:white}
+dialog.ever-confirm button.destructive {background:#b93630}
+dialog.ever-confirm button.confirm-accept:hover {filter:brightness(.9)}

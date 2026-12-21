@@ -1,0 +1,176 @@
+/* Compact desktop workspace */
+.desk {
+ --paper-ink:#252c37; --paper-muted:#596270; --paper-tint:#e7f5ed; --paper-line:#e5e8ee;
+ --paper-soft:#f3f4f6; --paper-white:#fff; --paper-green:#138a45; --paper-strong:#056331;
+ --paper-stage:#e7e9ec; --sidebar-width:clamp(192px,15vw,310px); --toolbar-height:36px;
+ --font:"Source Sans 3","Source Sans Pro",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ --mono:Menlo,"SFMono-Regular","Liberation Mono",Consolas,monospace;
+}
+html[data-shade=dark] .desk {
+ --paper-ink:var(--text);--paper-muted:#b5bdca;--paper-line:#444e60;--paper-white:var(--bg);
+ --paper-soft:var(--bg-card);--paper-tint:#1d513e;--paper-strong:#9ef0b5;--paper-stage:#424957;
+}
+.desk #toolbar {height:36px;background:var(--paper-white);color:var(--paper-ink);border-bottom:1px solid var(--paper-line);padding:0 6px 0 0;gap:0;overflow:hidden}
+.desk #toolbar #btn-home{width:36px;height:35px;cursor:pointer!important;margin:0 4px 0 0;padding:0;justify-content:center;flex:none}
+.desk #toolbar #btn-home:before {width:25px;height:29px;background:url('/static/assets/everleaf-icon.svg') center/26px auto no-repeat}
+.desk #toolbar #btn-home:after,.desk #btn-sidebar-toggle,.desk #statusbar,.desk #toolbar .toolbar-sep{display:none!important}
+.desk .paper-menus {display:flex;align-items:center}
+.desk .paper-menus .menubar-item {font:400 13px var(--font);padding:0 9px;color:var(--paper-ink);height:28px}
+.desk #toolbar #toolbar-project-name {pointer-events:auto;left:53%;max-width:26vw;overflow:hidden}
+.desk #toolbar-project-name .desk-action {flex-direction:row-reverse;gap:3px;max-width:100%;min-width:0}
+.desk #toolbar #project-name {font:600 13px var(--font)!important;color:var(--paper-ink)!important}
+.desk .desk-action.down .desk-icon {width:14px;height:14px}
+.desk #toolbar-project {gap:3px!important;margin-left:auto}
+.desk #toolbar-project #btn-save {padding:0 12px;color:white;background:var(--paper-green);border-radius:14px;height:24px;font:600 12.5px var(--font);gap:5px}
+.desk #toolbar-project #btn-save:hover {background:#067739}
+.desk #toolbar #btn-save svg {color:white;width:16px;height:16px}
+.desk .desk-action:hover,.desk .desk-action[aria-expanded=true]:not(#desk-outline) {background:var(--paper-line)}
+.desk .desk-action {border-radius:4px;height:26px;color:var(--paper-ink)}
+.desk .desk-action .desk-icon {width:16px;height:16px;stroke-width:2}
+.desk-menu:not([hidden]) {display:flex;gap:3px;min-width:205px;border-radius:7px;border-color:var(--paper-line);padding:6px;color:var(--paper-ink);background:var(--paper-white);box-shadow:0 4px 12px #17233425,0 1px 4px #17233416}
+.desk-menu .desk-action.menu-item,.desk-menu .sm {justify-content:space-between;gap:24px;padding:5px 9px;border:0;background:none;font-size:13px;height:30px}
+.desk-menu .sm:hover {background:var(--paper-line)}
+.desk-menu .key-tip {font:12px var(--font);color:var(--paper-muted)}
+.desk-menu>.desk-text {padding:6px 9px 1px}
+.desk-menu select {margin:4px 7px}
+.desk-menu #auto-compile-label{margin-inline:7px}
+.desk .sidebar-tabs {background:var(--paper-white);width:36px;gap:3px;padding:3px 0 5px;border-right:1px solid var(--paper-line)}
+.desk .sidebar-tabs .sidebar-tab {display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:4px;color:var(--paper-ink);box-shadow:none}
+.desk .sidebar-tabs .sidebar-tab .desk-icon {width:16px;height:16px;stroke-width:2.1}
+.desk .sidebar-tabs .sidebar-tab.active {background:var(--paper-tint);color:var(--paper-strong);box-shadow:inset 0 -2px var(--paper-strong)}
+.desk .sidebar-tab:hover {background:var(--paper-soft)}
+.desk #tab-search {order:1}
+.desk .rail-bottom {order:10;margin-top:auto;display:grid;gap:3px;justify-items:center}
+.desk .rail-bottom button,.desk .rail-bottom #btn-settings {color:var(--paper-ink);height:28px}
+.desk .rail-bottom #btn-settings svg {width:16px;height:16px}
+.desk #sidebar {
+ --bg:var(--paper-white);--bg-card:var(--paper-white);--bg-hover:var(--paper-soft);
+ --text:var(--paper-ink);--text-dim:var(--paper-muted);--border:var(--paper-line);--accent:var(--paper-strong);
+ --green:#047857;--red:#c63538;
+ background:var(--paper-white);color:var(--paper-ink);scrollbar-color:#c4c8ce transparent;
+}
+.desk #sidebar:not(.collapsed){min-width:185px;max-width:31vw}
+.desk #sidebar .sidebar-header,.desk #sidebar #desk-outline {font:600 13px var(--font);color:var(--paper-ink);height:34px;padding-inline:7px;background:var(--paper-white);border:none}
+.desk #sidebar-files .sidebar-header>span {display:none}
+.desk #sidebar .sidebar-header .desk-action.down,.desk #sidebar #desk-outline {gap:3px;min-width:0;padding-inline:3px}
+.desk #sidebar .sidebar-header .desk-action.down {font-weight:600;font-size:13px}
+.desk #sidebar #desk-outline {padding-left:9px}
+.desk #sidebar #desk-outline:hover,.desk #sidebar .sidebar-actions button:hover {background:var(--paper-line)}
+.desk #sidebar .sidebar-actions {flex-direction:row-reverse;gap:2px}
+.desk #sidebar .sidebar-actions .close {order:-1}
+.desk #sidebar .sidebar-actions button {height:23px;width:22px;color:var(--paper-ink)}
+.desk #sidebar.paired #sidebar-files {flex:1.08;min-height:34px}
+.desk #sidebar.paired #sidebar-outline {border-top:6px solid var(--paper-line);min-height:0}
+.desk #sidebar.paired.fold-files #sidebar-files {flex:0 0 34px}
+.desk #sidebar.paired.fold-files .sidebar-header .down svg {transform:rotate(-90deg)}
+.desk #sidebar.paired.fold-outline #sidebar-outline {flex-basis:40px}
+.desk #sidebar.paired.fold-files #file-tree,.desk #sidebar.paired.fold-outline #outline-tree {display:none}
+.desk #sidebar #file-tree,.desk #sidebar #outline-tree {padding:0 3px 6px;scrollbar-width:thin}
+.desk #sidebar .file-item,.desk #sidebar .tree-dir-header,.desk #sidebar .outline-item {font:400 13px/20px var(--font);color:var(--paper-ink);padding-block:4px;padding-right:5px;border-radius:3px}
+.desk #sidebar .tree-dir-header {padding-left:6px!important}
+.desk #sidebar .tree-dir-header .arrow:after {color:var(--paper-ink);--shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.8'%3E%3Cpath d='M2 4h6l2 2h8v10H2zM5 13h4'/%3E%3C/svg%3E")}
+.desk #sidebar .file-item:before {margin-right:5px}
+.desk #sidebar .file-item {margin-left:-8px}
+.desk #sidebar .file-item.active,.desk #sidebar .outline-item.active {color:var(--paper-strong);background:var(--paper-tint);font-weight:600;box-shadow:none}
+.desk #sidebar .tree-dir-children.open {border-left:1px solid var(--paper-line);margin-left:12px}
+.desk #sidebar .tree-dir-children.open .file-item {margin-left:0;padding-left:10px!important}
+.desk #sidebar .outline-item {padding-block:4px}
+.desk #sidebar .outline-item[hidden] {display:none}
+.desk .section-dot:before{display:none}
+.desk #sidebar .outline-item .section-fold,.desk .section-dot {width:10px;color:var(--paper-ink)}
+.desk #sidebar .outline-item:hover {background:var(--paper-soft)}
+.desk #resize-sidebar,.desk #resize-pdf{width:7px;background:var(--paper-line)}
+.desk #resize-sidebar:hover,.desk #resize-pdf:hover{background:#bdc5d1}
+.desk :is(#resize-sidebar,#resize-pdf):after{content:"";background:radial-gradient(circle,#8993a0 1px,transparent 1.5px) 50%/4px 5px;position:absolute;left:1px;right:1px;top:50%;height:20px}
+.desk .desk-arrows {top:18%;width:23px;background:var(--paper-white);border:1px solid var(--paper-line);border-radius:15px;padding:1px;gap:1px;align-items:center;box-shadow:0 1px 4px #18212f29}
+.desk .desk-arrows button {width:20px;height:20px;min-width:20px;color:var(--paper-ink)}
+.desk .desk-arrows button .desk-icon {width:14px;height:14px;stroke-width:2.4}
+.desk #editor-pane {container-type:inline-size}
+.desk .writebar,.desk #pdf-toolbar {height:32px;gap:1px;padding:0 7px;align-items:center;color:var(--paper-ink);border:none;background:var(--paper-white);font-size:12px}
+.desk .writebar .desk-action,.desk #pdf-toolbar .desk-action {min-width:23px;padding:0 4px;height:24px}
+.desk .writebar .desk-icon,.desk #pdf-toolbar .desk-icon {width:15px;height:15px}
+.desk .writebar .desk-line {margin:0 3px;height:18px;background:var(--paper-line)}
+.desk .writebar .down {flex-direction:row-reverse;gap:6px;font-weight:500;font-size:12px}
+.desk .writebar .math {font-size:16px;font-family:Georgia,serif}
+.desk .editor-toggle {display:flex;align-items:center;padding:2px;background:var(--paper-line);border-radius:16px}
+.desk .editor-toggle .desk-action {height:21px;padding:0 8px;border-radius:14px;font:600 12px var(--font);color:var(--paper-muted)}
+.desk .editor-toggle [aria-pressed=true],.desk .editor-toggle [aria-pressed=true]:hover {background:var(--paper-green);color:white}
+.desk #editor-tabs {height:26px;flex-shrink:0;display:flex;align-items:center;background:var(--paper-white);border-bottom:1px solid var(--paper-line);padding:0 5px;gap:3px}
+.desk #editor-tabs .editor-tab {height:24px;padding:0 5px;gap:5px;color:var(--paper-muted);border:0;border-radius:3px;box-shadow:none;font-size:12px;max-width:225px}
+.desk #editor-tabs .editor-tab.active {color:var(--paper-ink);background:var(--paper-white)}
+.desk #editor-tabs .editor-tab:hover {background:var(--paper-soft)}
+.desk .editor-tab:before {content:"";width:10px;height:13px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 22' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M3 1h9l5 5v15H3zM12 1v6h5M6 11h8M6 15h6'/%3E%3C/svg%3E") center/contain no-repeat}
+.desk .editor-tab:not(:hover) .editor-tab-close{opacity:0}
+.desk #editor-container .cm-editor .cm-gutters {background:var(--paper-soft);color:var(--paper-ink);border:0;font-size:13px}
+.desk #editor-container .cm-editor .cm-activeLineGutter{background:var(--paper-line)}
+.desk #editor-container .cm-editor .cm-activeLine {background:color-mix(in srgb,var(--paper-ink) 7%,var(--bg))}
+.desk .cm-lineNumbers .cm-gutterElement {padding-inline:12px 4px;min-width:42px}
+.desk .cm-line {padding-inline:5px 12px}
+.desk .cm-content{padding-block:5px 25vh}
+.desk #editor-container .cm-editor .cm-scroller {line-height:1.63}
+.desk #editor-container .prose .cm-content {font:16px/1.6 Georgia,serif;padding-inline:12px}
+.prose .tex-section,.prose .tex-title {font-size:1.5em;font-weight:bold}
+.prose .tex-subsection{font-size:1.3em;font-weight:bold}
+.prose .tex-subsubsection,.prose .tex-textbf{font-weight:bold}
+.prose .tex-emph,.prose .tex-textit {font-style:italic}
+.prose .tex-textsc{font-variant:small-caps}
+.prose .tex-texttt{font-family:var(--mono)}
+.prose .tex-underline{text-decoration:underline}
+.desk #pdf-pane {background:var(--paper-stage)}
+.desk #pdf-toolbar {--text:var(--paper-ink);--text-dim:var(--paper-muted);background:var(--paper-soft);border-bottom:1px solid var(--paper-line);padding:0 6px}
+.desk #pdf-toolbar .desk-group {background:var(--paper-green);border-radius:14px;height:23px;gap:0;margin-right:3px}
+.desk #desk-compile #btn-compile {font:600 13px var(--font);height:23px;padding:0 15px;border-radius:14px 0 0 14px}
+.desk #desk-compile .down {border-left:1px solid #ffffff52;color:#fff;min-width:22px;height:23px;border-radius:0 14px 14px 0;padding:0 3px}
+.desk #desk-compile .down:hover,.desk #desk-compile .down[aria-expanded=true] {background:#066f35}
+.desk #pdf-container {background:var(--paper-stage);padding:10px 15px;gap:14px}
+.desk #pdf-container canvas {box-shadow:0 0 7px #15213054}
+.desk #pdf-page-nav {gap:4px}
+.desk #pdf-page-input {color:var(--paper-ink);background:var(--paper-white);border:1px solid #b5bac4;border-radius:3px;font-size:12px;height:22px;width:29px}
+.desk #pdf-toolbar .sm {color:var(--paper-ink);font-size:16px;background:none}
+.desk #pdf-toolbar .sm:hover {background:var(--paper-line)}
+.desk #pdf-toolbar #pdf-page-nav button {color:transparent;font-size:0;display:inline-grid;place-items:center;padding:0;min-width:20px}
+.desk #pdf-toolbar #pdf-page-nav.hidden {display:none}
+.desk #pdf-toolbar #pdf-page-nav button:before {content:"";width:6px;height:6px;border-top:1.6px solid var(--paper-ink);border-left:1.6px solid var(--paper-ink);transform:rotate(45deg) translate(1px,1px)}
+.desk #pdf-toolbar #pdf-page-nav #btn-pdf-next:before {transform:rotate(225deg) translate(1px,1px)}
+.desk #pdf-page-total {margin-right:4px;color:var(--paper-ink)}
+.desk #pdf-toolbar #btn-pdf-zoom-out {border-left:1px solid var(--paper-line);border-radius:0;margin-left:4px}
+.desk #pdf-toolbar>.down {flex-direction:row-reverse;gap:2px;padding:0}
+.desk #pdf-toolbar #pdf-zoom-level {display:inline-block;min-width:34px!important}
+.desk #pdf-toolbar #pdf-status {display:none}
+.desk #pdf-toolbar>.log {display:inline-flex}
+.desk #toolbar:has(#desk-compile) .desk-group {height:23px}
+.desk #editor-view:has(#editor-pane.hidden) .sidebar-tabs {display:none}
+@container (max-width:520px) {
+ .desk .writebar .down {display:none}
+ .desk .writebar .desk-line {margin-inline:1px}
+ .desk .editor-toggle .desk-action {padding-inline:6px;font-size:11px}
+}
+@container (max-width:408px) {
+ .desk .writebar .table,.desk .writebar .math,.desk .writebar .desk-line,.desk .writebar .more{display:none}
+ .desk #pdf-toolbar #pdf-page-nav button {display:none}
+}
+@media(max-width:1120px) {
+ .desk .paper-menus .menubar-item {padding-inline:5px;font-size:12px}
+ .desk #sidebar:not(.collapsed){width:188px}
+ .desk #toolbar #toolbar-project-name {max-width:24%;left:54%}
+ .desk #sidebar .sidebar-actions {gap:0}
+ .desk #sidebar .sidebar-actions button {width:19px}
+}
+.desk #toolbar #btn-home:before{background-size:21px auto}
+.desk #toolbar-project #btn-save{max-height:24px;min-height:0}
+.desk .writebar .editor-toggle{height:24px;flex:none;align-items:center}
+.desk .writebar .editor-toggle .desk-action{min-height:0;height:21px;max-height:21px;padding-inline:7px}
+.desk #sidebar .sidebar-header{padding-inline:6px}
+.desk #sidebar .sidebar-header .sidebar-actions {flex-shrink:0;gap:0}
+.desk #sidebar .sidebar-header .sidebar-actions button {width:21px;min-width:0;padding:2px}
+.desk #sidebar-files .sidebar-header .down{font-size:12.5px;padding:0;max-width:calc(100% - 86px)}
+.desk #sidebar-files .sidebar-header .down span{overflow:hidden;text-overflow:ellipsis}
+.desk #pdf-toolbar #pdf-page-nav button {height:21px;min-height:0;line-height:0;display:flex;align-items:center;justify-content:center}
+.desk #pdf-toolbar #pdf-page-input{height:21px;min-height:0}
+.desk #sidebar .sidebar-actions button[hidden]{display:none!important}
+.desk #auto-compile-label input {width:15px;height:15px}
+.desk .desk-menu .menu-item {height:30px;min-height:0}
+.desk .desk-menu .icon-btn {justify-content:start;gap:10px;color:var(--text)}
+.desk .desk-menu .icon-btn:after {content:attr(title)}
+.desk .desk-menu .icon-btn #artifact-count{display:none}
+@container (max-width:394px) { .desk #pdf-toolbar #pdf-page-nav button {display:none} }

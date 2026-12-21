@@ -1,0 +1,111 @@
+.desk #settings-popup{background:rgba(16,24,35,.67)}
+.desk #settings-popup.appearance-open{background:transparent}
+.desk #settings-popup .settings-popup-panel{width:min(960px,96vw);height:min(560px,92vh);max-height:92vh;border:1px solid var(--paper-line);border-radius:6px;box-shadow:0 8px 32px #10182833;box-sizing:border-box}
+.desk #settings-popup #settings-title{height:60px;box-sizing:border-box;padding:0 16px;display:flex;align-items:center;font:600 20px/28px var(--font);color:inherit}
+.desk #settings-popup #btn-settings-close{right:16px;top:14px;height:32px;width:32px;color:inherit;font:22px/1 var(--font)}
+.desk #settings-popup .pref-shell{height:calc(100% - 60px);color:var(--paper-ink);font:400 14px/21px var(--font)}
+.desk #settings-popup .pref-nav{width:192px;padding:4px;box-sizing:border-box;background:inherit;border-right:1px solid var(--paper-line)}
+.desk #settings-popup .pref-nav button{height:28px;padding:0 5px;gap:5px;border-radius:4px;margin:0 0 4px;font-weight:400;color:inherit}
+.desk #settings-popup .pref-nav button[aria-pressed=true]{color:var(--paper-strong);background:var(--paper-tint);font-weight:600}
+.desk #settings-popup .pref-nav button:focus-visible{outline:2px solid #80adff}
+.desk #settings-popup .pref-nav svg{width:18px;height:18px}
+.desk #settings-popup .pref-page{padding:16px;min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
+.desk #settings-popup .pref-page[hidden]{display:none}
+.desk #settings-popup .pref-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:48px;margin:0 0 16px;color:inherit;font:inherit}
+.pref-copy small,.pref-heading{display:block;color:#536075;font:inherit}
+html[data-shade=dark] .pref-copy small,html[data-shade=dark] .pref-heading{color:#b9c3d6}
+.pref-heading{padding:7px 0 12px;font-size:12px;border-bottom:1px solid var(--paper-line);margin-bottom:16px}
+.desk #settings-popup .pref-row select,.desk #settings-popup .pref-link{display:block;box-sizing:border-box;width:120px;max-width:42%;height:27px;padding:0 6px;margin:0;border:1px solid #74839b;border-radius:4px;color:inherit;background:var(--paper-white);font:inherit;text-overflow:ellipsis;cursor:pointer;flex:none;box-shadow:none}
+.desk #settings-popup .pref-row select:disabled{opacity:.85;cursor:default}
+.desk #settings-popup .pref-row :is(#highlight-select,#pref-font,#pref-spell,#pref-references,#paper-mode){width:160px}
+.desk #settings-popup .pref-link{width:auto;padding:0 12px;font-weight:600;border-radius:20px}
+.desk #settings-popup .pref-link:hover{background:var(--paper-soft)}
+.desk #settings-popup .pref-row .pref-check{appearance:none;cursor:pointer;flex:none;width:34px;height:20px;padding:2px;margin:0;border:none;border-radius:12px;background:#404c5c;box-sizing:border-box}
+.pref-check:before{content:'';display:block;width:16px;height:16px;border-radius:50%;background:white}
+.desk #settings-popup .pref-row .pref-check:checked{background:#008243}
+.pref-check:checked:before{transform:translateX(14px)}
+.desk #settings-popup .pref-check:disabled{opacity:.55;cursor:default}
+.syntax-warn{text-decoration:underline wavy #cf3042;text-underline-offset:3px}
+html[data-shade=dark].invert-pdf #pdf-container canvas{filter:invert(1) hue-rotate(180deg)}
+.desk #pdf-pane .native-preview:not([hidden]){display:block;flex:1;width:100%;min-height:0;border:0}
+.desk #pdf-pane:has(.native-preview:not([hidden])) #pdf-container{display:none!important}
+.desk #settings-popup .pref-row .pref-check{min-height:0;min-width:0}
+.desk #settings-popup .pref-check::after{content:none}
+.desk #settings-popup .pref-row select,.desk #settings-popup .pref-nav button,.desk #settings-popup .pref-link{min-height:0}
+.desk #settings-popup .pref-row #main-file-select{width:clamp(120px,calc(1ch * var(--name-width,10) + 38px),300px)}
+.desk #settings-popup .pref-row #engine-select{width:176px}
+.desk #pdf-pane:has(.native-preview:not([hidden])) :is(#pdf-page-nav,#btn-pdf-zoom-in,#btn-pdf-zoom-out,button:has(#pdf-zoom-level)){display:none!important}
+@font-face{font-family:"Source Code Pro";font-style:normal;font-weight:400;src:url('/static/assets/SourceCodePro-Regular.ttf.woff2') format('woff2');font-display:swap}
+@font-face{font-family:"OpenDyslexic Mono";font-style:normal;font-weight:400;src:url('/static/assets/OpenDyslexicMono-Regular.woff2') format('woff2');ascent-override:100%;font-display:swap}
+#editor-container.steady-cursor .cm-cursorLayer{animation:none!important;visibility:visible!important}
+#editor-container.steady-cursor .cm-content{caret-animation:manual}
+.desk #settings-popup .pref-nav{overflow:auto;width:210px}
+.desk #settings-popup .pref-nav .account-link{margin-top:14px;border-top:1px solid var(--paper-line);padding-top:6px;height:35px}
+.desk #settings-popup .pref-nav .account-link:after{content:"↗";margin-left:auto}
+.desk #settings-popup .pref-row :is(#pref-font,#pref-bibliography){width:236px}
+.desk #settings-popup .pref-row #pref-bibliography{overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){
+ .desk #settings-popup .pref-shell{flex-direction:column}
+ .desk #settings-popup .pref-nav{display:flex;width:100%;border:0;border-bottom:1px solid var(--paper-line)}
+ .desk #settings-popup .pref-nav button.desk-action{white-space:nowrap;width:auto;flex:none;margin:0;padding:0 8px;height:34px;border:0}
+ .desk #settings-popup .pref-row{flex-wrap:wrap;gap:6px}
+ .desk #settings-popup .pref-row select{max-width:100%}
+}
+#settings-popup .compact-account{display:none}
+@media(max-width:900px){
+ html[data-workspace] #settings-popup .settings-popup-panel>:is(.settings-collapsible,.settings-api,.settings-divider,.settings-popup-item:has(#docker-toggle,#proxy-input,#vendor-status)){display:none}
+ html[data-workspace] #settings-popup .compact-account{display:inline-block;color:var(--text);margin-top:14px}
+ #settings-popup .settings-popup-item select{min-width:0;max-width:56%}
+ #settings-popup .settings-popup-item label{min-width:0;overflow-wrap:anywhere}
+}
+
+/* The navigation and the page scroll independently. */
+.desk #settings-popup .settings-popup-panel{width:min(960px,96vw);height:min(560px,92vh);font-family:HomeSans,system-ui}
+.desk #settings-popup #settings-title{font:500 20px/28px HomeSans,system-ui}
+.desk #settings-popup .pref-shell{font:400 14px/21px HomeSans,system-ui}
+.desk #settings-popup .pref-nav{width:229px}
+.desk #settings-popup .pref-nav button.desk-action{font:400 14px/20px HomeSans,system-ui;padding:0 5px;gap:5px}
+.desk #settings-popup .pref-nav .account-link{height:28px;border:0;margin-top:0}
+.desk #settings-popup .pref-nav .account-link:after{content:none}
+.desk #settings-popup .pref-nav .account-link svg:last-child{margin-left:auto}
+.desk #settings-popup .pref-nav button.desk-action[aria-pressed=true]{font-weight:600}
+html[data-shade=dark] .desk #settings-popup .pref-nav button[aria-pressed=true]{background:#195a39;color:#eaf6ef}
+.desk #settings-popup .pref-page{padding:16px;scrollbar-gutter:auto}
+.desk #settings-popup .pref-row{min-height:48px;margin-bottom:16px;gap:28px}
+.desk #settings-popup .pref-copy{min-width:0;overflow-wrap:anywhere}
+.desk #settings-popup .pref-copy small{line-height:21px}
+.desk #settings-popup .pref-heading{padding:0 0 15px;line-height:18px;margin:30px 0 16px}
+.desk #settings-popup .pref-heading:first-child{margin-top:0}
+html[data-shade=dark] .desk #settings-popup :is(.pref-copy small,.pref-heading){color:#e7e9ee}
+.desk #settings-popup .pref-row select{appearance:none;padding:0 24px 0 6px;font:400 14px/20px HomeSans,system-ui}
+.desk #settings-popup .pref-row:has(>select){position:relative}
+.desk #settings-popup .pref-row:has(>select):after{content:'';position:absolute;right:13px;top:calc(50% - 5px);width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);pointer-events:none}
+html[data-shade=dark] .desk #settings-popup .pref-row select{border-color:#cdd2da}
+.desk #settings-popup .pref-row :is(#pref-font,#pref-spell){width:160px}
+.desk #settings-popup .pref-row :is(#pref-english,.model-pref){width:252px}
+.desk #settings-popup .pref-row .model-pref{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk #settings-popup .pref-link{border-color:currentColor}
+.desk #settings-popup .pref-check:before{width:15px;height:15px;margin-left:.5px}
+.desk #settings-popup .pref-row .pref-check:checked{background:#098842}
+html[data-shade=dark] .desk #settings-popup .pref-row input.pref-check:not(:checked){background:#485365}
+.desk #settings-popup [data-section=notifications] .pref-row{justify-content:flex-start;align-items:flex-start;gap:8px}
+.desk #settings-popup .activity-choice{appearance:none;flex:none;border:1px solid #aab4c6;width:16px;height:16px;min-height:0;margin:4px 0 0;padding:0;border-radius:50%;background:#fff;cursor:pointer}
+.desk #settings-popup .activity-choice:checked{border:5px solid #098842}
+.desk #settings-popup .activity-choice:after{display:none}
+.hide-selection-tools .selection-tools{display:none!important}
+.preview-tab .editor-tab-label{font-style:italic}
+.live-math{position:fixed;z-index:140;max-width:min(640px,95vw);max-height:32vh;overflow:auto;box-shadow:0 4px 18px #0003;border:1px solid var(--paper-line);background:var(--paper-white);color:var(--paper-ink);border-radius:6px;padding:10px 16px}
+.live-math .katex-display{margin:0}
+.terms-editor{width:min(480px,92vw);border-radius:6px;border:1px solid var(--paper-line);background:var(--paper-white);color:var(--paper-ink);padding:16px;text-align:right}
+.terms-editor h2{text-align:left;font:600 20px HomeSans,system-ui;margin:0 0 12px}
+.terms-editor textarea{box-sizing:border-box;display:block;width:100%;height:200px;background:inherit;color:inherit;font:14px/21px HomeSans,system-ui;margin-bottom:12px;padding:8px}
+.terms-editor button{border:1px solid currentColor;border-radius:20px;background:transparent;color:inherit;padding:5px 15px;margin-left:8px}
+.terms-editor button:last-child{background:#098842;color:white;border-color:#098842}
+.terms-editor::backdrop{background:#0006}
+@media(max-width:700px){.desk #settings-popup .pref-nav{width:100%}.desk #settings-popup .pref-row{gap:8px}.desk #settings-popup .pref-row:has(select){display:grid;grid-template-columns:1fr auto}.desk #settings-popup .pref-row select{max-width:42vw}}
+html[data-shade] body.desk #settings-popup #settings-title::after{content:none!important;display:none!important}
+.desk #settings-popup [data-section=editor]{padding-top:8px}
+.desk #settings-popup [data-section=spelling] .pref-heading~.pref-heading{margin-top:22px}
+.desk #settings-popup [data-section=spelling] .pref-heading~.pref-heading~.pref-row{margin-bottom:0}
+html[data-shade=dark] .desk #settings-popup .settings-popup-panel{--paper-line:#2f3a4c}
+@media(max-width:700px){.desk #settings-popup .pref-row .model-pref{min-width:0;max-width:42vw}}
