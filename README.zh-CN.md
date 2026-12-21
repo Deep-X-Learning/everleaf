@@ -20,9 +20,11 @@
 
 在浏览器里共同写作、审阅修订、编译 PDF。整个课题组只需在主机上维护**一套 TeX Live**，合作者打开浏览器就能参与。
 
-![Everleaf 演示，依次展示源码与 PDF、可视化编辑与插件、修订与评论、历史版本对比](docs/everleaf.gif)
+![Everleaf 演示，依次展示源码与 PDF、可视化编辑与插件、修订与评论、历史版本对比，以及 Claude Code 修改表题的过程](docs/everleaf.gif)
 
 [源码与 PDF](docs/editor.png) · [可视化编辑与插件](docs/integrations.png) · [修订与评论](docs/review.png) · [历史版本对比](docs/history.png)
+
+**Claude Code** · [批准临时副本中的修改](docs/claude-approval.png) · [审阅差异](docs/claude-diff.png) · [查看重新编译的 PDF](docs/claude-pdf.png)
 
 ## 从初稿到投稿
 
