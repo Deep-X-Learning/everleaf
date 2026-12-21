@@ -1,6 +1,6 @@
 # Everleaf
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md)
 
 **Self-hosted collaborative LaTeX editing for research groups.** Write and review papers together in a browser, compile them on your own Linux host and navigate between source and PDF.
 

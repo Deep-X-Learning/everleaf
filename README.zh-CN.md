@@ -1,6 +1,6 @@
 # Everleaf
 
-[English](README.md) · **简体中文**
+[English](README.md) · **简体中文** · [更新日志](CHANGELOG.md)
 
 **面向研究团队的自托管 LaTeX 协作编辑器。** 团队成员可以在浏览器中共同撰写和审阅论文，在自己的 Linux 主机上编译，并在源码和 PDF 之间双向定位。
 

@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "diff": "9.0.0",
+    "esbuild": "0.28.2",
+    "highlight.js": "11.13.0",
+    "markdown-it": "15.2.0"
+  },
+  "private": true,
+  "name": "everleaf-checks",
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}
