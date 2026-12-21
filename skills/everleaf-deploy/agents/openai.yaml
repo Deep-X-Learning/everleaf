@@ -1,4 +1,4 @@
 interface:
-  display_name: "Everleaf 部署"
-  short_description: "在 Linux 新实例上安装并验证 Everleaf"
-  default_prompt: "使用 $everleaf-deploy 读取 README 并部署独立的 Everleaf 实例。"
+  display_name: "Everleaf deployment"
+  short_description: "Deploy, troubleshoot and verify Everleaf"
+  default_prompt: "Use $everleaf-deploy to deploy Everleaf on the target host, repair failures and report verified acceptance results without exposing secrets."

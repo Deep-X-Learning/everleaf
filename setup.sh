@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 if [ "$(id -u)" = 0 ]; then echo 'Run as your service user, without sudo.' >&2; exit 1; fi
 installer=skills/everleaf-deploy/scripts/deploy.py
+case "${1:-}" in auto|doctor|accept) exec python3 skills/everleaf-deploy/scripts/agent.py "$@" ;; esac
 if [ "$#" -gt 0 ]; then exec python3 "$installer" "$@"; fi
 python3 "$installer" verify
 read -r -p 'HTTPS hostname (e.g. papers.example.org, no port): ' host

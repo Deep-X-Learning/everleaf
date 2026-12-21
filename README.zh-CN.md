@@ -42,6 +42,14 @@ Everleaf 不按人数收费。课题组已有常开的联网电脑时，可以�
 | 已有可从公网访问的服务器 | [Caddy](docs/install.zh-CN.md#caddy)。配置公网 DNS，开放 80 和 443 端口。 |
 | 只允许局域网或 VPN 内访问 | [内网 HTTPS](docs/install.zh-CN.md#caddy)。配置内部域名解析，并让各设备信任所用证书。 |
 
+### 交给 Agent 部署
+
+让能执行终端命令的 Agent 连接目标 Linux 主机。替换下面的域名和邮箱，按需选择 Cloudflare Tunnel、Caddy 或内网 HTTPS，并授权 Agent 管理相应的访问入口。
+
+> 请从 https://github.com/Deep-X-Learning/everleaf.git 克隆 main 分支，读取并执行 skills/everleaf-deploy/SKILL.md。在本机持久部署 Everleaf，域名 papers.example.org，管理员邮箱 admin@example.org，使用 Cloudflare Tunnel。自动安装依赖、排错、修复并复测，保留已有站点，严禁输出密钥。完成后给出已验证的访问地址、验收结果、阻塞项和回滚步骤。
+
+只想试用时，将部署要求换成「只做隔离试部署，验收后停止，不启用常驻服务，不发布到公网」。详见[部署技能](skills/everleaf-deploy/SKILL.md)和[命令说明](docs/operations.zh-CN.md#agent-部署)。
+
 ### 快速开始
 
 第一次部署请先[准备 Debian 或 Ubuntu x86-64 主机](docs/install.zh-CN.md#1-准备主机)，安装 TeX Live、由 uv 管理的 Python 3.10，并确认普通用户能运行 bubblewrap。然后使用独立的非 root 服务账号执行以下命令。

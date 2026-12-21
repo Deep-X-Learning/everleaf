@@ -40,7 +40,7 @@ def check(instance):
     probe(cfg['host'],cfg['port'])
     print('Local service, assets and anonymous access checks passed',cfg['host'])
 
-def install(args):
+def install(args, password=None, acceptance=None):
     src=ROOT/'payload'
     need(src.is_dir() and manifest(src)==json.loads((ROOT/'manifest.json').read_text()),'Missing or modified payload')
     host=args.host.lower()
@@ -90,7 +90,10 @@ def install(args):
     env=dict(os.environ,PYTHONPATH=os.pathsep.join(str(app/p) for p in ('fast',SSO,SSO/'lib')))
     env['PYTHONDONTWRITEBYTECODE']='1'
     subprocess.run([py,SCRIPT/'preflight.py'],env=env,cwd=app,check=True)
-    subprocess.run([py,SCRIPT/'owner.py',args.owner],env=env,cwd=app,check=True)
+    if callable(password):
+        password = password()
+    subprocess.run([py,SCRIPT/'owner.py',args.owner],env=env,cwd=app,check=True,
+                   input=(password+'\n').encode() if password is not None else None)
     (instance/'instance.json').write_text(json.dumps(dict(host=host,port=args.port)))
     run=instance/'run'
     run.write_text(f'''#!/bin/bash
@@ -120,6 +123,8 @@ WantedBy=default.target
                 try:check(instance);break
                 except ConnectionRefusedError:time.sleep(.5)
             else:raise SystemExit('Startup timeout')
+            if acceptance:
+                acceptance(host, args.port, args.owner, password)
         finally:
             proc.terminate()
             proc.wait(timeout=15)

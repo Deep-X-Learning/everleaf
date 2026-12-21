@@ -4,6 +4,23 @@
 
 [Installation](install.md) · [Security](../SECURITY.md)
 
+## Agent deployment
+
+The [deployment skill](../skills/everleaf-deploy/SKILL.md) coordinates host preparation, installation, HTTPS routing, repairs and acceptance. Run from a clean checkout as the service user. These commands assume an active systemd user manager. Replace the sample values.
+
+~~~bash
+site="$HOME/everleaf-site"
+bash setup.sh doctor --service
+bash setup.sh auto --host papers.example.org --owner admin@example.org --dest "$site"
+bash setup.sh accept --service --dest "$site"
+~~~
+
+- On Debian or Ubuntu, add `--prepare` to doctor or auto to install packages with `sudo -n` and prepare uv. Otherwise follow [host preparation](install.md#1-prepare-the-host) with a separate administrator.
+- Auto picks an available loopback port from 18473–18572 unless given `--port`. Use the actual port from `instance.json` in the proxy and unit name. Enable linger for persistence after logout.
+- Auto creates a mode 0600 password file in `~/.config/everleaf/` and prints only its path. Rotate the password after login and retire the temporary file. Use `--password-stdin` with a secret manager to skip file creation.
+- For a trial omit `--service` from doctor and add `--trial` to auto. It checks login, compilation, PDF retrieval and session invalidation, then stops. The directory and any password file remain. Auto refuses existing destinations.
+- After the agent configures [HTTPS](install.md#https), run `bash setup.sh accept --service --https --dest "$site"`. Accept probes an existing running instance without signing in or compiling. It checks local responses, the selected unit and optionally the trusted HTTPS login page and anonymous API denial. Also test from an intended client.
+
 ## Scripted installation
 
 Prepare the host and uv as described in the installation guide. Run the commands below from the checkout as the dedicated service user. Replace the example email and hostname. Use a new, short directory outside the checkout without spaces. The installer embeds the hostname in the application, mail and connector configuration. Changing the proxy alone will not migrate a domain.

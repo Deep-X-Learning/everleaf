@@ -42,6 +42,14 @@ Choose the hostname **before installation**. Everleaf binds to loopback by defau
 | Anywhere, with a publicly reachable server | [Caddy](docs/install.md#caddy) with public DNS and ports 80 and 443. |
 | On the same private network or VPN | [Internal HTTPS](docs/install.md#caddy) with private DNS and a certificate trusted by each device. |
 
+### Deploy with an agent
+
+Give a terminal-capable agent access to the target Linux host. Replace the hostname and email in this prompt. Choose Cloudflare Tunnel, Caddy or private HTTPS. The agent needs permission to manage the selected route.
+
+> Clone https://github.com/Deep-X-Learning/everleaf.git from main. Read skills/everleaf-deploy/SKILL.md and follow it on this host. Deploy a persistent instance at papers.example.org for admin@example.org via Cloudflare Tunnel. Install required dependencies, diagnose failures, repair and retest. Preserve existing sites and keep credentials private. Report the verified URL, checks, blockers and rollback steps.
+
+For a disposable test, replace the deployment sentence with “Run an isolated trial only, without publishing or enabling a service.” See the [agent runbook](skills/everleaf-deploy/SKILL.md) and [command reference](docs/operations.md#agent-deployment).
+
 ### Quick start
 
 **New host?** [Prepare Debian or Ubuntu on x86-64](docs/install.md#1-prepare-the-host) first. You need TeX Live, uv-managed Python 3.10 and working unprivileged bubblewrap. Then run these commands as a dedicated non-root user.

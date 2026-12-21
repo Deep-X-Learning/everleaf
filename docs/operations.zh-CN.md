@@ -4,6 +4,23 @@
 
 [返回安装指南](install.zh-CN.md) · [安全边界](../SECURITY.zh-CN.md)
 
+## Agent 部署
+
+[部署技能](../skills/everleaf-deploy/SKILL.md)指导 Agent 处理主机准备、安装、HTTPS 路由、排错和验收。使用专用普通用户在干净的源码目录执行以下命令，需有可用的 systemd 用户会话。请替换示例域名和邮箱。
+
+~~~bash
+site="$HOME/everleaf-site"
+bash setup.sh doctor --service
+bash setup.sh auto --host papers.example.org --owner admin@example.org --dest "$site"
+bash setup.sh accept --service --dest "$site"
+~~~
+
+- Debian 或 Ubuntu 可给 doctor 或 auto 加 `--prepare`，通过 `sudo -n` 安装依赖并准备 uv。如服务用户没有相应权限，由主机管理员按[安装指南](install.zh-CN.md)准备依赖。
+- 未指定 `--port` 时，auto 在 18473–18572 中选择可用的回环端口。反向代理和服务名应使用 `instance.json` 中的实际端口。启用 linger 可在退出登录后保持服务运行。
+- auto 在 `~/.config/everleaf/` 下创建权限为 0600 的初始密码文件，仅输出路径。首次登录后更换密码并移除临时文件。使用密码管理器通过 `--password-stdin` 传入密码可避免写入文件。
+- 试部署时 doctor 省略 `--service`，auto 加 `--trial`。登录、编译、下载 PDF 和退出失效检查完成后服务停止，目录和生成的密码文件保留。auto 拒绝覆盖已有目录。
+- Agent 配好 HTTPS 后运行 `bash setup.sh accept --service --https --dest "$site"`。accept 复查运行中的站点、本机响应、服务状态、HTTPS 证书、登录页和匿名访问限制，不登录或编译。还需从实际使用网络验证访问。
+
 ## 脚本安装
 
 按安装指南 准备系统依赖和 uv。在源码根目录执行，示例使用内网域名和默认端口。替换邮箱和域名。安装路径必须在源码目录外，不能存在，不能含空格。域名会写入账号、邮件、前端连接器和服务端配置，安装后仅修改反向代理无法换域名。
