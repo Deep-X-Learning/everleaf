@@ -50,7 +50,15 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
  const schedule=make(body,'details','','gh-schedule');
  const summary=make(schedule,'summary',tr('Automatic backup','自动备份'));
  const box=make(schedule,'div');
- let state;
+ let state,poll;
+ signal.addEventListener('abort',()=>clearTimeout(poll));
+ async function saveChanges(){
+  for(const path of [...S.modified]){
+   valid();
+   await saveCurrentFile(true,path);
+  }
+  if(S.modified.size)throw Error(tr('Save changes first.','仍有未保存的更改。'));
+ }
  async function sync(op,values={}){
   valid();
   const response=await workspaceFetch('/account/github-sync',{method:'POST',signal,headers:{'Content-Type':'application/json'},
@@ -60,7 +68,18 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
   return response.json();
  }
  async function refresh(){
-  state=await sync('status');
+  clearTimeout(poll);
+  const previous=state;
+  const next=await sync('status');
+  if(previous!==state||!d.open)return;
+  if(next.pending&&previous?.pending&&next.settings.revision===previous.settings.revision){
+   watch();
+   return;
+  }
+  state=next;
+  function watch(){
+   poll=setTimeout(()=>refresh().catch(e=>{if(d.open)error.textContent=e.message}),2500);
+  }
   const saved=state.settings;
   forget.textContent=saved?tr('Disconnect and stop backup','断开连接并停止备份'):tr('Disconnect','断开连接');
   box.replaceChildren();
@@ -69,12 +88,20 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
    if(!repo.value)repo.value=saved.repo;
    const date=n=>new Date(n*1000).toLocaleString(undefined,{timeZone:saved.zone});
    make(box,'strong',saved.repo+' / '+saved.branch);
+   if(state.pending){
+    const progress=make(box,'p',tr('Creating first backup…','正在创建首次备份…'));
+    progress.role='status';
+    action(box,tr('Turn off','关闭自动备份'),async()=>{await sync('disable');await refresh()});
+    watch();
+    return;
+   }
    const results={failed:tr('Failed. Check token and branch history.','失败，请检查令牌和分支历史。'),uploaded:tr('Uploaded','已上传'),unchanged:tr('No changes','无变化')};
    if(saved.checked)make(box,'p',date(saved.checked)+' · '+results[saved.result]);
    make(box,'p',tr('Next check: ','下次检查：')+date(saved.due)+' · '+saved.zone);
    if(saved.head)link(box,tr('View backup ↗','查看备份 ↗'),'https://github.com/'+saved.repo+'/tree/'+saved.branch);
   }
-  make(box,'p',tr('After you enable this, the server backs up saved changes even when the browser is closed. Each snapshot mirrors eligible files, including deletions, on a separate branch. The default branch is untouched.','开启后，服务器会在项目有新的已保存改动时自动备份，关闭网页后仍会运行。独立分支会同步符合条件的文件及删除操作，不修改默认分支。'));
+  make(box,'p',tr('Enabling backup or switching repositories immediately queues all eligible saved files on a separate branch. Later checks upload only changed snapshots, including deletions. The server runs even with the browser closed and leaves the default branch untouched.','开启备份或更换仓库后，服务器会立即将符合条件的已保存文件加入首次备份队列。后续仅在内容变化时同步，包括删除操作。关闭网页后仍会运行，备份使用独立分支，不修改默认分支。'));
+  if(saved&&!saved.head)make(box,'p',tr('No backup yet. Update the schedule to start one now.','尚无备份。更新计划可立即启动首次备份。'));
   const label=make(box,'label',tr('Schedule','备份频率'),'gh-field');
   const cadence=make(label,'select');
   cadence.add(new Option(tr('Every 6 hours','每 6 小时'),'6h'));
@@ -92,6 +119,7 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
   action(buttons,saved?tr('Update schedule','更新计划'):tr('Enable backup','开启备份'),async()=>{
    const name=repository();
    if(!token.value.trim()||!clock.value||!name)throw Error(tr('Enter the repository, time and dedicated token.','请填写仓库、时间和专用令牌。'));
+   await saveChanges();
    await sync('enable',{repo:name,token:token.value.trim(),clock:clock.value,zone,cadence:cadence.value});
    token.value='';await refresh();
   },'positive');
@@ -139,8 +167,7 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
    valid();session=token;secret.value='';
    try{localStorage.setItem(key,name)}catch{}
    status(tr('Saving and comparing files…','正在保存并比对文件…'));
-   for(const path of [...S.modified])await saveCurrentFile(true,path);
-   if(S.modified.size)throw Error(tr('Save changes first.','仍有未保存的更改。'));
+   await saveChanges();
    const branch=target.default_branch, ref='/heads/'+encodePath(branch);
    async function head(){
     const branches=await gh(base+'/branches?per_page=1');

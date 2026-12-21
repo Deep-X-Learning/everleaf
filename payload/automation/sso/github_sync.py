@@ -165,8 +165,11 @@ async def run(row):
         db.execute('UPDATE github_sync SET due=?,checked=?,result=?,digest=?,head=? WHERE revision=?',
                    (due,now,result,digest,head,row['revision']))
 
+wake=threading.Event()
+
 def worker():
     while True:
+        wake.clear()
         try:
             with closing(accounts.connect()) as db:
                 row=db.execute('SELECT * FROM github_sync WHERE due<=? ORDER BY due LIMIT 1',(int(time.time()),)).fetchone()
@@ -175,7 +178,7 @@ def worker():
                 continue
         except Exception:
             logging.warning('Scheduled backup check failed')
-        time.sleep(30)
+        wake.wait(30)
 
 def start():
     threading.Thread(target=worker,name='github-backup',daemon=True).start()
@@ -192,7 +195,8 @@ async def handle(req,me):
             key=(uid,pid)
             old=db.execute('SELECT * FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
             if d['op']=='status':
-                return reply(dict(pid=pid,settings={k:old[k] for k in ('repo','branch','cadence','zone','clock','due','checked','result','head','revision')} if old else None))
+                pending=bool(old and not old['digest'] and old['result']=='waiting')
+                return reply(dict(pid=pid,pending=pending,settings={k:old[k] for k in ('repo','branch','cadence','zone','clock','due','checked','result','head','revision')} if old else None))
             if d['pid']!=pid or d['revision']!=(old['revision'] if old else ''):return reply({},409)
             if d['op']=='disable':
                 db.execute('DELETE FROM github_sync WHERE user_id=? AND pid=?',key)
@@ -208,7 +212,15 @@ async def handle(req,me):
         same=old and old['repo_id']==rid
         branch=old['branch'] if same else 'everleaf-'+secrets.token_hex(8)
         row=dict(user_id=uid,pid=pid,project=name,repo_id=rid,branch=branch)
-        digest=old['digest'] if same else (await asyncio.to_thread(snapshot,row))[0]
+        head=old['head'] if same else ''
+        # Only a published snapshot can be the baseline for a new schedule.
+        if head:
+            digest,checked,result=old['digest'],old['checked'],old['result']
+        else:
+            if same and not old['digest'] and old['result']=='waiting':
+                return reply({},409)
+            due=int(time.time())
+            digest,checked,result='',0,'waiting'
         nonce=os.urandom(12)
         sealed=nonce+cipher().encrypt(nonce,token.encode(),binding(row))
         with closing(accounts.connect()) as db,db:
@@ -217,7 +229,8 @@ async def handle(req,me):
             latest=db.execute('SELECT revision,head FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
             if (tuple(latest) if latest else None)!=((old['revision'],old['head']) if old else None):return reply({},409)
             db.execute('INSERT OR REPLACE INTO github_sync VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                (*key,name,repo,rid,branch,sealed,cadence,clock,zone,due,0,'waiting',digest,old['head'] if same else '',secrets.token_hex(16)))
+                (*key,name,repo,rid,branch,sealed,cadence,clock,zone,due,checked,result,digest,head,secrets.token_hex(16)))
+        if not head:wake.set()
         return reply({})
     except PermissionError:return reply({},403)
     except (TypeError,KeyError,ValueError,OSError,RuntimeError,aiohttp.ClientError):return reply({},400)
