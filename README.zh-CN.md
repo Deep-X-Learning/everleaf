@@ -20,7 +20,9 @@
 
 在浏览器里共同写作、审阅修订、编译 PDF。整个课题组只需在主机上维护**一套 TeX Live**，合作者打开浏览器就能参与。
 
-[![Everleaf 的 Welcome 示例项目，左侧是文件树和大纲，中间是 LaTeX 源码，右侧是编译生成的 PDF](docs/editor.png)](docs/editor.png)
+![Everleaf 演示，依次展示源码与 PDF、可视化编辑与插件、修订与评论、历史版本对比](docs/everleaf.gif)
+
+[源码与 PDF](docs/editor.png) · [可视化编辑与插件](docs/integrations.png) · [修订与评论](docs/review.png) · [历史版本对比](docs/history.png)
 
 ## 从初稿到投稿
 
