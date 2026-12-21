@@ -2,11 +2,11 @@
 
 **English** · [简体中文](operations.zh-CN.md)
 
-[Installation](../README.md) · [Security](../SECURITY.md)
+[Installation](install.md) · [Security](../SECURITY.md)
 
 ## Scripted installation
 
-Prepare the host and uv as described in the README. Run the commands below from the checkout as the dedicated service user. Replace the example email and hostname. Use a new, short directory outside the checkout without spaces. The installer embeds the hostname in the application, mail and connector configuration. Changing the proxy alone will not migrate a domain.
+Prepare the host and uv as described in the installation guide. Run the commands below from the checkout as the dedicated service user. Replace the example email and hostname. Use a new, short directory outside the checkout without spaces. The installer embeds the hostname in the application, mail and connector configuration. Changing the proxy alone will not migrate a domain.
 
 ~~~bash
 bash setup.sh verify
@@ -36,7 +36,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$origin/api/projects"
 
 ### Cloudflare Tunnel troubleshooting
 
-Check the application with `bash setup.sh check "$HOME/everleaf-site"` first. Check the local connector with `systemctl is-active cloudflared` if installed as a system service, then inspect its status in the dashboard. Confirm the route targets the local HTTP port and preserves the installation hostname. Keep commands, status output and logs containing tokens private. Test the public hostname from another network. See [public deployment](../README.md#cloudflare-tunnel).
+Check the application with `bash setup.sh check "$HOME/everleaf-site"` first. Check the local connector with `systemctl is-active cloudflared` if installed as a system service, then inspect its status in the dashboard. Confirm the route targets the local HTTP port and preserves the installation hostname. Keep commands, status output and logs containing tokens private. Test the public hostname from another network. See [public deployment](install.md#cloudflare-tunnel).
 
 ## Mail and accounts
 

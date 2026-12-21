@@ -20,7 +20,7 @@ bash -n setup.sh
 git diff --check
 ~~~
 
-Follow the [installation guide](README.md) in a new directory. Test sign-in, compilation of Welcome and anonymous access restrictions. For collaboration changes, use separate browser sessions to test Editor, Reviewer and Viewer access, revocation and refresh.
+Follow the [installation guide](docs/install.md) in a new directory. Test sign-in, compilation of Welcome and anonymous access restrictions. For collaboration changes, use separate browser sessions to test Editor, Reviewer and Viewer access, revocation and refresh.
 
 Include reproduction steps, the test environment and results with your change. Use sample projects in screenshots. Preserve dependency licenses, source references and corresponding source when updating dependencies.
 
@@ -37,7 +37,7 @@ This verifies the payload, runs the Node tests and rebuilds the chat renderer, s
 
 ## Test a fresh installation
 
-Prepare the [Linux host](README.md#1-prepare-the-host) with OpenSSL and working bubblewrap. Install Chromium and its system dependencies on a disposable machine. Run the test as a non-root user.
+Prepare the [Linux host](docs/install.md#1-prepare-the-host) with OpenSSL and working bubblewrap. Install Chromium and its system dependencies on a disposable machine. Run the test as a non-root user.
 
 ~~~bash
 node tools/checks/node_modules/playwright-core/cli.js install --with-deps chromium

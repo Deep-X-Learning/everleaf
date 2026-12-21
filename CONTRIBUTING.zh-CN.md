@@ -20,7 +20,7 @@ bash -n setup.sh
 git diff --check
 ~~~
 
-按 [README](README.zh-CN.md) 在新目录试装，验证登录、Welcome 编译和匿名访问限制。协作变更请用独立浏览器会话检查 Editor、Reviewer 和 Viewer，覆盖权限撤销和刷新。提交时说明复现步骤、测试环境和结果。界面截图请使用示例项目。更新依赖时同步保留许可证、对应源码和来源说明。
+按 [安装指南](docs/install.zh-CN.md) 在新目录试装，验证登录、Welcome 编译和匿名访问限制。协作变更请用独立浏览器会话检查 Editor、Reviewer 和 Viewer，覆盖权限撤销和刷新。提交时说明复现步骤、测试环境和结果。界面截图请使用示例项目。更新依赖时同步保留许可证、对应源码和来源说明。
 
 ## 复现检查
 
@@ -35,7 +35,7 @@ bash tests/check.sh
 
 ## 全新安装测试
 
-按 [README](README.zh-CN.md) 准备 Linux 主机，确保 OpenSSL 和 bubblewrap 可用。在一次性测试机安装 Chromium 及系统依赖，用普通用户执行测试。
+按 [安装指南](docs/install.zh-CN.md) 准备 Linux 主机，确保 OpenSSL 和 bubblewrap 可用。在一次性测试机安装 Chromium 及系统依赖，用普通用户执行测试。
 
 ~~~bash
 node tools/checks/node_modules/playwright-core/cli.js install --with-deps chromium

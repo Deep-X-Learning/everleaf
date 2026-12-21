@@ -2,11 +2,11 @@
 
 [English](operations.md) · **简体中文**
 
-[返回安装指南](../README.zh-CN.md) · [安全边界](../SECURITY.zh-CN.md)
+[返回安装指南](install.zh-CN.md) · [安全边界](../SECURITY.zh-CN.md)
 
 ## 脚本安装
 
-按 README 准备系统依赖和 uv。在源码根目录执行，示例使用内网域名和默认端口。替换邮箱和域名。安装路径必须在源码目录外，不能存在，不能含空格。域名会写入账号、邮件、前端连接器和服务端配置，安装后仅修改反向代理无法换域名。
+按安装指南 准备系统依赖和 uv。在源码根目录执行，示例使用内网域名和默认端口。替换邮箱和域名。安装路径必须在源码目录外，不能存在，不能含空格。域名会写入账号、邮件、前端连接器和服务端配置，安装后仅修改反向代理无法换域名。
 
 ~~~bash
 bash setup.sh verify
@@ -36,7 +36,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$origin/api/projects"
 
 ### Cloudflare Tunnel 排错
 
-先用 `bash setup.sh check "$HOME/everleaf-site"` 检查应用，再检查本机 `cloudflared` 服务和控制台中的连接器。若使用 systemd 系统服务，可运行 `systemctl is-active cloudflared`。检查路由是否指向本机 HTTP 端口，Host 是否为安装时的域名。请勿公开含令牌的启动命令、状态或日志。外部访问测试应使用实际公网域名和另一网络。参见 [公网部署](../README.zh-CN.md#cloudflare-tunnel)。
+先用 `bash setup.sh check "$HOME/everleaf-site"` 检查应用，再检查本机 `cloudflared` 服务和控制台中的连接器。若使用 systemd 系统服务，可运行 `systemctl is-active cloudflared`。检查路由是否指向本机 HTTP 端口，Host 是否为安装时的域名。请勿公开含令牌的启动命令、状态或日志。外部访问测试应使用实际公网域名和另一网络。参见 [公网部署](install.zh-CN.md#cloudflare-tunnel)。
 
 ## 邮件与账号
 

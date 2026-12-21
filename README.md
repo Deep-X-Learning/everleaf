@@ -1,153 +1,85 @@
-# Everleaf
+<h1 align="center">
+  <img src="payload/fast/tinyleaf/static/assets/logo.svg" width="64" alt=""><br>
+  Everleaf
+</h1>
 
-**English** · [简体中文](README.zh-CN.md) · [Changelog](CHANGELOG.md)
+<p align="center"><strong>A collaborative LaTeX editor you can run on a spare Linux computer.</strong></p>
+<p align="center">
+  <a href="docs/install.md"><strong>Install Everleaf</strong></a> ·
+  <a href="docs/install.md#cloudflare-tunnel">Public access</a> ·
+  <a href="docs/operations.md">Operations</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
+<p align="center">
+  <a href="https://github.com/Deep-X-Learning/everleaf/actions/workflows/verify.yml"><img alt="Build and installation checks" src="https://github.com/Deep-X-Learning/everleaf/actions/workflows/verify.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0-or-later" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-087f4f"></a>
+</p>
 
-**Self-hosted collaborative LaTeX editing for research groups.** Write and review papers together in a browser, compile them on your own Linux host and navigate between source and PDF.
+Write a paper together, review suggested edits and compile the PDF in one browser workspace. Your group maintains **one TeX Live installation** on the host. Coauthors only need a browser.
 
-[Installation](#installation) · [HTTPS](#https) · [First sign-in](#first-sign-in) · [Operations](docs/operations.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[![Everleaf showing the Welcome paper with its file tree, LaTeX source and compiled PDF](docs/editor.png)](docs/editor.png)
 
-![The Welcome project in Everleaf with a file tree, LaTeX editor and compiled PDF side by side](docs/editor.png)
+## From first draft to submission
 
-## What you can do
+- **Start with your paper.** Import a ZIP project or open the bundled Welcome example. Switch between source and visual editing, search across files and navigate by section.
+- **Review with coauthors.** Give editors direct write access and reviewers tracked suggestions. Discuss changes in comments or chat, then accept or reject edits and inspect project history.
+- **Find the source of a problem.** Recompile, inspect the log and double-click text in the built-in PDF preview to jump to the corresponding source. Jump back from the editor to check the result.
+- **Share a draft.** Send a read-only Viewer link without requiring an account. Anyone with that link can read **both the project source and the PDF**. Revoke it from Share.
 
-- **Write** in the code or visual editor, import ZIP projects and browse project history.
-- **Review** with comments, tracked changes and chat. Invite editors and reviewers or send a read-only Viewer link.
-- **Compile** with TeX Live, inspect logs and double-click the built-in PDF preview to find the corresponding source.
-- **Extend** the workspace with optional GitHub backups, ModelScope writing assistance, Codex or Claude Code. [Integration requirements](docs/operations.md#integrations)
+## Run it on your own hardware
 
-## Deployment model
+Everleaf charges no per-seat fee. An always-on lab computer can serve the whole group without a rented server. Budget separately for electricity, storage, backups, a domain if needed and any paid integrations.
 
-Run the editor and TeX compiler on one always-on Linux computer. Collaborators connect through a browser from anywhere you allow. Choose a hostname **before installation**.
+> [!IMPORTANT]
+> Use Everleaf with trusted collaborators. Administrator projects compile as the Linux service user. Member workers use bubblewrap. Read the [security guide](SECURITY.md) before opening access.
 
-| Access | Choose this when | Hostname example |
-| --- | --- | --- |
-| [Public via Cloudflare Tunnel](#cloudflare-tunnel) | The host can reach the internet but has no public IP or inbound port forwarding. You control a domain on Cloudflare | `papers.example.org` |
-| [Public via Caddy](#caddy) | Your server accepts inbound traffic on ports 80 and 443 | `papers.example.org` |
-| [Private via LAN or VPN](#caddy) | Everyone can reach your private network and trust its certificate | `papers.test` |
+Choose the hostname **before installation**. Everleaf binds to loopback by default. Pick one way to serve it over HTTPS.
 
-**Cost.** Everleaf has no per-seat fee. With existing hardware, connectivity and a suitable domain or private network, you can run the core workspace without renting a server. Domain registration, electricity, storage, backups and optional paid services may add costs.
+| Where are your coauthors? | Setup |
+| --- | --- |
+| Anywhere, with the host behind a campus router or NAT | [Cloudflare Tunnel](docs/install.md#cloudflare-tunnel) with a Cloudflare-managed domain. No public IP or inbound port forwarding required. |
+| Anywhere, with a publicly reachable server | [Caddy](docs/install.md#caddy) with public DNS and ports 80 and 443. |
+| On the same private network or VPN | [Internal HTTPS](docs/install.md#caddy) with private DNS and a certificate trusted by each device. |
 
-> **For trusted groups only.** Administrator projects compile as the service user. Member workers use bubblewrap. Use a dedicated unprivileged account and compile only trusted projects. Read the [security notes](SECURITY.md) before granting access.
+### Quick start
 
-## Installation
-
-These steps install the current `main` branch on a fresh Linux x86-64 host using Debian or Ubuntu packages. You need internet access during installation, unprivileged user namespaces and a working bubblewrap configuration. For an existing instance, see [backup and recovery](docs/operations.md#backup-and-recovery).
-
-### 1. Prepare the host
-
-Run as the host administrator. Install Caddy only if you choose the Caddy option below. For Chinese typesetting, add `texlive-lang-chinese` and the fonts the project needs.
-
-~~~bash
-sudo apt-get update
-sudo apt-get install -y git curl ca-certificates python3 pipx bubblewrap \
-  latexmk texlive-latex-extra texlive-fonts-recommended texlive-xetex \
-  texlive-luatex texlive-bibtex-extra biber ghostscript
-~~~
-
-Create a dedicated user if needed with `sudo adduser everleaf`. Log in as that user, then run the following commands. Skip the first command if uv is installed.
-
-~~~bash
-pipx install uv
-export PATH="${PIPX_BIN_DIR:-$HOME/.local/bin}:$PATH"
-uv python install 3.10
-/usr/bin/bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 -- /usr/bin/true
-~~~
-
-If the last command fails, [check host isolation support](docs/operations.md#troubleshooting) before continuing.
-
-### 2. Install as the service user
+**New host?** [Prepare Debian or Ubuntu on x86-64](docs/install.md#1-prepare-the-host) first. You need TeX Live, uv-managed Python 3.10 and working unprivileged bubblewrap. Then run these commands as a dedicated non-root user.
 
 ~~~bash
-git clone --branch main --depth 1 https://github.com/Deep-X-Learning/everleaf.git
+git clone --depth 1 https://github.com/Deep-X-Learning/everleaf.git
 cd everleaf
 bash setup.sh verify
 bash setup.sh
 ~~~
 
-Alternatively, extract the [main branch ZIP](https://github.com/Deep-X-Learning/everleaf/archive/refs/heads/main.zip) and run the last two commands from the directory containing `setup.sh`. The verifier compares application files with the included SHA-256 manifest.
+The installer checks workspace isolation, compiles a sample PDF and tests anonymous access. **A trial stops after these checks.** To start it with the default installation path, run the following command and leave the terminal open.
 
-| Installer prompt | What to enter |
+~~~bash
+"$HOME/everleaf-site/run"
+~~~
+
+[Configure HTTPS](docs/install.md#https), open `https://<your-hostname>/login` and [compile Welcome](docs/install.md#first-sign-in). The administrator can sign in immediately. [Configure mail](docs/operations.md#mail-and-accounts) before inviting members to register.
+
+For an unattended host, choose the [persistent systemd service](docs/install.md#3-start-and-verify) during setup. For a reproducible checkout, use a [version tag](https://github.com/Deep-X-Learning/everleaf/tags) and follow the instructions included with it.
+
+## Optional integrations
+
+Writing, collaboration and compilation work without an AI key or GitHub account.
+
+| Integration | What it does |
 | --- | --- |
-| HTTPS hostname | Use `papers.test` on a private network or your actual domain for public access. Omit the scheme, port and path |
-| Administrator email | Your email address. You can sign in before setting up outgoing mail |
-| New directory | Default `$HOME/everleaf-site`. Choose a new, short path outside the checkout with no spaces |
-| Loopback port | Default `18473`. Keep it accessible only on the host |
-| Enable a persistent systemd user service? | Enter `y` for a persistent service. Press Enter for a trial that stops after the checks |
-| New owner password | Enter a unique password twice at the hidden prompts. Avoid spaces and your email username |
+| GitHub | Back up project files manually, every six hours or daily. Scheduled checks run on the server even when the browser is closed. |
+| ModelScope | Ask for writing suggestions on selected text or project files. |
+| Claude Code and Codex | Work with project context, inspect proposed edits and review changes before applying them. CLI runtimes require separate installation. |
 
-### 3. Start and verify
+[Configure integrations](docs/operations.md#integrations) before sending manuscript content to an external provider. GitHub project backups omit accounts, chat and permissions. Use the [full backup procedure](docs/operations.md#backup-and-recovery) to recover an instance.
 
-The installer starts an isolated worker, compiles a sample PDF and checks the login page, static assets and anonymous access. Choose the startup method that matches your answer to the systemd prompt.
+## Community and maintenance
 
-**Persistent service (`y`)** — The installer starts the service. Check it with `systemctl --user status everleaf-18473.service --no-pager`. To keep it running after logout, the host administrator can run `sudo loginctl enable-linger everleaf` using the actual service username.
-
-**Trial (default)** — The installer stops the service after testing. Run `"$HOME/everleaf-site/run"` in the foreground and keep that terminal open.
-
-With the service running, check it from the source directory in another terminal. Adjust paths, port numbers and service names throughout this guide if you changed the defaults.
-
-~~~bash
-bash setup.sh check "$HOME/everleaf-site"
-~~~
-
-## HTTPS
-
-Use one of the following options. Keep the application bound to loopback. Replace `papers.example.org` with the hostname entered at installation and use the actual backend port.
-
-### Cloudflare Tunnel
-
-~~~text
-Browser → HTTPS → Cloudflare → Tunnel → cloudflared → http://127.0.0.1:18473
-~~~
-
-1. Add your domain to Cloudflare and choose an unused hostname. In **Networking → Tunnels**, create a remotely managed tunnel or use an existing connector on this host.
-2. For a new tunnel, follow the dashboard instructions to install `cloudflared` as a service on the Everleaf host. Keep the tunnel token private. Wait for the connector to come online. A restrictive firewall must allow outbound tunnel traffic on port `7844`.
-3. Under **Routes → Add route → Published application**, select the hostname and leave the path blank. Set the service to **HTTP** at `127.0.0.1:18473`. Keep the public Host header intact. If you override HTTP Host Header, use the exact installation hostname.
-4. Save the route. From another network, open `https://papers.example.org/login`. Keep both services running. This setup needs no local Caddy instance or inbound port forwarding.
-
-The route makes the sign-in page public. Everleaf still checks account and project permissions. To restrict the entire site, configure Cloudflare Access and test the effect on shared Viewer links. See [Cloudflare’s setup guide](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/).
-
-### Caddy
-
-For direct HTTPS, install Caddy on the same machine (`sudo apt-get install -y caddy` where available). Back up `/etc/caddy/Caddyfile` and append one site block. Preserve existing sites.
-
-**Public domain.** Replace the example hostname here and during installation. Point DNS at the server and make ports 80 and 443 reachable so Caddy can obtain a certificate. If the server is behind carrier-grade NAT, consider Cloudflare Tunnel.
-
-~~~caddyfile
-papers.example.org {
-    reverse_proxy 127.0.0.1:18473
-}
-~~~
-
-**LAN or VPN.** Map `papers.test` to the server’s LAN address through internal DNS or each client’s hosts file, for example `192.168.1.50 papers.test`. Allow connections to port 443 only from trusted networks.
-
-~~~caddyfile
-papers.test {
-    tls internal
-    reverse_proxy 127.0.0.1:18473
-}
-~~~
-
-Install the verified public CA certificate on each client through a trusted channel. Caddy commonly stores it at `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`. Verify the fingerprint and keep private keys on the server.
-
-As the host administrator, validate and reload Caddy. Other proxies should preserve Host and Origin and allow streaming without buffering.
-
-~~~bash
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl reload caddy
-~~~
-
-## First sign-in
-
-1. Sign in at `https://<your-hostname>/login`. Open **Welcome**, edit the first paragraph and click **Recompile**. Check the PDF and double-click a sentence to locate its source.
-2. In a private browser window, confirm that `/api/projects` returns HTTP 401 when there is no additional access gateway. Share Viewer links only with people who may read both the source and the PDF.
-3. For member registration, run `"$HOME/everleaf-site/.tinyleaf/automation/sso/setup-gmail"` as the service user. Use a dedicated Gmail address and an app password. Test delivery, then ask members to verify their email at `/register` and approve them at `/account`.
-4. Use **Share** to test Editor, Reviewer and Viewer access in separate sessions. Revoke sharing and confirm that the old link stops working.
-
-The interface defaults to English. Select **简体中文** on the sign-in page. In the editor, use **Settings → Spelling and language → Language**. The sign-in page, editor account and anonymous viewer keep separate preferences.
-
-## Deployment and maintenance
-
-For automated installation, give your agent the [deployment skill](skills/everleaf-deploy/SKILL.md) and this README. Enter passwords through a private terminal or secret manager. The [operations guide](docs/operations.md) covers scripted setup, email, integrations, backups and troubleshooting.
+- [Deployment skill](skills/everleaf-deploy/SKILL.md) and [scripted installation](docs/operations.md#scripted-installation) for automated provisioning.
+- [Troubleshooting](docs/operations.md#troubleshooting) and [change history](CHANGELOG.md) for operators.
+- [Contributor guide](CONTRIBUTING.md) for rebuilding chat assets and running the browser, PDF and multi-user tests. [Report a bug](https://github.com/Deep-X-Learning/everleaf/issues) with a minimal sample project. Keep private manuscripts and credentials out of reports.
 
 ## License
 
