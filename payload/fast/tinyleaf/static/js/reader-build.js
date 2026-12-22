@@ -1,5 +1,5 @@
-import {readerLog} from './reader-log.js?v=keepreport1'
-import {messages} from './compile-output.js?v=output2'
+import {readerLog} from './reader-log.js?v=outputs3'
+import {messages} from './compile-output.js?v=outputs3'
 export function readerBuild({button,request,display,settings,t,notice,active,signal,scope,onLog,jump}){
  const make=(parent,tag,cls,text='')=>{
   const el=document.createElement(tag)
@@ -31,14 +31,14 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    // Retain the current report and SyncTeX mapping until the PDF changes.
    fresh=true
   },
-  async download(name){
+  async download(name,outputId){
    if(!outputId||!active())throw Error()
    const r=await request({op:'output',id:outputId,name})
    if(!r.ok)throw Error()
    return new Uint8Array(await r.arrayBuffer())
   }
  })
- let busy=false,version='',outputId='',previewId='',polling=false
+ let busy=false,version='',previewId='',polling=false
  const key='viewer-compile-'+scope
  const prefs={draft:false,halt:false,auto:false}
  try{
@@ -96,9 +96,9 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
   arrow.setAttribute('aria-expanded','true')
  }
  let logRequest=0
- function setLog(lines,files=[],loading=false){
+ function setLog(lines,files=[],outputId){
    const entries=onLog?.(lines)??messages(lines,null,[])
-   output.update(lines,entries,files,loading)
+   output.update(lines,entries,files,false,outputId)
    const errors=entries.filter(item=>item.kind==='error').length
    const issues=errors||entries.filter(item=>item.kind==='warning').length
    count.classList.toggle('red',!!errors)
@@ -108,7 +108,7 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
  }
  async function restore(){
   const seq=++logRequest
-  outputId=previewId=''
+  previewId=''
   setLog([])
   if(!active()){output.open(false);return}
   if(signal.aborted||busy)return
@@ -134,9 +134,8 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    if(!active()||signal.aborted)return
    const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(0,split)))
    const seq=++logRequest
-   outputId=meta.id
    fresh=false
-   setLog(meta.lines,meta.outputs)
+   setLog(meta.lines,meta.outputs,meta.id)
    version=meta.version
    if(split+1>=bytes.length){output.open(true);return}
    const shown=await display(new Blob([bytes.subarray(split+1)],{type:'application/pdf'}))

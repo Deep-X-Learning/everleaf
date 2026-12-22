@@ -120,7 +120,7 @@ const [, , tmp, port] = process.argv;
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=preview2');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=outputs3');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -149,6 +149,75 @@ const [, , tmp, port] = process.argv;
       } finally { controller.abort(); }
     }), ['job1', 'job3']);
     console.log('PASS viewer navigation retains the displayed build after failure and stale expiration');
+    {
+      // The server may already contain a newer build than the canvas.
+      let fetchedAgain=false;
+      await page.route('**/output/**/*.pdf*',route=>{
+        fetchedAgain=true;
+        return route.fulfill({body:'replacement',contentType:'application/pdf'});
+      });
+      const pdfDownload=page.waitForEvent('download',{timeout:6000});
+      await page.locator('#pdf-toolbar .desk-action.download').evaluate(el=>el.click());
+      const downloaded=await pdfDownload;
+      assert.equal(fs.readFileSync(await downloaded.path()).subarray(0,5).toString(),'%PDF-');
+      assert.equal(fetchedAgain,false);
+      await page.unroute('**/output/**/*.pdf*');
+      console.log('PASS displayed PDF download uses the loaded document');
+    }
+    {
+      const archive=page.waitForEvent('download',{timeout:6000});
+      const ids=await page.evaluate(async()=>{
+        const {readerBuild}=await import('/static/js/reader-build.js?v=outputs3');
+        const host=document.createElement('div');
+        host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
+        const controller=new AbortController(),ids=[];
+        let job=0,release;
+        const gate=new Promise(resolve=>{release=resolve});
+        const build=readerBuild({
+          button:host.querySelector('button'),signal:controller.signal,active:()=>true,
+          display:async()=>{},scope:'test',settings(){},jump(){},t:en=>en,
+          notice(message){throw Error(message)},
+          request:async({op,id,name})=>{
+            if(op==='output'){
+              ids.push(id);
+              if(ids.length===1)await gate;
+              return new Response(id+' '+name);
+            }
+            const key='job'+(++job);
+            return new Response(JSON.stringify({id:key,version:key,lines:[key],outputs:['output.aux','output.bbl']})+'\npdf');
+          },
+        });
+        try{
+          await build.run();
+          host.querySelector('.reader-log').click();
+          host.querySelector('.reader-other').click();
+          const saving=host.querySelector('.reader-files button:last-child').onclick();
+          await build.run();
+          release();
+          await saving;
+          return ids;
+        }finally{controller.abort()}
+      });
+      assert.deepEqual(ids,['job1','job1']);
+      require('node:child_process').execFileSync('python3',['-c',
+        'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert z.read("output.log")==b"job1" and z.read("output.aux")==b"job1 output.aux" and z.read("output.bbl")==b"job1 output.bbl"',await (await archive).path()]);
+      console.log('PASS viewer output ZIP keeps the selected build while recompiling');
+    }
+    {
+      const toggle=page.locator('#pdf-toolbar .desk-action.log');
+      await toggle.evaluate(b=>b.click());
+      const clean=page.locator('.log-actions .clean-output');
+      await clean.waitFor({timeout:5000});
+      const before=await page.locator('#log-content').textContent();
+      assert.ok(before.length);
+      const cleaned=page.waitForResponse('**/clean-cache',{timeout:5000});
+      await clean.click();
+      assert.equal((await cleaned).status(),200);
+      await page.locator('.log-actions .other-output').waitFor({state:'hidden',timeout:5000});
+      assert.equal(await page.locator('#log-content').textContent(),before);
+      await page.locator('#pdf-toolbar .back-pdf').evaluate(b=>b.click());
+      console.log('PASS clearing generated files retains the displayed compilation log');
+    }
     const isSync = request => new URL(request.url()).pathname.endsWith('/sync');
     const nextSync = () => page.waitForRequest(isSync, { timeout: 5000 });
     await nextSync();

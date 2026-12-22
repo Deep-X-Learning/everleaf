@@ -1,4 +1,4 @@
-import {renderMessages,outputZip,outputMenu} from './compile-output.js?v=output2'
+import {renderMessages,outputZip,outputMenu} from './compile-output.js?v=outputs3'
 
 export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  const pane=group.closest('#pdf-pane,#pdf')
@@ -21,7 +21,7 @@ export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  make(tools,'button','',t('Download log','下载日志')).onclick=()=>save(['output.log'])
  const text=make(raw,'pre','')
  const opts={signal}
- let selected='all',lines=[],entries=[],files=[],pending=false
+ let selected='all',lines=[],entries=[],files=[],pending=false,buildId
  function closeFiles(){
   outputs.hidden=true
   other.setAttribute('aria-expanded','false')
@@ -56,11 +56,14 @@ export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  }
  async function save(names){
   closeFiles()
+  // All members of an archive belong to the build selected at click time.
+  const id=buildId,report=lines
   try{
    const parts=[]
    let size=0
    for(const name of names){
-    const bytes=name==='output.log'?new TextEncoder().encode(lines.join('\n')):await download(name)
+    if(signal.aborted)return
+    const bytes=name==='output.log'?new TextEncoder().encode(report.join('\n')):await download(name,id)
     if((size+=bytes.length)>64*1024*1024)throw Error()
     parts.push([name,bytes])
    }
@@ -69,7 +72,7 @@ export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
    a.download=names.length===1?names[0]:'output.zip'
    a.href=URL.createObjectURL(names.length===1?new Blob([parts[0][1]]):outputZip(parts))
    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
-  }catch{notice(t('Download failed. Recompile and try again.','下载失败，请重新编译后再试。'))}
+  }catch{if(!signal.aborted)notice(t('Download failed. Recompile and try again.','下载失败，请重新编译后再试。'))}
  }
  other.onclick=()=>{
   if(!outputs.hidden)return closeFiles()
@@ -94,9 +97,9 @@ export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  back.onclick=()=>{open(false);log.focus({preventScroll:true})}
  open(false)
  signal.addEventListener('abort',()=>{open(false);panel.remove()},{once:true})
- return {open,busy(value){clean.disabled=value},update(data,items,artifacts=[],loading=false){
+ return {open,busy(value){clean.disabled=value},update(data,items,artifacts=[],loading=false,id){
   closeFiles()
-  lines=data;entries=items;files=artifacts;pending=loading
+  buildId=id;lines=data;entries=items;files=artifacts;pending=loading
   tools.hidden=!lines.length
   other.hidden=!files.length&&!lines.length
   text.textContent=lines.join('\n')||t('No compilation logs yet.','暂无编译日志。')

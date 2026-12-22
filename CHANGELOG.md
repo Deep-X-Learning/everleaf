@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Download the PDF already loaded in the editor and keep every file in a viewer ZIP tied to the selected compilation.
+- Ignore stale output menus after recompilation or cache clearing and read new build reports before the file tree refreshes.
+- Preserve special characters and nested output folders when locating generated files.
+
 - Include open editor buffers and show matches deep in long lines in project search. Cancel pending searches when the query changes.
 - Show each matching line in guest search and wait for source loading before enabling file actions.
 - Ignore stale Git history and diff responses, and refresh the currently selected commit.

@@ -2,14 +2,14 @@ import {writeSnapshot} from './request-order.js?v=1';
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=preview2'
+import {readerBuild} from './reader-build.js?v=outputs3'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
 import {fileDialog} from './add-files.js?v=picker3';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke1';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
-import {messages,artifacts,renderMessages,fillOutputs} from './compile-output.js?v=workspace2';
+import {messages,artifacts,renderMessages,fillOutputs} from './compile-output.js?v=outputs3';
 import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke1';
 const accountRoot=document.documentElement.dataset;
 import {workspaceFetch} from './workspace-request.js?v=1';
@@ -3764,6 +3764,12 @@ async function compile(scratch=false) {
     evtSource.addEventListener("done", async (e) => {
       const d = JSON.parse(e.data);
       evtSource.close();
+      // The compiler emits the raw path, including literal #, ? and % characters.
+      if(d.pdf_url){
+        const prefix='/api/projects/'+project+'/output/';
+        if(d.pdf_url.startsWith(prefix))
+          d.pdf_url='/api/projects/'+enc(project)+'/output/'+d.pdf_url.slice(prefix.length).split('/').map(enc).join('/');
+      }
       if(current() && d.status!=='cancelled'){
         const lines=pending.map(entry=>entry.line);
         const ranTeX=lines.some(line=>/^This is (pdfTeX|Lua|XeTeX|TeX)/.test(line));
@@ -3771,7 +3777,7 @@ async function compile(scratch=false) {
           const controller=new AbortController();
           const timer=setTimeout(()=>controller.abort(),4000);
           try{
-            const [tex,bib]=await readBuildReports(project,d.pdf_url,main,controller.signal,!ranTeX);
+            const [tex,bib]=await readBuildReports(project,d.pdf_url,main,controller.signal,!ranTeX,lines);
             if(tex)lines.push(...tex.split('\n'));
             if(bib)lines.push(...bib.split('\n'));
           }catch{}finally{clearTimeout(timer)}
@@ -4491,15 +4497,20 @@ function toggleSidebar() {
   localStorage.setItem("tinyleaf-sidebar-collapsed", isCollapsed ? "1" : "0");
 }
 
-async function readBuildReports(project,url,main,signal,includeTeX=true){
-  let path=url?.split('/output/')[1]?.split('?')[0].replace(/\.pdf$/,'.log').replace('build/tinyleaf/','build/tinyleaf/work/');
+async function readBuildReports(project,url,main,signal,includeTeX=true,buildLines=null){
+  let path=url?.match(/^\/api\/projects\/[^/]+\/output\/([^?#]+)/)?.[1]?.replace(/\.pdf$/,'.log').replace('build/tinyleaf/','build/tinyleaf/work/');
   if(!url&&main?.endsWith('.tex'))path=main.slice(0,-4).split('/').map(enc).join('/')+'.log';
   if(!path?.endsWith('.log'))return [];
   if(path.startsWith('build/draft-body/')&&!S.files.includes(decodeURIComponent(path)))
     path=path.replace('build/draft-body/','build/draft-body/work/');
   const base='/api/projects/'+enc(project)+'/files/';
   return Promise.all([includeTeX&&path,path.slice(0,-4)+'.blg'].map(async file=>{
-    if(!file||!S.files.includes(decodeURIComponent(file)))return '';
+    // At compile completion the file tree still describes the previous build.
+    if(!file)return '';
+    if(!S.files.includes(decodeURIComponent(file))){
+      if(!buildLines)return '';
+      if(file.endsWith('.blg')&&!buildLines.some(line=>/bibtex|biber|\.blg\b/i.test(line)))return '';
+    }
     try{return (await api('GET',base+file,null,signal)).content}catch{return ''}
   }));
 }
@@ -8630,12 +8641,19 @@ function enterDesk() {
   }
   const back=button(pdf,'back-pdf','Back to PDF','返回 PDF',toggleLog);
   label(back,'Back to PDF','返回 PDF');
-  let clearing=false,outputGeneration=0;
+  let clearing=false,outputGeneration=0,outputRequest=0,outputScope=new AbortController();
+  function invalidateOutputs(){
+    outputRequest++;
+    outputScope.abort();
+    outputScope=new AbortController();
+    if(!outputs.hidden)close();
+  }
   const clean=button(footLog,'clean-output','Clear cached files','清理缓存文件',async()=>{
     if(clearing||S.compiling||!S.projectName)return;
     const project=S.projectName;
     const before=outputGeneration;
-    clearing=clean.disabled=true;
+    clearing=clean.disabled=other.disabled=true;
+    invalidateOutputs();
     close();
     try{
       await api('POST','/api/projects/'+enc(project)+'/clean-cache');
@@ -8647,7 +8665,7 @@ function enterDesk() {
       }
       await refreshFiles();
     }catch(err){showToast(err.message,'error')}
-    finally{clearing=false;clean.disabled=!!S.compiling}
+    finally{clearing=false;clean.disabled=other.disabled=!!S.compiling}
   });
   label(clean,'Clear cached files','清理缓存文件');
   async function clearBuild(){
@@ -8660,18 +8678,27 @@ function enterDesk() {
     outputGeneration++;
     other.hidden=false;
   },opts);
+  document.addEventListener('compile-state',()=>{
+    clean.disabled=other.disabled=clearing||!!S.compiling;
+    if(S.compiling)invalidateOutputs();
+  },opts);
+  document.addEventListener('preview-change',invalidateOutputs,opts);
   const openOutputs=other.onclick;
   other.onclick=async()=>{
+    const ticket=++outputRequest;
     if(!outputs.hidden)return close();
+    if(clearing||S.compiling)return;
     const project=S.projectName;
+    const signal=AbortSignal.any([opts.signal,outputScope.signal]);
+    const current=()=>!signal.aborted&&ticket===outputRequest&&S.projectName===project&&!outputs.hidden;
     outputs.replaceChildren(tr('Loading…','加载中…'));
     openOutputs();
     try{
-      const tree=await api('GET','/api/projects/'+enc(project)+'/files');
-      if(opts.signal.aborted||S.projectName!==project||outputs.hidden)return;
-      fillOutputs(outputs,artifacts(tree,S.pdfUrl,S.mainFile),project,tr,showToast);
+      const tree=await api('GET','/api/projects/'+enc(project)+'/files',null,signal);
+      if(!current())return;
+      fillOutputs(outputs,artifacts(tree,S.pdfUrl,S.mainFile),project,tr,showToast,signal);
       outputs.style.top=Math.max(4,other.getBoundingClientRect().top-outputs.offsetHeight-3)+'px';
-    }catch{outputs.replaceChildren(tr('Unable to load output files','无法加载输出文件'))}
+    }catch{if(current())outputs.replaceChildren(tr('Unable to load output files','无法加载输出文件'))}
   };
   const full=create('details','issue raw-output',logPanel);
   label(create('summary','',full),'Raw logs','原始日志');
@@ -8712,7 +8739,7 @@ function enterDesk() {
       raw.append(frag);
     }
     clean.hidden=['view','review'].includes(team.room()?.access);
-    clean.disabled=clearing||!!S.compiling;
+    clean.disabled=other.disabled=clearing||!!S.compiling;
     for(const [kind,b,n] of filterButtons){
       b.setAttribute('aria-pressed',String(selected===kind));n.textContent=badge(totals[kind]);n.title=String(totals[kind]);
     }
@@ -8762,13 +8789,24 @@ function enterDesk() {
   changes.observe(logPanel,{attributes:true,attributeFilter:['class']});
   opts.signal.addEventListener('abort',()=>{changes.disconnect();clearTimeout(refresh);raw.hidden=false});
   showIssues();
-  const download=button(pdf,'download','Download displayed PDF','下载当前预览的 PDF',()=>{
-    if (!S.pdfDoc || S.pdfPreview!=='pdf') return showToast(t('no_pdf'),'warn');
-    const link=document.createElement('a');
-    link.href=S.pdfUrl;
-    link.download=S.pdfUrl.startsWith('blob:')?S.mainFile.replace(/\.tex$/,'.pdf'):decodeURIComponent(S.pdfUrl.split('/').pop()).replace(/\.pdf$/,syncMode()?'-body.pdf':'.pdf');
-    if(previewVariant().startsWith('draft'))link.download=link.download.replace(/\.pdf$/,'-draft.pdf');
-    link.click();
+  const download=button(pdf,'download','Download displayed PDF','下载当前预览的 PDF',async()=>{
+    const doc=S.pdfDoc,url=S.pdfUrl,epoch=projectEpoch;
+    if(!doc||!url||S.pdfPreview!=='pdf')return showToast(t('no_pdf'),'warn');
+    download.disabled=true;
+    try{
+      const link=document.createElement('a');
+      const file=url.startsWith('blob:')?S.mainFile.split('/').pop().replace(/\.tex$/i,'.pdf'):decodeURIComponent(url.split('/').pop());
+      link.download=file.replace(/\.pdf$/i,syncMode()?'-body.pdf':'.pdf');
+      if(previewVariant().startsWith('draft'))link.download=link.download.replace(/\.pdf$/i,'-draft.pdf');
+      // The server path can already contain a collaborator's next build.
+      const bytes=await doc.getData();
+      if(opts.signal.aborted||epoch!==projectEpoch)return;
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    }catch{
+      if(!opts.signal.aborted&&epoch===projectEpoch)showToast(tr('PDF download failed. Please retry.','PDF 下载失败，请重试。'),'error');
+    }finally{download.disabled=false}
   });
   pdf.prepend(viewerRefresh.parentElement,log,download);
   updatePreviewBusy();

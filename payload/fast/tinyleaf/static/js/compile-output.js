@@ -31,7 +31,8 @@ export function messages(lines,main,files){
 }
 
 export function artifacts(tree,pdf,main){
-  const base=decodeURIComponent(pdf?.split('/output/')[1]?.split('?')[0]||main||'').replace(/\.(pdf|tex)$/i,'');
+  const encoded=pdf?.match(/^\/api\/projects\/[^/]+\/output\/([^?#]+)/)?.[1];
+  const base=(encoded?decodeURIComponent(encoded):main||'').replace(/\.(pdf|tex)$/i,'');
   const dir=base.slice(0,base.lastIndexOf('/')+1),name=base.slice(dir.length);
   const entries=new Map();
   function scan(nodes){
@@ -116,24 +117,25 @@ export function renderMessages(parent,items,lines,{tr,jump,ask,buildLogLineHTML,
   parent.replaceChildren(fragment);
 }
 
-export function fillOutputs(panel,entries,project,tr,toast){
+export function fillOutputs(panel,entries,project,tr,toast,signal){
   const download=async list=>{
     try{
       const parts=[];
       let size=0;
       for(const [name,path] of list){
-        const response=await workspaceFetch('/api/projects/'+encodeURIComponent(project)+'/output/'+path.split('/').map(encodeURIComponent).join('/'),{cache:'no-store'});
+        const response=await workspaceFetch('/api/projects/'+encodeURIComponent(project)+'/output/'+path.split('/').map(encodeURIComponent).join('/'),{cache:'no-store',signal});
         if(!response.ok||response.redirected)throw Error();
         const data=new Uint8Array(await response.arrayBuffer());
         size+=data.length;
         if(size>256*1024*1024)return toast(tr('Download large files individually.','文件过大，请分别下载。'),'warn');
         parts.push([name,data]);
       }
+      if(signal?.aborted)return;
       const a=document.createElement('a');
       a.download=list.length===1?list[0][0]:'output.zip';
       a.href=URL.createObjectURL(list.length===1?new Blob([parts[0][1]]):outputZip(parts));
       a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
-    }catch{toast(tr('Download failed. Recompile and try again.','下载失败，请重新编译后再试。'),'warn')}
+    }catch{if(!signal?.aborted)toast(tr('Download failed. Recompile and try again.','下载失败，请重新编译后再试。'),'warn')}
   };
   outputMenu(panel,entries,tr,download);
 }
