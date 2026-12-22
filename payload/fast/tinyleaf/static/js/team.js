@@ -1,5 +1,5 @@
 import {responseOrder} from './request-order.js?v=1';
-import {reviewPanel} from './review-panel.js?v=poll2';
+import {reviewPanel} from './review-panel.js?v=delivery1';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=modal1";
 export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){
@@ -582,11 +582,19 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  function comments(selection){
   reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage:projectManager(),room,save,flush,openFile,openFileAtLine},selection);
  }
- const drafts=new Map();
+ const drafts=new Map(),deliveries=new Map();
  async function chat(){
   const manage=projectManager();
   const {body,d,error}=panel(tr('Collaborator chat','协作者聊天'),'chat');
   const project=S.projectName;
+  // A sidebar switch replaces the composer, not a message already in transit.
+  const previous=deliveries.get(project);
+  if(previous){
+   const note=make(body,'small',tr('Sending…','发送中…'));
+   try{await previous}catch(e){error.textContent=e.message}
+   if(!d.isConnected||project!==S.projectName)return;
+   note.remove();
+  }
   const log=make(body,'div','','team-chat');
   log.setAttribute('role','log');
   const form=make(body,'div','','chat-compose');
@@ -631,12 +639,16 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    if(!d.isConnected||project!==S.projectName||busy||!msg.value.trim())return;
    const text=msg.value;busy=true;
    try{
-    show(await manage({action:'chat',body:text}));
+    const delivery=manage({action:'chat',body:text});
+    deliveries.set(project,delivery);
+    const data=await delivery;
     if(drafts.get(project)===text)drafts.delete(project);
-    if(d.isConnected&&msg.value===text){msg.value='';resize()}
+    if(!d.isConnected)return;
+    show(data);
+    if(msg.value===text){msg.value='';resize()}
     log.scrollTop=log.scrollHeight;
     if(d.isConnected)msg.focus();
-   }finally{busy=false}
+   }finally{deliveries.delete(project);busy=false}
   },'positive');
   send.title=tr('Send (Enter). Shift+Enter for a new line','回车发送，Shift+回车换行');
   send.setAttribute('aria-label',tr('Send','发送'));

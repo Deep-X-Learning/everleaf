@@ -128,10 +128,15 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
     if(room())await flush(anchor.file);else await save();
     if(!d.isConnected||S.projectName!==project)return;
     const sent=input.value;
-    const data=await manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+    anchor.delivery=manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+    const data=await anchor.delivery;
     if(anchor.body!==sent)return;
+    if(!d.isConnected){
+     if(drafts.get(project)===anchor)drafts.delete(project);
+     return;
+    }
     ++request;notes=data.notes;resolved=false;clear();
-   }finally{input.disabled=cancel.disabled=false}
+   }finally{delete anchor.delivery;input.disabled=cancel.disabled=false}
   },'positive');
   input.oninput=()=>{
    input.style.height='46px';
@@ -183,6 +188,13 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    if(n.quote)make(item,'blockquote',n.quote);
    make(item,'strong',n.displayName||n.email).title=n.displayName?n.displayName+' · '+n.email:n.email;make(item,'p',n.body);
   }
+ }
+ const delivery=drafts.get(project)?.delivery;
+ if(delivery){
+  const note=make(area,'small',tr('Sending…','发送中…'));
+  try{await delivery}catch(e){error.textContent=e.message}
+  if(!d.isConnected||S.projectName!==project)return;
+  note.remove();
  }
  if(selection){
   const previous=drafts.get(project);

@@ -18,7 +18,7 @@ export const catalog=[
  {id:'codex',name:'Codex',icon:'>_',pkg:'@openai/codex',login:'codex login',docs:'https://developers.openai.com/codex/cli/'},
  {id:'claude',name:'Claude Code',icon:'✳',pkg:'@anthropic-ai/claude-code',login:'claude auth login',docs:'https://code.claude.com/docs/en/setup'}
 ];
-const drafts=new Map();
+const drafts=new Map(),pendingChats=new Map();
 const endpoint='http://127.0.0.1:43187/v1';
 
 export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,back,allowed,activate,openFileAtLine,refreshFiles}){
@@ -334,6 +334,14 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    action(nav,tr('Settings','设置'),()=>open(true));
    let archive;
    const activeKey=JSON.stringify([key,project,mode,'last-chat']);
+   // Closing the sidebar does not cancel a save. Read its committed version on reopen.
+   const writing=pendingChats.get(activeKey);
+   if(writing){
+    const note=make(p,'small',tr('Saving…','保存中…'));
+    await writing;
+    if(!valid())return;
+    note.remove();
+   }
    const requested=selectedChat??sessionStorage.getItem(activeKey);
    try{archive=await store('load',{chat:requested})}
    catch(e){error.textContent=e.message;action(p,tr('Retry','重试'),()=>open(false,web,selectedChat));return}
@@ -372,10 +380,22 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     if(!await everConfirm(tr('Delete this conversation?','删除当前会话？'),tr('Delete','删除'),{danger:true}))return;
     if(!valid())return;
     await queue;
+    if(!valid()||pending)return;
     await store('delete',{chat,projectId,version});
+    if(!valid())return;
     sessionStorage.removeItem(activeKey);drafts.delete(draftKey());open(false,web);
    });
-   picker.onchange=async()=>{const target=picker.value;await queue;if(valid())open(false,web,target)};
+   async function readyToSwitch(){
+    await queue;
+    if(!valid()||pending)return false;
+    if(saveFailed)await persist();
+    return valid()&&!pending&&!saveFailed;
+   }
+   picker.onchange=async()=>{
+    const target=picker.value;
+    if(await readyToSwitch())open(false,web,target);
+    else picker.value=chat;
+   };
    async function sessionRows(local){
     const other=(local?'local':'web')+(mode.endsWith('-manual')?'-manual':'');
     if(other===mode)return null;
@@ -384,7 +404,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     return result.rows;
    }
    async function switchSession(local,target){
-    await queue;
+    if(!await readyToSwitch())return;
     if(local&&!sessionStorage.getItem(key))throw Error(tr('Connect Local CLI in Settings first.','请先在设置中连接本机 CLI。'));
     if(!local&&!(await provider.restore())?.token)throw Error(tr('Connect Web API in Settings first.','请先在设置中连接网页 API。'));
     if(valid())open(false,!local,target);
@@ -439,10 +459,13 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      if(!row){row={chat};rows.unshift(row)}
      row.changed=Date.now();
      for(const marker of saving){sessionStorage.removeItem(marker);receipts.delete(marker)}
-     if(valid())sessionStorage.setItem(activeKey,chat);
+     if(pendingChats.get(activeKey)===writing&&localStorage.getItem(key)!==null)sessionStorage.setItem(activeKey,chat);
      saved.textContent=tr('Saved · private to you','已保存 · 仅自己可见');
      if(!input.disabled)list();
     }).catch(e=>{saveFailed=true;saved.textContent=tr('Not saved','未保存');error.textContent=e.message});
+    const writing=queue;
+    pendingChats.set(activeKey,writing);
+    writing.then(()=>{if(pendingChats.get(activeKey)===writing)pendingChats.delete(activeKey)});
     return queue;
    }
    const options=make(p,'details','','chat-options');
@@ -759,7 +782,12 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     if(images.length){e.preventDefault();attachments.upload(images)}
    });
    d.addEventListener('close',attachments.dispose,{once:true});
-   const clear=action(tools,tr('New chat','新对话'),async()=>{await queue;files.length=0;input.value='';drafts.delete(draftKey());await open(false,web,'')});
+   const clear=action(tools,tr('New chat','新对话'),async()=>{
+    if(!await readyToSwitch())return;
+    // Existing conversations keep their own unsent text and attachments on close.
+    if(!version){files.length=0;input.value='';drafts.delete(draftKey())}
+    await open(false,web,'');
+   });
    const stop=action(tools,tr('Stop','停止'),cancel);stop.hidden=true;
    const send=action(tools,tr('Send','发送'),async()=>{
     const submitted=input.value,text=submitted.trim();

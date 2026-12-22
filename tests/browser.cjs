@@ -225,9 +225,78 @@ const [, , tmp, port] = process.argv;
     await page.press('.chat-compose textarea', 'Enter');
     await page.locator('.team-chat .chat-entry').first().waitFor({ timeout: 5000 });
     console.log('PASS slow chat polls do not overlap and message delivery resumes');
+    await page.unroute('**/account/teams/manage');
+    let releaseChat,deliveries=0;
+    const delayedChat=new Promise(resolve=>{releaseChat=resolve});
+    await page.route('**/account/teams/manage',async route=>{
+      if(route.request().postDataJSON().action==='chat'){
+        deliveries++;
+        await delayedChat;
+      }
+      await route.continue();
+    });
+    const compose=page.locator('.chat-compose textarea');
+    await compose.fill('Pending delivery');
+    const sentChat=page.waitForRequest(req=>req.url().endsWith('/teams/manage')&&req.postDataJSON().action==='chat');
+    await compose.press('Enter');
+    await sentChat;
+    await page.evaluate(()=>document.getElementById('tab-files').click());
+    await page.click('.team-chat-btn');
+    assert.equal(await compose.count(),0);
+    releaseChat();
+    await page.locator('.chat-entry').filter({hasText:'Pending delivery'}).waitFor({timeout:5000});
+    assert.equal(await compose.inputValue(),'');
+    assert.equal(deliveries,1);
+    await page.unroute('**/account/teams/manage');
+    console.log('PASS reopening chat waits for delivery and clears the sent draft');
+    await page.click('.rail-integrations');
+    const bib=page.waitForResponse(r=>r.url().endsWith('/new-asset/added.bib'),{timeout:5000});
+    await page.locator('.connections input[type=file]').setInputFiles({
+      name:'added.bib',mimeType:'text/plain',buffer:Buffer.from('@book{sample,title={Paper}}')
+    });
+    assert.equal((await bib).ok(),true);
+    await page.locator('.ref-tabs').waitFor();
+    console.log('PASS bibliography import uses exclusive creation');
+
+    await page.evaluate(()=>{
+      const key='everleaf.extension.'+document.documentElement.dataset.workspace+'.claude';
+      localStorage.setItem(key,'example-model');
+      localStorage.setItem(key+'.mode','cli');
+      sessionStorage.setItem(key,'test-only');
+    });
+    let releaseSave,loads=0,revision=1;
+    const waitForSave=new Promise(resolve=>{releaseSave=resolve});
+    await page.route('**/account/extension-chats',async route=>{
+      const {op}=route.request().postDataJSON();
+      if(op==='save'){
+        await waitForSave;
+        return route.fulfill({json:{version:++revision}});
+      }
+      loads++;
+      await route.fulfill({json:{projectId:'example',active:'demo',rows:[{chat:'demo',version:revision}],
+        body:{messages:[{role:'user',content:'Saved version '+revision}]}}});
+    });
+    const openClaude=async()=>{
+      await page.click('.rail-integrations');
+      await page.click('.code-extension.claude .code-open');
+    };
+    await openClaude();
+    const aiInput=page.locator('.ai-composer textarea');
+    await aiInput.fill('Keep this draft');
+    const saving=page.waitForRequest(req=>req.url().endsWith('/extension-chats')&&req.postDataJSON().op==='save');
+    await page.locator('.chat-options select').first().dispatchEvent('change');
+    await saving;
+    await openClaude();
+    await page.locator('.code-pane > small').first().waitFor({state:'attached',timeout:3000});
+    assert.equal(loads,1);
+    releaseSave();
+    await page.locator('.code-pane').filter({hasText:'Saved version 2'}).waitFor({timeout:5000});
+    assert.equal(await aiInput.inputValue(),'Keep this draft');
+    await page.unroute('**/account/extension-chats');
+    console.log('PASS AI panel waits for pending save on reopen and retains unsent text');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=ordered1');
+      const {collaboration} = await import('/static/js/team.js?v=delivery1');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};

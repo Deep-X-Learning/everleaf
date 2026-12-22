@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Wait for pending chat messages and review comments when reopening the sidebar to avoid resubmitting sent drafts.
+- Wait for AI conversation saves before reloading history and preserve drafts in existing chats when starting a new one.
+- Create new bibliography files exclusively so concurrent imports cannot overwrite another collaborator's file.
+
 - Save pending edits before renaming or deleting files and prevent duplicate file operations on slow connections.
 - Check folder conflicts before uploading a batch and report when a successful write needs a file list refresh.
 

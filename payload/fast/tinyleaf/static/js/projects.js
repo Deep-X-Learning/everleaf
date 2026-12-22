@@ -1483,12 +1483,12 @@ function setStatus(msg, level = "info") {
 // Init
 // ══════════════════════════════════════════
 import {projectDashboard} from './dashboard.js?v=export5';
-import {referencesPanel} from './references-panel.js?v=modal1';
+import {referencesPanel} from './references-panel.js?v=delivery1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
 import {selectionTools} from './review-panel.js?v=poll2';
-import {collaboration} from './team.js?v=ordered1';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=ordered1';
+import {collaboration} from './team.js?v=delivery1';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=delivery1';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -2047,6 +2047,14 @@ function addFiles(dir,upload=false){
       }
     }
   });
+}
+async function createBibliography(path,content){
+  if(!treeWritable())throw Error(currentLang==='zh'?'需要编辑权限':'Editing access required');
+  const response=await workspaceFetch('/api/projects/'+enc(S.projectName)+'/new-asset/'+enc(path),{
+    method:'POST',body:new Blob([content]),redirect:'error',headers:{'Content-Type':'application/octet-stream'}
+  });
+  if(response.status===409)throw Error(currentLang==='zh'?'文件已存在，请重新打开参考文献面板。':'File already exists. Reopen References.');
+  if(!response.ok||!(await response.json()).ok)throw Error(currentLang==='zh'?'无法创建文献文件':'Could not create bibliography file');
 }
 function treeWritable(){
   return !viewing&&!['view','review'].includes(team.room()?.access);
@@ -8785,7 +8793,8 @@ function enterDesk() {
           await refreshFiles();
           if(!d.isConnected)return;
           if(S.files.includes(file.name))throw Error(tr('A file with this name already exists.','已存在同名文件。'));
-          await api('PUT','/api/projects/'+enc(S.projectName)+'/files/'+enc(file.name),{content});
+          await createBibliography(file.name,content);
+          if(!d.isConnected)return;
           await refreshFiles();await fetchProjectSymbols();if(d.isConnected)library.click();
         }catch(e){error.textContent=e.message}finally{upload.value='';launch.disabled=false}
       };
@@ -8804,7 +8813,7 @@ function enterDesk() {
   const railBottom=create('div','rail-bottom',rail);
   const library=collaborationTab('references','rail-library','References','参考文献',
     'M6 2h14v20H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z M4 20a2 2 0 0 1 2-2h14 M11 2v8l2-1.5 2 1.5V2',()=>referencesPanel({
-      team,S,tr,api,enc,openFile,openFileAtLine,saveCurrentFile,refreshFiles,fetchProjectSymbols,
+      team,S,tr,api,enc,createBibliography,openFile,openFileAtLine,saveCurrentFile,refreshFiles,fetchProjectSymbols,
       main:localStorage.getItem(optionKey('bibliography')),canEdit:()=>!viewing&&!['view','review'].includes(team.room()?.access),
       importFile:()=>{integrations.click();document.querySelector('.connections input[type=file]')?.click()},toast:showToast
     }));

@@ -59,7 +59,7 @@ function bibRecord(work){
  return '@'+type+'{'+key+',\n'+Object.entries(fields).filter(([,v])=>v).map(([k,v])=>'  '+k+' = {'+plain(v)+'}').join(',\n')+'\n}';
 }
 
-export function referencesPanel({team,S,tr,api,enc,openFile,openFileAtLine,saveCurrentFile,refreshFiles,fetchProjectSymbols,main,canEdit,importFile,toast}){
+export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,openFileAtLine,saveCurrentFile,refreshFiles,fetchProjectSymbols,main,canEdit,importFile,toast}){
  const {make,action}=team;
  const {body,d,error}=team.panel(tr('References','参考文献'),'references');
  const tabs=make(body,'div','','ref-tabs');tabs.role='tablist';
@@ -250,9 +250,13 @@ export function referencesPanel({team,S,tr,api,enc,openFile,openFileAtLine,saveC
    }else{
     await refreshFiles();
     if(S.files.includes(path))throw Error(tr('File already exists. Reopen References.','文件已存在，请重新打开参考文献面板。'));
-    await api('PUT','/api/projects/'+enc(project)+'/files/'+enc(path),{content:contents+'\n'});
+    if(!d.isConnected||!canEdit()||project!==S.projectName)return;
+    await createBibliography(path,contents+'\n');
+    await refreshFiles();
    }
-   term='';await fetchProjectSymbols();switchTo(false);await load();
+   if(!d.isConnected||project!==S.projectName)return;
+   term='';await fetchProjectSymbols();
+   if(d.isConnected){switchTo(false);await load()}
   },'positive');
   action(form,tr('Import .bib file','导入 .bib 文件'),importFile);
   action(form,tr('Cancel','取消'),()=>switchTo(false));
