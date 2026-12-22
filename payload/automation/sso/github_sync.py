@@ -16,6 +16,12 @@ def schema(db):
         due INTEGER, checked INTEGER, result TEXT, digest TEXT, head TEXT,
         revision TEXT, PRIMARY KEY(user_id,pid))""")
 
+    # Record only the candidate commit and content hash, never a second token.
+    db.execute("""CREATE TABLE IF NOT EXISTS github_pending(
+        branch TEXT PRIMARY KEY, candidate TEXT NOT NULL, digest TEXT NOT NULL)""")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS github_pending_cleanup AFTER DELETE ON github_sync
+        BEGIN DELETE FROM github_pending WHERE branch=OLD.branch; END""")
+
 def resolve(db,uid,name):
     user=db.execute("SELECT * FROM users WHERE id=? AND state IN ('owner','approved')",(uid,)).fetchone()
     if not user or not isinstance(name,str):raise PermissionError()
@@ -91,6 +97,9 @@ def snapshot(row):
             return hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest(),files
         finally:os.close(root)
 
+class MissingRef(ValueError):
+    pass
+
 class GitHub:
     def __init__(self,session,repo):
         self.session=session
@@ -98,6 +107,7 @@ class GitHub:
     async def call(self,path,method='GET',payload=None):
         url='https://api.github.com'+('' if path=='/user' else self.base)+path
         async with self.session.request(method,url,json=payload,allow_redirects=False) as response:
+            if response.status==404 and path.startswith('/git/ref/heads/'):raise MissingRef()
             if response.status not in (200,201):raise ValueError()
             return await response.json()
     async def verify(self):
@@ -117,7 +127,21 @@ def guard(row):
         if not db.execute('SELECT 1 FROM github_sync WHERE revision=?',(row['revision'],)).fetchone():raise PermissionError()
         if resolve(db,row['user_id'],row['project'])[0]!=row['pid']:raise PermissionError()
 
-async def publish(gh,row,files):
+async def reconcile(gh,row,pending):
+    # A lost HTTP response or restart can leave the remote ref ahead of
+    # the local record. Only adopt a commit we actually tried to publish.
+    guard(row)
+    if await gh.verify()!=row['repo_id']:raise PermissionError()
+    try:
+        remote=(await gh.call('/git/ref/heads/'+row['branch']))['object']['sha']
+    except MissingRef:
+        if row['head']:raise
+        return False
+    if remote==pending['candidate']:return True
+    if remote!=row['head']:raise PermissionError()
+    return False
+
+async def publish(gh,row,files,digest):
     ref='/heads/'+row['branch']
     async def verify():
         guard(row)
@@ -141,6 +165,13 @@ async def publish(gh,row,files):
     tree_id=(await gh.call('/git/trees','POST',dict(tree=tree)))['sha']
     commit=await gh.call('/git/commits','POST',dict(message='Everleaf scheduled backup',tree=tree_id,parents=[row['head']] if row['head'] else []))
     await verify()
+    with closing(accounts.connect()) as db,db:
+        db.execute('BEGIN IMMEDIATE')
+        # Persist any recovered parent before replacing its pending record.
+        updated=db.execute('UPDATE github_sync SET head=?,digest=? WHERE revision=?',
+                           (row['head'],row['digest'],row['revision']))
+        if not updated.rowcount:raise PermissionError()
+        db.execute('INSERT OR REPLACE INTO github_pending VALUES(?,?,?)',(row['branch'],commit['sha'],digest))
     guard(row)
     if row['head']:await gh.call('/git/refs'+ref,'PATCH',dict(sha=commit['sha'],force=False))
     else:await gh.call('/git/refs','POST',dict(ref='refs'+ref,sha=commit['sha']))
@@ -152,12 +183,19 @@ async def run(row):
         guard(row)
         current,files=snapshot(row)
         result='unchanged'
-        if current!=digest:
+        with closing(accounts.connect()) as db:
+            pending=db.execute('SELECT * FROM github_pending WHERE branch=?',(row['branch'],)).fetchone()
+        if pending or current!=digest:
             data=row['token']
             token=cipher().decrypt(data[:12],data[12:],binding(row)).decode()
             async with client(token) as session:
-                head=await publish(GitHub(session,row['repo']),row,files)
-            digest,result=current,'uploaded'
+                gh=GitHub(session,row['repo'])
+                if pending and await reconcile(gh,row,pending):
+                    head,digest,result=pending['candidate'],pending['digest'],'uploaded'
+                    row=dict(row,head=head,digest=digest)
+                if current!=digest:
+                    head=await publish(gh,row,files,current)
+                    digest,result=current,'uploaded'
     except Exception:
         result='failed'
     now=int(time.time())
@@ -169,8 +207,10 @@ async def run(row):
         due=now+3600
         result='failed'
     with closing(accounts.connect()) as db,db:
-        db.execute('UPDATE github_sync SET due=?,checked=?,result=?,digest=?,head=? WHERE revision=?',
+        updated=db.execute('UPDATE github_sync SET due=?,checked=?,result=?,digest=?,head=? WHERE revision=?',
                    (due,now,result,digest,head,row['revision']))
+        if updated.rowcount and result!='failed':
+            db.execute('DELETE FROM github_pending WHERE branch=?',(row['branch'],))
 
 wake=threading.Event()
 
@@ -198,6 +238,7 @@ async def handle(req,me):
     try:
         d=req.json()
         with closing(accounts.connect()) as db,db:
+            if d['op']=='disable':db.execute('BEGIN IMMEDIATE')
             pid,name,_=resolve(db,uid,d['project'])
             key=(uid,pid)
             old=db.execute('SELECT * FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
@@ -236,9 +277,11 @@ async def handle(req,me):
             if resolve(db,uid,name)[0]!=pid:return reply({},403)
             latest=db.execute('SELECT revision,head FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
             if (tuple(latest) if latest else None)!=((old['revision'],old['head']) if old else None):return reply({},409)
+            if old and not same:
+                db.execute('DELETE FROM github_pending WHERE branch=?',(old['branch'],))
             db.execute('INSERT OR REPLACE INTO github_sync VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 (*key,name,repo,rid,branch,sealed,cadence,clock,zone,due,checked,result,digest,head,secrets.token_hex(16)))
         if not head:wake.set()
         return reply({})
     except PermissionError:return reply({},403)
-    except (TypeError,KeyError,ValueError,OSError,RuntimeError,aiohttp.ClientError):return reply({},400)
+    except (TypeError,KeyError,ValueError,OSError,RuntimeError,asyncio.TimeoutError,aiohttp.ClientError):return reply({},400)

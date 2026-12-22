@@ -350,7 +350,18 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    try{await run()}catch(e){err.textContent=e.message}finally{b.disabled=false}
   };return b;
  }
- const manage=opts=>api('POST','/account/teams/manage',{name:room()?.name||S.projectName,direct:!room(),...opts});
+ function projectManager(){
+  const id=activation,project=S.projectName;
+  function check(){
+   if(halted||activation!==id||project!==S.projectName)throw Error(tr('Reopen this project.','请重新打开项目。'));
+  }
+  return async opts=>{
+   check();
+   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts});
+   check();
+   return data;
+  };
+ }
  function options(parent,value){
   const select=make(parent,'select');select.setAttribute('aria-label',tr('Access','访问权限'));
   select.add(new Option(tr('Can edit','可编辑'),'edit'));
@@ -358,6 +369,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   select.add(new Option(tr('Can view','只读'),'view'));select.value=value;return select;
  }
  async function share(accessChanged=false){
+  const manage=projectManager();
   const name=document.getElementById('project-name').textContent.trim()||S.projectName;
   const {body,d,error}=dialog(tr('Share ','分享 ')+name);
   d.classList.add('team-share');
@@ -561,10 +573,11 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   return {body,d,error};
  }
  function comments(selection){
-  reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage,room,save,flush,openFile,openFileAtLine},selection);
+  reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage:projectManager(),room,save,flush,openFile,openFileAtLine},selection);
  }
  const drafts=new Map();
  async function chat(){
+  const manage=projectManager();
   const {body,d,error}=panel(tr('Collaborator chat','协作者聊天'),'chat');
   const project=S.projectName;
   const log=make(body,'div','','team-chat');
@@ -622,9 +635,19 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   send.setAttribute('aria-label',tr('Send','发送'));
   msg.oninput=resize;resize();
   msg.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send.click()}};
+  let refreshingChat=false,refreshError='';
   const refresh=async()=>{
-   if(!d.isConnected||project!==S.projectName||document.hidden||d.parentElement?.classList.contains('collapsed'))return;
-   try{show(await manage({}))}catch(e){error.textContent=e.message}
+   if(refreshingChat||busy||!d.isConnected||project!==S.projectName||document.hidden||d.parentElement?.classList.contains('collapsed'))return;
+   refreshingChat=true;
+   try{
+    const data=await manage({});
+    if(!d.isConnected)return;
+    show(data);
+    if(error.textContent===refreshError)error.textContent='';
+    refreshError='';
+   }catch(e){
+    if(!error.textContent||error.textContent===refreshError)error.textContent=refreshError=e.message;
+   }finally{refreshingChat=false}
   };
   const timer=setInterval(refresh,2000);d.addEventListener('close',()=>clearInterval(timer));await refresh();
  }

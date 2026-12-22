@@ -139,3 +139,15 @@ for (const native of [true, false]) {
   if (native) assert.equal(reply, original);
 }
 console.log('PASS Claude cache usage for streaming and unchanged CLI relay');
+
+for (const native of [true, false]) {
+  let approvals = 0;
+  const read = data => readEvents(Response.json(data), native, () => {}, tr, () => approvals++);
+  const tool = { type: 'tool_use', name: 'Edit', input: {} };
+  await assert.rejects(read({ stop_reason: 'max_tokens', content: [tool] }), /output limit/);
+  await assert.rejects(read({ status: 'incomplete', output: [tool] }), /interrupted/);
+  assert.equal(approvals, 0);
+  const valid = { stop_reason: 'tool_use', content: [tool] };
+  assert.deepEqual(await read(valid), native ? JSON.stringify(valid) : valid);
+  assert.equal(approvals, Number(native));
+}

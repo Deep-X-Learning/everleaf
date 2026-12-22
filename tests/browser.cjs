@@ -103,6 +103,22 @@ const [, , tmp, port] = process.argv;
     await savedEdit;
     await Promise.all([nextSync(), visibility(false)]);
     console.log('PASS clean editor pauses sync in background and resumes on return');
+    let pollsInFlight = 0, peakPolls = 0;
+    await page.route('**/account/teams/manage', async route => {
+      if (!route.request().postDataJSON().action) {
+        peakPolls = Math.max(peakPolls, ++pollsInFlight);
+        await page.waitForTimeout(2400);
+        pollsInFlight--;
+      }
+      await route.continue();
+    });
+    await page.click('.team-chat-btn');
+    await page.locator('.team-chat .chat-empty').waitFor({ timeout: 8000 });
+    assert.equal(peakPolls, 1);
+    await page.fill('.chat-compose textarea', 'Collaboration test');
+    await page.press('.chat-compose textarea', 'Enter');
+    await page.locator('.team-chat .chat-entry').first().waitFor({ timeout: 5000 });
+    console.log('PASS slow chat polls do not overlap and message delivery resumes');
     await page.close();
     const context = () =>
       pw.request.newContext({

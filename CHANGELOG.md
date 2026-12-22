@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reconcile lost GitHub branch update responses without duplicating commits or overwriting unrelated changes.
+- Validate incomplete AI tool calls consistently across JSON and streaming replies.
+- Bind collaboration dialogs to the project that opened them and serialize slow chat refreshes.
 - Keep signup codes valid through service restarts until their existing expiry.
 - Reject stale viewer links after directory replacement and report conflicting comment actions.
 - Pause background polling for clean documents and refresh access on return.

@@ -10,17 +10,26 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   }));
   if(requests.length)await approve(requests);
  }
+ const failed=()=>Error(tr('Response interrupted. Please retry.','回复中断，请重试。'));
+ function validate(data){
+  if(!data||['failed','incomplete','cancelled'].includes(data.status)||data.type==='error')throw failed();
+  // Validate before parsing tool arguments or asking for permission, even
+  // when the provider answers a stream request with one JSON message.
+  if(data.stop_reason==='max_tokens'&&data.content?.some(b=>b?.type==='tool_use')){
+   throw new TruncatedTool(tr('Tool input exceeded the output limit. The incomplete command was not run.',
+    '工具参数超出输出上限，未执行不完整的命令。'));
+  }
+ }
  if(!res.headers.get('content-type')?.includes('text/event-stream')){
-  if(!native){const data=await res.json();onUsage?.(data.usage);return data}
   const raw=await res.text(),data=JSON.parse(raw);
+  validate(data);
   onUsage?.(data.usage);
   await review(data.content||data.output||[]);
-  return raw;
+  return native?raw:data;
  }
  const reader=res.body.getReader(),decoder=new TextDecoder();
  let pending='',raw='',result,complete=false;
  const blocks=[],args=[],output=[],thinkingStart=[];
- const failed=()=>Error(tr('Response interrupted. Please retry.','回复中断，请重试。'));
  function event(frame){
   const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
   if(!data||data==='[DONE]')return;
@@ -71,12 +80,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    if(done){if(pending)event(pending);break}
   }
   if(!complete||(!native&&!result))throw failed();
-  // stop_reason arrives after content_block_stop. Never release incomplete
-  // arguments to the CLI or let approval inspect a placeholder input.
-  if(result?.stop_reason==='max_tokens'&&blocks.some(b=>b?.type==='tool_use')){
-   throw new TruncatedTool(tr('Tool input exceeded the output limit. The incomplete command was not run.',
-    '工具参数超出输出上限，未执行不完整的命令。'));
-  }
+  validate(result);
   args.forEach((json,i)=>{if(json)blocks[i].input=JSON.parse(json)});
   onUsage?.(result?.usage);
   if(native)await review(result.content||[...new Map([...output,...(result.output||[])].filter(Boolean).map(item=>[JSON.stringify(item),item])).values()]);

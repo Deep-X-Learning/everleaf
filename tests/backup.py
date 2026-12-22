@@ -116,4 +116,62 @@ with TemporaryDirectory() as tmp:
         asyncio.run(sync.run(queued))
         assert request('status')['settings'] is None
         assert publish.call_count == 3
+
+    class Remote:
+        head = ''
+        commits = 0
+
+        async def verify(self):
+            return 123
+
+        async def call(self, path, method='GET', payload=None):
+            if path.startswith('/git/ref/heads/'):
+                if not self.head:
+                    raise sync.MissingRef()
+                return {'object': {'sha': self.head}}
+            if path.startswith('/git/commits/'):
+                return {'tree': {'sha': 'tree'}}
+            if path.startswith('/git/trees/'):
+                return {'tree': []}
+            if path in ('/git/blobs', '/git/trees'):
+                return {'sha': 'object'}
+            if path == '/git/commits':
+                assert payload['parents'] == ([self.head] if self.head else [])
+                self.commits += 1
+                return {'sha': str(self.commits)}
+            if path.startswith('/git/refs'):
+                if self.commits == 4:
+                    raise asyncio.CancelledError()
+                self.head = payload['sha']
+                raise asyncio.TimeoutError()
+            raise AssertionError(path)
+
+    remote = Remote()
+    with patch.object(sync, 'GitHub', return_value=remote):
+        request('enable')
+        for index in (1, 2):
+            (project / 'main.tex').write_text('Revision ' + str(index))
+            asyncio.run(sync.run(job()))
+            assert job()['result'] == 'failed' and remote.head == str(index)
+            remote.head = 'unrelated'
+            asyncio.run(sync.run(job()))
+            assert job()['result'] == 'failed' and remote.head == 'unrelated'
+            remote.head = str(index)
+            asyncio.run(sync.run(job()))
+            assert job()['head'] == remote.head and job()['result'] == 'uploaded'
+            assert remote.commits == index
+        (project / 'main.tex').write_text('Final')
+        asyncio.run(sync.run(job()))
+        (project / 'main.tex').write_text('Another revision before recovery')
+        try:
+            asyncio.run(sync.run(job()))
+        except asyncio.CancelledError:
+            pass
+        assert job()['head'] == remote.head == '3'
+        asyncio.run(sync.run(job()))
+        assert remote.head == '5'
+        request('disable', job()['revision'])
+        with accounts.connect() as db:
+            assert not db.execute('SELECT 1 FROM github_pending').fetchone()
+    print('PASS lost branch creation and update receipts, foreign commit conflict and cleanup')
 print('PASS first backup, retry, unchanged skip, deletion, reschedule and new target')
