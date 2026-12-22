@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cancel pending PDF searches on close, restore matches after refresh and release replaced PDF workers.
+- Keep viewer navigation tied to the displayed PDF when a newer compilation fails or an old mapping expires.
+
 - Wait for pending chat messages and review comments when reopening the sidebar to avoid resubmitting sent drafts.
 - Wait for AI conversation saves before reloading history and preserve drafts in existing chats when starting a new one.
 - Create new bibliography files exclusively so concurrent imports cannot overwrite another collaborator's file.

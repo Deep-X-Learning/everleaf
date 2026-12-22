@@ -81,6 +81,66 @@ const [, , tmp, port] = process.argv;
     if (!(await page.locator('#btn-compile.compiling').count())) await page.click('#btn-compile');
     await page.locator('#pdf-container canvas').first().waitFor({ timeout: 30000 });
     console.log('PASS PDF');
+    {
+      const word = await (await page.waitForFunction(() => {
+        for (const span of document.querySelectorAll('#pdf-container .pdf-text-layer span')) {
+          const match = span.textContent.match(/[A-Za-z]{3}/);
+          if (match) return match[0];
+        }
+      }, null, { timeout: 10000 })).jsonValue();
+      await page.evaluate(query => {
+        document.querySelector('#btn-pdf-search').click();
+        const input = document.querySelector('#pdf-search-input');
+        input.value = query;
+        input.dispatchEvent(new Event('input'));
+        document.querySelector('#btn-pdf-search-close').click();
+      }, word);
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.pdf-search-highlight').count(), 0);
+      assert.equal(await page.locator('#pdf-search-count').textContent(), '');
+      await page.evaluate(() => document.querySelector('#btn-pdf-search').click());
+      await page.fill('#pdf-search-input', word);
+      const active = page.locator('.pdf-search-highlight.active').first();
+      const workerCount = () => page.workers().filter(worker => worker.url().includes('pdfjs-worker.js')).length;
+      const before = workerCount();
+      const previous = await active.elementHandle({ timeout: 5000 });
+      await page.evaluate(() => document.querySelector('#btn-pdf-refresh').click());
+      await page.waitForFunction(el => !el.isConnected, previous, { timeout: 10000 });
+      await active.waitFor({ state: 'attached', timeout: 5000 });
+      assert.ok(workerCount() <= before, 'refresh should release the previous PDF worker');
+      await page.evaluate(() => document.querySelector('#btn-pdf-search-close').click());
+      console.log('PASS PDF search cancellation and reindex after refresh');
+    }
+    assert.deepEqual(await page.evaluate(async () => {
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview2');
+      const host = document.createElement('div');
+      host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
+      const controller = new AbortController();
+      let job = 0, expire;
+      const build = readerBuild({
+        button: host.querySelector('button'), signal: controller.signal, active: () => true,
+        display: async () => {}, scope: 'test', settings() {}, jump() {}, t: en => en,
+        notice(message) { throw Error(message); },
+        request: async ({ op, id }) => {
+          if (op === 'inverse') return new Promise(resolve => { expire = () => resolve(new Response(null, { status: 410 })); });
+          if (op !== 'compile') return Response.json(id);
+          job++;
+          return new Response(JSON.stringify({ id: 'job' + job, lines: [], outputs: [], version: job }) + '\n' + (job === 2 ? '' : 'pdf'));
+        },
+      });
+      const locate = (op = 'forward') => build.locate(op, {}, () => 'fallback');
+      try {
+        await build.run();
+        await build.run();
+        const retained = await locate();
+        const late = locate('inverse');
+        await build.run();
+        expire();
+        await late;
+        return [retained, await locate()];
+      } finally { controller.abort(); }
+    }), ['job1', 'job3']);
+    console.log('PASS viewer navigation retains the displayed build after failure and stale expiration');
     const isSync = request => new URL(request.url()).pathname.endsWith('/sync');
     const nextSync = () => page.waitForRequest(isSync, { timeout: 5000 });
     await nextSync();

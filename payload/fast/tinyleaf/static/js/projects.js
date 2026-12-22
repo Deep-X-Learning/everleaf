@@ -2,7 +2,7 @@ import {writeSnapshot} from './request-order.js?v=1';
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=keepreport1'
+import {readerBuild} from './reader-build.js?v=preview2'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
 import {fileDialog} from './add-files.js?v=picker3';
@@ -302,6 +302,7 @@ const I18N = {
     pdf_search_prev: "Previous match",
     pdf_search_next: "Next match",
     pdf_search_close: "Close search",
+    pdf_search_pending: "Searching…",
     pdf_search_no_results: "No results",
     pdf_search_count: "{current} of {total}",
     sc_pdf_search: "Search in PDF",
@@ -616,6 +617,7 @@ const I18N = {
     pdf_search_prev: "上一个匹配",
     pdf_search_next: "下一个匹配",
     pdf_search_close: "关闭搜索",
+    pdf_search_pending: "搜索中…",
     pdf_search_no_results: "无结果",
     pdf_search_count: "{current} / {total}",
     sc_pdf_search: "在 PDF 中搜索",
@@ -2698,13 +2700,11 @@ async function openProject(name) {
   document.getElementById("layout-switcher").style.display = "";
 
   // Clear previous project state
-  S.pdfDoc = null;
+  releasePdfDocument();
   S.pdfUrl = null;
   S.localPreviewId = null;
   pdfLoadId++;
   S.loadingPreview=false;updatePreviewBusy();
-  resetTextLayers();
-  S.pdfRenderGen++;
   document.dispatchEvent(new Event('preview-change'));
   S.pdfTextPages = null;
   S.pdfSearchMatches = [];
@@ -3835,7 +3835,20 @@ async function doClean() {
 // ══════════════════════════════════════════
 
 // A zoom or resize must not cancel a newer PDF download.
+let pdfSearchTimer=null, pdfSearchPending=false, pdfIndexFailed=false;
 let pdfLoadId=0, pdfNeedsLayout=false;
+function releasePdfDocument() {
+  resetTextLayers();
+  S.pdfRenderGen++;
+  const previous=S.pdfDoc;
+  S.pdfDoc=null;
+  S.pdfTextPages=null;
+  S.pdfSearchMatches=[];
+  S.pdfSearchIndex=-1;
+  pdfIndexFailed=false;
+  if (previous) previous.destroy().catch(() => {});
+}
+
 async function loadPDF(url, {preserveZoom=false,readerBytes} = {}) {
   const container = document.getElementById("pdf-container");
   const id=++pdfLoadId;
@@ -3843,34 +3856,41 @@ async function loadPDF(url, {preserveZoom=false,readerBytes} = {}) {
   const keep=preserveZoom && S.pdfPreview==="pdf" && !!S.pdfDoc;
   S.pdfPreview = "pdf";
   if (!keep) {
-    resetTextLayers();
-    S.pdfRenderGen++;
-    S.pdfDoc = null;
+    releasePdfDocument();
     container.replaceChildren();
     setPdfStatus(t("loading_pdf"));
   }
   try {
     const pdfUrl = url.startsWith("blob:") ? url : url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
     const doc = await pdfjsLib.getDocument(readerBytes?{data:readerBytes,isEvalSupported:false}:pdfUrl).promise;
-    if (id!==pdfLoadId) {doc.destroy();return}
+    if (id!==pdfLoadId) return doc.destroy();
+    // Validate page geometry before releasing a still usable preview.
+    let pages;
+    try { pages=await pdfPages(doc); }
+    catch (err) { await doc.destroy(); throw err; }
+    if (id!==pdfLoadId) return doc.destroy();
+    if (keep) releasePdfDocument();
     if(!url.startsWith('blob:')&&team.room()?.access==='view')viewerBuild?.restore();
     S.pdfUrl = url;
     S.pdfDoc = doc;
     document.dispatchEvent(new Event('preview-change'));
     if (!preserveZoom) S.pdfZoom = 1.0;
-    S.pdfTextPages = null;
-    S.pdfSearchMatches = [];
-    S.pdfSearchIndex = -1;
+    clearPdfSearchHighlights();
+    updatePdfSearchCount();
     updateZoomLabel();
-    await renderPDF();
-    if (id===pdfLoadId) extractPdfText().catch(() => {});
+    await renderPDF(pages);
+    if (doc===S.pdfDoc) extractPdfText().catch(() => {
+      if (doc===S.pdfDoc) pdfIndexFailed=true;
+    }).then(() => {
+      if (doc===S.pdfDoc && !pdfSearchTimer && pdfQuery()) executePdfSearch(pdfSearchPending);
+    });
   } catch (err) {
     if (id!==pdfLoadId) return;
     if (keep) return showToast(t("pdf_error"),"warn");
     container.innerHTML = `<div class="pdf-placeholder">${t("pdf_error")}: ${escapeHtml(err.message)}</div>`;
     setPdfStatus(t("pdf_error"));
   } finally {
-    if(id===pdfLoadId){S.loadingPreview=false;updatePreviewBusy()}
+    if(id===pdfLoadId){S.loadingPreview=false;updatePreviewBusy();if(!S.pdfDoc)updatePdfSearchCount()}
   }
 }
 
@@ -3993,14 +4013,20 @@ function observePdfText(container,doc,gen,links){
   return observer;
 }
 
-async function renderPDF() {
+function pdfPages(doc) {
+  return Promise.all(Array.from({length:doc.numPages},(_,i)=>doc.getPage(i+1)));
+}
+
+async function renderPDF(loadedPages) {
   if (!S.pdfDoc || S.pdfPreview !== "pdf") return;
   const gen = ++S.pdfRenderGen;
   const doc = S.pdfDoc;
   const container = document.getElementById("pdf-container");
   // Establish all page dimensions before swapping the scroll surface. Only
   // visible pages and their neighbours need full resolution bitmap storage.
-  const pages=await Promise.all(Array.from({length:doc.numPages},(_,i)=>doc.getPage(i+1)));
+  const pages=loadedPages || await pdfPages(doc).catch(err => {
+    if (doc===S.pdfDoc) throw err;
+  });
   if(gen!==S.pdfRenderGen || doc!==S.pdfDoc)return;
   // Hidden panels have no useful geometry. Keep the previous pages until
   // the pane is visible again, including when the compile log is open.
@@ -4208,21 +4234,22 @@ function searchPdfText(query) {
     }
 
     const lowerText = fullText.toLowerCase();
-    let pos = 0;
+    let pos = 0, first = 0;
     while ((pos = lowerText.indexOf(q, pos)) !== -1) {
       // Find which items this match spans
       const matchEnd = pos + qLen;
       const spannedItems = [];
-      for (const bound of itemBounds) {
-        if (bound.end > pos && bound.start < matchEnd) {
-          spannedItems.push({
-            item: items[bound.itemIdx],
-            itemIdx: bound.itemIdx,
-            // Character range within this item that is part of the match
-            charStart: Math.max(0, pos - bound.start),
-            charEnd: Math.min(bound.end - bound.start, matchEnd - bound.start),
-          });
-        }
+      while (first < itemBounds.length && itemBounds[first].end <= pos) first++;
+      for (let i = first; i < itemBounds.length; i++) {
+        const bound = itemBounds[i];
+        if (bound.start >= matchEnd) break;
+        spannedItems.push({
+          item: items[bound.itemIdx],
+          itemIdx: bound.itemIdx,
+          // Character range within this item that is part of the match
+          charStart: Math.max(0, pos - bound.start),
+          charEnd: Math.min(bound.end - bound.start, matchEnd - bound.start),
+        });
       }
       matches.push({ pageNum: page.pageNum, pos, spannedItems });
       pos++;
@@ -4265,9 +4292,10 @@ function renderPdfSearchHighlights() {
   clearPdfSearchHighlights();
   const container = document.getElementById("pdf-container");
 
+  const wrappers = new Map(Array.from(container.querySelectorAll(".pdf-page-wrapper"), el => [Number(el.dataset.pageNum), el]));
   for (let mi = 0; mi < S.pdfSearchMatches.length; mi++) {
     const match = S.pdfSearchMatches[mi];
-    const wrapper = container.querySelector(`.pdf-page-wrapper[data-page-num="${match.pageNum}"]`);
+    const wrapper = wrappers.get(match.pageNum);
     if (!wrapper) continue;
     const canvas = wrapper.querySelector("canvas");
     if (!canvas) continue;
@@ -4295,8 +4323,10 @@ function updatePdfSearchCount() {
   const countEl = document.getElementById("pdf-search-count");
   const total = S.pdfSearchMatches.length;
   if (total === 0) {
-    const query = document.getElementById("pdf-search-input").value;
-    countEl.textContent = query ? t("pdf_search_no_results") : "";
+    if (!pdfQuery()) countEl.textContent = "";
+    else if (!S.pdfDoc && !S.loadingPreview) countEl.textContent = t("no_pdf");
+    else if (pdfIndexFailed) countEl.textContent = t("pdf_error");
+    else countEl.textContent = S.pdfTextPages ? t("pdf_search_no_results") : t("pdf_search_pending");
   } else {
     countEl.textContent = t("pdf_search_count")
       .replace("{current}", S.pdfSearchIndex + 1)
@@ -4322,30 +4352,39 @@ function scrollToPdfMatch(index) {
   }
   // Update page input
   document.getElementById("pdf-page-input").value = match.pageNum;
-  // Re-render highlights to update active state
-  renderPdfSearchHighlights();
+  container.querySelectorAll(".pdf-search-highlight.active").forEach(el => el.classList.remove("active"));
+  wrapper?.querySelectorAll(`.pdf-search-highlight[data-match-index="${index}"]`).forEach(el => el.classList.add("active"));
   updatePdfSearchCount();
 }
 
-// Run a PDF search with the given query string.
-function executePdfSearch(query) {
+function pdfQuery() {
+  return document.getElementById("pdf-search-input").value.trim();
+}
+
+function executePdfSearch(jump=true) {
+  clearTimeout(pdfSearchTimer);
+  pdfSearchTimer=null;
+  const query=pdfQuery();
+  pdfSearchPending=!!query && jump && !S.pdfTextPages;
   S.pdfSearchMatches = searchPdfText(query);
   S.pdfSearchIndex = S.pdfSearchMatches.length > 0 ? 0 : -1;
   renderPdfSearchHighlights();
   updatePdfSearchCount();
-  if (S.pdfSearchIndex >= 0) {
+  if (jump && S.pdfSearchIndex >= 0) {
     scrollToPdfMatch(0);
   }
 }
 
 // Navigate to the next or previous match.
 function pdfSearchNext() {
+  if (pdfSearchTimer || !S.pdfTextPages) return executePdfSearch();
   if (S.pdfSearchMatches.length === 0) return;
   const next = (S.pdfSearchIndex + 1) % S.pdfSearchMatches.length;
   scrollToPdfMatch(next);
 }
 
 function pdfSearchPrev() {
+  if (pdfSearchTimer || !S.pdfTextPages) return executePdfSearch();
   if (S.pdfSearchMatches.length === 0) return;
   const prev = (S.pdfSearchIndex - 1 + S.pdfSearchMatches.length) % S.pdfSearchMatches.length;
   scrollToPdfMatch(prev);
@@ -4362,6 +4401,9 @@ function openPdfSearch() {
 
 // Close the PDF search bar and clear highlights.
 function closePdfSearch() {
+  clearTimeout(pdfSearchTimer);
+  pdfSearchTimer=null;
+  pdfSearchPending=false;
   const bar = document.getElementById("pdf-search-bar");
   bar.classList.add("hidden");
   document.getElementById("pdf-search-input").value = "";
@@ -7135,15 +7177,10 @@ document.getElementById("btn-pdf-search").onclick = openPdfSearch;
 document.getElementById("btn-pdf-search-close").onclick = closePdfSearch;
 document.getElementById("btn-pdf-search-prev").onclick = pdfSearchPrev;
 document.getElementById("btn-pdf-search-next").onclick = pdfSearchNext;
-{
-  let pdfSearchTimer = null;
-  document.getElementById("pdf-search-input").addEventListener("input", (e) => {
-    clearTimeout(pdfSearchTimer);
-    const query = e.target.value.trim();
-    // Debounce search to avoid lag on fast typing
-    pdfSearchTimer = setTimeout(() => executePdfSearch(query), 200);
-  });
-}
+document.getElementById("pdf-search-input").addEventListener("input", () => {
+  clearTimeout(pdfSearchTimer);
+  pdfSearchTimer = setTimeout(() => executePdfSearch(), 200);
+});
 document.getElementById("pdf-search-input").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
@@ -8496,9 +8533,17 @@ function enterDesk() {
     },
     request:params=>workspaceFetch('/api/projects/'+enc(S.projectName)+'/reader-build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(params),signal:opts.signal}),
     display:async blob=>{
+      const load=pdfLoadId;
+      const readerBytes=await blob.arrayBuffer();
+      if(opts.signal.aborted || !viewerAccess() || load!==pdfLoadId)return false;
+      const url=URL.createObjectURL(blob);
+      await loadPDF(url,{preserveZoom:true,readerBytes});
+      if(opts.signal.aborted || S.pdfUrl!==url){
+        URL.revokeObjectURL(url);
+        return false;
+      }
       const old=readerUrl;
-      readerUrl=URL.createObjectURL(blob);
-      await loadPDF(readerUrl,{preserveZoom:true,readerBytes:await blob.arrayBuffer()});
+      readerUrl=url;
       if(old)URL.revokeObjectURL(old);
     }});
   if(viewerAccess())viewerBuild.restore();

@@ -32,13 +32,13 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    fresh=true
   },
   async download(name){
-   if(!id||!active())throw Error()
-   const r=await request({op:'output',id,name})
+   if(!outputId||!active())throw Error()
+   const r=await request({op:'output',id:outputId,name})
    if(!r.ok)throw Error()
    return new Uint8Array(await r.arrayBuffer())
   }
  })
- let busy=false,version='',id='',polling=false
+ let busy=false,version='',outputId='',previewId='',polling=false
  const key='viewer-compile-'+scope
  const prefs={draft:false,halt:false,auto:false}
  try{
@@ -108,7 +108,7 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
  }
  async function restore(){
   const seq=++logRequest
-  id=''
+  outputId=previewId=''
   setLog([])
   if(!active()){output.open(false);return}
   if(signal.aborted||busy)return
@@ -133,13 +133,14 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    const bytes=new Uint8Array(await r.arrayBuffer()),split=bytes.indexOf(10)
    if(!active()||signal.aborted)return
    const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(0,split)))
-   ++logRequest
+   const seq=++logRequest
+   outputId=meta.id
    fresh=false
    setLog(meta.lines,meta.outputs)
    version=meta.version
-   if(split+1>=bytes.length){id=meta.id;output.open(true);return}
-   await display(new Blob([bytes.subarray(split+1)],{type:'application/pdf'}))
-   id=meta.id
+   if(split+1>=bytes.length){output.open(true);return}
+   const shown=await display(new Blob([bytes.subarray(split+1)],{type:'application/pdf'}))
+   if(shown!==false&&seq===logRequest&&active()&&!signal.aborted)previewId=meta.id
   }catch{if(active())notice(t('Could not compile this preview. Please retry.','预览编译失败，请重试。'))}
   finally{output.busy(false);busy=false;button.disabled=false;button.removeAttribute('aria-busy')}
  }
@@ -155,9 +156,10 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
  },8000)
  signal.addEventListener('abort',()=>{clearInterval(timer);group.remove();menu.remove()},{once:true})
  return {prefs,set,run,restore,async locate(op,params,fallback){
+  const id=previewId
   if(!id)return fallback()
   const r=await request({op,id,...params})
-  if(r.status===410){id='';return fallback()}
+  if(r.status===410){if(previewId===id)previewId='';return fallback()}
   if(!r.ok)throw Error()
   return r.json()
  }}
