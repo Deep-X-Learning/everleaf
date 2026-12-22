@@ -79,13 +79,14 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
     update()
   }
   toggle.onclick=()=>{outputs=!outputs;list()}
+  let listing=0
   project.onchange=async()=>{
-    const id=project.value
+    const ticket=++listing,id=project.value
     paths=[];list();error('')
     if(!id)return
     try{
       const [tree,config]=await Promise.all([api('GET',root()+'/files'),api('GET',root()+'/config')])
-      if(signal.aborted||project.value!==id)return
+      if(signal.aborted||ticket!==listing)return
       const pdf=(config.main_file||'main.tex').replace(/\.tex$/i,'.pdf')
       function visit(nodes){
         for(const node of nodes){
@@ -95,7 +96,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
         }
       }
       visit(tree);list()
-    }catch(e){if(!signal.aborted&&id===project.value)error(e.message)}
+    }catch(e){if(!signal.aborted&&ticket===listing)error(e.message)}
   }
   file.onchange=()=>{copy.value=file.value.split('/').pop();update()}
   let previous=''

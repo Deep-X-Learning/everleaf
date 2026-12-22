@@ -4,7 +4,7 @@ import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=keepreport1'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
-import {fileDialog} from './add-files.js?v=workspace2';
+import {fileDialog} from './add-files.js?v=picker3';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke1';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
@@ -2708,7 +2708,7 @@ async function openProject(name) {
 let treeRequest=0, appliedTree=0;
 async function refreshFiles() {
   const project=S.projectName, request=++treeRequest;
-  const tree=await api("GET", `/api/projects/${enc(project)}/files`);
+  const tree=await api("GET", `/api/projects/${enc(project)}/files`,null,AbortSignal.timeout(30000));
   if(project!==S.projectName||request<appliedTree)return;
   appliedTree=request;
   S.fileTree=tree;
@@ -3186,7 +3186,7 @@ function latexCompletionSource(context) {
 // may take focus, including a click on a tab that is already open.
 const pendingReads=new Map();
 let fileNavigation=0;
-async function openFile(filePath,fromTree=false) {
+async function openFile(filePath,fromTree=false,reload=null) {
   const ticket=++fileNavigation, project=S.projectName;
   selectedTreeFolder=null;
   if (!S.projectName) return;
@@ -3217,7 +3217,7 @@ async function openFile(filePath,fromTree=false) {
   }
 
   // Already open → just focus it
-  if (S.tabs.includes(filePath) && S.editors.has(filePath)) {
+  if (!reload && S.tabs.includes(filePath) && S.editors.has(filePath)) {
     if(fromTree)pinPreview(filePath);
     switchTab(filePath);
     if (MOBILE_QUERY.matches) setMobilePane("editor");
@@ -3245,6 +3245,8 @@ async function openFile(filePath,fromTree=false) {
   }
   if(ticket!==fileNavigation||project!==S.projectName)return;
 
+  if(reload&&(S.activeTab!==filePath||S.editors.get(filePath)!==reload.entry||
+      reload.doc!==reload.entry.view.state.doc||reload.version!==reload.entry.live?.version))return;
   const pane = document.createElement("div");
   pane.className = "editor-tab-pane";
   pane.dataset.path = filePath;
@@ -3304,6 +3306,13 @@ async function openFile(filePath,fromTree=false) {
     });
   }
 
+  if(reload){
+    // Commit the replacement only after the new editor is ready.
+    const oldPane=reload.entry.view.dom.closest('.editor-tab-pane');
+    reload.entry.view.destroy();
+    oldPane?.remove();
+    S.modified.delete(filePath);
+  }
   S.editors.set(filePath, { view, live, mtime: data.mtime || 0 });
   // Keep the deep link's line in step with scrolling, without racing cursor
   // updates (600 ms vs 400 ms).
@@ -3445,21 +3454,13 @@ function showReloadPrompt() {
 }
 
 async function reloadCurrentFile() {
-  document.getElementById("reload-bar")?.remove();
-  const path = S.activeTab;
-  if (!path) return;
-  S.modified.delete(path);
-  // Drop cached view + pane so openFile re-fetches and rebuilds
-  const entry = S.editors.get(path);
-  if (entry && entry.view) { try { entry.view.destroy(); } catch {} }
-  S.editors.delete(path);
-  if(path===previewTab)previewTab=null;
-  document.querySelectorAll(`.editor-tab-pane[data-path]`).forEach((p) => {
-    if (p.dataset.path === path) {p.dispose?.();p.remove()}
-  });
-  const idx = S.tabs.indexOf(path);
-  if (idx !== -1) S.tabs.splice(idx, 1);
-  await openFile(path);
+  const path=S.activeTab,entry=S.editors.get(path);
+  if(!entry||entry.live&&S.modified.has(path))return;
+  try{
+    await openFile(path,false,{entry,doc:entry.view.state.doc,version:entry.live?.version});
+  }catch(err){
+    if(entry===S.editors.get(path))showToast(err.message,'error');
+  }
 }
 window.reloadCurrentFile = reloadCurrentFile;
 
@@ -7984,7 +7985,8 @@ function enterDesk() {
   function setupHistory(){
     const history=button(tools,'clock','Version history','版本历史',openHistory);
     const timeline=create('dialog','version-window',document.body);
-    const endpoint='/api/projects/'+enc(S.projectName)+'/versions';
+    const historyProject=S.projectName;
+    const endpoint='/api/projects/'+enc(historyProject)+'/versions';
     const dateFormat=new Intl.DateTimeFormat(currentLang==='zh'?'zh-CN':'en-GB',{year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
     const prettyTime=stamp=>dateFormat.format(stamp*1000);
     const add=(tag,parent,cls,text)=>{
@@ -8180,7 +8182,8 @@ function enterDesk() {
       popup.style.right='16px';popup.querySelector('button').focus();
     }
     timeline.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))popup.hidden=true});
-    timeline.oncancel=e=>{if(!popup.hidden){e.preventDefault();popup.hidden=true}};
+    let restoring=false,refreshing=0;
+    timeline.oncancel=e=>{if(restoring)e.preventDefault();else if(!popup.hidden){e.preventDefault();popup.hidden=true}};
     rows.onscroll=()=>popup.hidden=true;
     let current,detail,labelsOnly=false,limit=80,signature='',refreshId=0,detailId=0,interval,follow=true;
     function filter(labels){
@@ -8195,11 +8198,11 @@ function enterDesk() {
     async function showVersion(path){
       if(!current)return;
       const ticket=++detailId;
-      restore.disabled=true;detail=null;
+      restore.disabled=true;detail=null;files.value=path;
       const query=new URLSearchParams({latest:mode.value==='latest'?'1':'0'});
       if(path)query.set('file',path);
       try{
-        const data=await api('GET',endpoint+'/'+current.id+'?'+query);
+        const data=await api('GET',endpoint+'/'+current.id+'?'+query,null,AbortSignal.timeout(30000));
         if(ticket!==detailId||!timeline.open)return;
         
         detail=data;
@@ -8214,19 +8217,35 @@ function enterDesk() {
     }
 
     async function restoreVersion(){
-      if(viewing||team.room()||!detail||!current||detail.text===null)return;
+      if(restoring||viewing||team.room()||!detail||!current||detail.current||detail.text===null)return;
+      const selected=detail,epoch=projectEpoch;
+      const valid=()=>epoch===projectEpoch&&S.projectName===historyProject&&!opts.signal.aborted;
       const {path,text,expected}=detail;
       if(S.modified.has(path))return alert(tr('Save pending changes first.','请先保存尚未写入的修改。'));
       if(!await everConfirm(tr('Restore this file? The current version will remain in history.','恢复此文件？当前版本仍保留在历史中。')+'\n'+path+'\n'+prettyTime(current.time),(currentLang==='zh'?'恢复文件':'Restore file')))return;
-      restore.disabled=true;
+      if(!valid()||!timeline.open||selected!==detail||team.room()||viewing||S.modified.has(path))return;
+      restoring=true;timeline.inert=true;restore.disabled=true;
+      let restored=false;
+      const refreshWarning=()=>showToast(tr('File restored on the server. Reload to refresh the editor.','服务器已恢复文件，请刷新页面以更新编辑器。'),'error');
       try{
-        await api('PUT','/api/projects/'+enc(S.projectName)+'/files/'+enc(path),{content:text,history_expected:expected});
-        timeline.close();await refreshFiles();
+        await api('PUT','/api/projects/'+enc(historyProject)+'/files/'+enc(path),{content:text,history_expected:expected},AbortSignal.timeout(30000));
+        restored=true;
+        if(!valid())return;
+        await refreshFiles();
+        if(!valid())return;
         if(S.editors.has(path)){switchTab(path);await reloadCurrentFile()}
         else await openFile(path);
+        if(!valid())return;
+        timeline.close();
+        if(S.editors.get(path)?.view.state.doc.toString()!==text.replace(/\r\n?/g,'\n'))return refreshWarning();
         if(S.autoCompile)scheduleBuild();
         showToast(tr('File restored','已恢复文件'),'success');
-      }catch(e){alert(e.message);signature='';refreshVersions()}
+       }catch(e){
+        if(!valid())return;
+        if(restored){timeline.close();refreshWarning()}
+        else{alert(e.message);signature='';refreshVersions()}
+      }
+      finally{timeline.inert=false;restoring=false}
     }
     function labelVersion(entry){
       const {d,body,error}=team.dialog(entry.label?tr('Edit label','编辑标签'):tr('Label this version','标记此版本'));
@@ -8250,11 +8269,13 @@ function enterDesk() {
       };
     }
     async function refreshVersions(){
+      if(!timeline.open)return;
       const ticket=++refreshId;
+      refreshing=ticket;
       allTab.setAttribute('aria-pressed',String(!labelsOnly));
       labelTab.setAttribute('aria-pressed',String(labelsOnly));
       try{
-        const data=await api('GET',endpoint+'?limit='+limit+'&labels='+Number(labelsOnly));
+        const data=await api('GET',endpoint+'?limit='+limit+'&labels='+Number(labelsOnly),null,AbortSignal.timeout(30000));
         if(ticket!==refreshId||!timeline.open)return;
         live.textContent=S.modified.size?tr('Unsaved changes','有未保存的修改'):tr('Last saved ','最近保存于 ')+prettyTime(data.latest[1]);
         live.hidden=!S.modified.size;
@@ -8297,6 +8318,7 @@ function enterDesk() {
           showVersion(files.value);rows.scrollTop=scroll;
         }else{follow=true;selectVersion(data.versions[0]);rows.scrollTop=0}
       }catch(e){if(ticket===refreshId){live.hidden=false;live.textContent=e.message}}
+      finally{if(refreshing===ticket)refreshing=0}
     }
     async function openHistory(){
       if(timeline.open)return;
@@ -8305,7 +8327,7 @@ function enterDesk() {
       }
       projectName.textContent=projectTitle.textContent;popup.hidden=true;
       timeline.showModal();timeline.setAttribute('aria-label',tr('Version history','版本历史'));
-      mode.value='diff';filter(false);interval=setInterval(refreshVersions,2000);
+      mode.value='diff';filter(false);interval=setInterval(()=>{if(!refreshing&&!restoring&&!document.hidden)refreshVersions()},2000);
     }
     function stopHistory(){clearInterval(interval);detailId++;refreshId++}
     timeline.onclose=stopHistory;

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve the open editor if a reload fails or a newer edit arrives.
+- Keep version history responsive on slow connections and report incomplete refreshes after restoring a file.
+- Ignore outdated file lists when switching import sources.
+
 - Flush pending edits before ZIP downloads and bind source downloads to the active workspace.
 - Keep AI attachments stable while sending and wait for pending file reads.
 - Prevent slow review polls from hiding comments and late replies from clearing newer drafts.

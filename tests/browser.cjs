@@ -113,6 +113,32 @@ const [, , tmp, port] = process.argv;
     require('node:child_process').execFileSync('python3', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert any(b"% immediate export test" in z.read(n) for n in z.namelist() if n.endswith(".tex"))', archive]);
     console.log('PASS ZIP includes the last edit before autosave');
+    const editor = page.locator('.editor-tab-pane.active .cm-content');
+    const oldEditor = await editor.elementHandle();
+    await page.route('**/sync', async route => {
+      if (route.request().postDataJSON().base === undefined) return route.abort();
+      await route.continue();
+    });
+    await page.evaluate(() => window.reloadCurrentFile());
+    assert.ok(await oldEditor.evaluate(node=>node.isConnected));
+    await page.unroute('**/sync');
+    await page.evaluate(() => window.reloadCurrentFile());
+    assert.ok(await oldEditor.evaluate(node=>!node.isConnected));
+    assert.match(await editor.innerText(),/immediate export test/);
+    assert.equal(await page.locator('.editor-tab-pane.active').count(),1);
+    console.log('PASS failed reload preserves the editor and retry replaces it once');
+    let versionPolls=0;
+    await page.route('**/versions?*',async route=>{
+      versionPolls++;
+      await page.waitForTimeout(2300);
+      await route.continue();
+    });
+    await page.locator('.desk-action.clock').first().click();
+    await page.locator('.version-window .vfile').first().waitFor({timeout:6000});
+    assert.equal(versionPolls,1);
+    await page.locator('.version-window .back').click();
+    await page.unroute('**/versions?*');
+    console.log('PASS history loads even when the server takes longer than the poll interval');
     let reviewPolls=0;
     await page.route('**/account/teams/manage',async route=>{
       reviewPolls++;
