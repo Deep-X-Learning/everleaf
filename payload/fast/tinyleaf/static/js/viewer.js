@@ -1,6 +1,6 @@
 import {messages} from './compile-output.js?v=outputs3'
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
-import {readerBuild} from './reader-build.js?v=outputs3'
+import {readerBuild} from './reader-build.js?v=preview10'
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
 import {divider} from './desk-split.js?v=track3'
 import {renderOutline,splitPanels} from './reader-tree.js?v=tree1'

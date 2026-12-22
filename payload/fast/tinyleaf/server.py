@@ -72,6 +72,7 @@ _SECURITY_HEADERS = {
         "font-src 'self' data: https://cdn.jsdelivr.net; "
         "connect-src 'self'; "
         "worker-src 'self' blob:; "
+        "frame-src 'self' blob:; "
         "object-src 'none'; "
         "base-uri 'none'; "
         "form-action 'self'; "

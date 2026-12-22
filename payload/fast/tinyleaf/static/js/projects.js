@@ -2,7 +2,7 @@ import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=savegu
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=outputs3'
+import {readerBuild} from './reader-build.js?v=preview10'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
 import {fileDialog} from './add-files.js?v=picker3';
@@ -3673,6 +3673,7 @@ function startCompileUI() {
  * @param {"success"|"failed"|"cancelled"} status
  */
 function finishCompileUI(status) {
+  activeCompile=null;
   setTabBuild(status==='success'&&tabBuildProject===S.projectName?'success':'idle');
   updateMode();
   const epoch=projectEpoch;
@@ -3731,17 +3732,23 @@ function showToast(message, level = "info") {
 
 function optionKey(key){return 'paper-'+S.projectName+'-'+key}
 function compileOption(key){return localStorage.getItem(optionKey(key))==='1'}
+let activeCompile=null;
+async function cancelBuild(job){
+  if(!job||job.stopping)return;
+  job.cancel=true;
+  if(!job.id)return; // The POST may still be in flight.
+  job.stopping=true;
+  try{
+    await api('POST','/api/projects/'+enc(job.project)+'/compile/'+enc(job.id)+'/cancel',null,AbortSignal.timeout(15000));
+  }catch{
+    job.stopping=false;
+    if(job===activeCompile)showToast(currentLang==='zh'?'无法确认编译已停止，请重试。':'Could not confirm cancellation. Please retry.','warn');
+  }
+}
 async function compile(scratch=false) {
   if(['view','review'].includes(team.room()?.access))return;
-  if (S.compiling) {
-    // Cancel the running compilation
-    if (S.compileId) {
-      try {
-        await api("POST", `/api/projects/${enc(S.projectName)}/compile/${S.compileId}/cancel`);
-      } catch {}
-    }
-    return;
-  }
+  if(S.compiling)return cancelBuild(activeCompile);
+  const job=activeCompile={project:S.projectName};
   clearTimeout(S.autoCompileTimer);
   updateMode();
   const quick = bodyMode();
@@ -3752,6 +3759,12 @@ async function compile(scratch=false) {
   try {
     if(S.modified.size)await saveDirtyTabs();
     if(epoch!==projectEpoch)return;
+    if(job.cancel){
+      S.compiling=false;document.dispatchEvent(new Event('compile-state'));
+      setStatus(t('compile_cancelled'),'warning');
+      finishCompileUI('cancelled');
+      return;
+    }
     const engine = quick ? "body" : document.getElementById("engine-select").value;
     if (!quick && !document.body.classList.contains("desk")) openLog();
     const project=S.projectName, main=S.mainFile;
@@ -3769,8 +3782,10 @@ async function compile(scratch=false) {
     // Saves flushed above are included. Queue only edits acknowledged after submission.
     S.pendingBuild=false;
     const result = await api("POST", `/api/projects/${enc(S.projectName)}/compile`, body);
+    job.id=result.compile_id;
+    if(job.cancel)cancelBuild(job);
     if(epoch!==projectEpoch)return;
-    S.compileId = result.compile_id;
+    S.compileId = job.id;
     const evtSource = buildStream = new EventSource(
       `/api/projects/${enc(S.projectName)}/compile/${result.compile_id}/stream`
     );
@@ -6981,13 +6996,34 @@ const sourceKeys=[
   ['Home','Start of document','文件开头',cursorDocStart],
   ['End','End of document','文件末尾',cursorDocEnd]
 ];
+// A collaborator may already have replaced the file at S.pdfUrl.
+async function displayedPdfBlob(doc){
+  return new Blob([await doc.getData()],{type:'application/pdf'});
+}
+async function openDisplayedPdf(doc){
+  const tab=window.open('about:blank','_blank');
+  if(!tab)return showToast(currentLang==='zh'?'请允许弹出窗口。':'Allow pop-ups to open the PDF.','warn');
+  tab.opener=null;
+  const epoch=projectEpoch;
+  try{
+    const blob=await displayedPdfBlob(doc);
+    if(tab.closed)return;
+    if(epoch!==projectEpoch){tab.close();return}
+    const url=URL.createObjectURL(blob);
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    tab.location.replace(url);
+  }catch{
+    if(!tab.closed)tab.close();
+    if(epoch===projectEpoch)showToast(t('pdf_error'),'warn');
+  }
+}
 function runLayout(mode){
   if(mode==='focus'){
     const focused=document.body.classList.toggle('focus-mode');
     localStorage.setItem('desk-focus',focused?'1':'0');
     S.editorView?.requestMeasure();
   }else if(mode==='detach'){
-    if(S.pdfDoc&&S.pdfPreview==='pdf')window.open(S.pdfUrl,'_blank','noopener');
+    if(S.pdfDoc&&S.pdfPreview==='pdf')openDisplayedPdf(S.pdfDoc);
     else showToast(t('no_pdf'),'warn');
   }else setLayout(mode);
 }
@@ -7848,7 +7884,15 @@ function enterDesk() {
     finally{keys.disabled=false}
   });
   const native=create('iframe','native-preview',by('pdf-pane'));native.title='PDF';native.hidden=true;
-  function updateViewer(choice){
+  let nativeUrl,nativeRequest=0;
+  function clearNative(){
+    native.hidden=true;native.removeAttribute('src');
+    if(nativeUrl)URL.revokeObjectURL(nativeUrl);
+    nativeUrl=null;
+  }
+  opts.signal.addEventListener('abort',clearNative,{once:true});
+  async function updateViewer(choice){
+    const ticket=++nativeRequest;
     const available=navigator.pdfViewerEnabled!==false;
     if(!available&&choice==='browser'){
       by('pref-viewer').value='internal';
@@ -7856,9 +7900,17 @@ function enterDesk() {
       showToast(tr('Browser PDF viewing is unavailable. Using Everleaf.','浏览器未启用内置 PDF 查看器，已切回 Everleaf。'),'warn');
     }
     const active=available&&localStorage.getItem('desk-viewer')==='browser'&&S.pdfDoc&&S.pdfUrl&&S.pdfPreview==='pdf';
-    native.hidden=!active;
-    if(active)native.src=S.pdfUrl.startsWith('blob:')?S.pdfUrl:S.pdfUrl+(S.pdfUrl.includes('?')?'&':'?')+'t='+Date.now();
-    else native.removeAttribute('src');
+    clearNative();
+    if(!active)return;
+    const doc=S.pdfDoc;
+    try{
+      const blob=await displayedPdfBlob(doc);
+      if(ticket!==nativeRequest||doc!==S.pdfDoc||opts.signal.aborted)return;
+      nativeUrl=URL.createObjectURL(blob);
+      native.src=nativeUrl;native.hidden=false;
+    }catch{
+      if(ticket===nativeRequest&&doc===S.pdfDoc&&!opts.signal.aborted)showToast(t('pdf_error'),'warn');
+    }
   }
   const viewerSelect=choose(setting(prefs,'PDF Viewer','PDF 查看器'),'viewer',[['internal','Everleaf'],['browser','Browser','浏览器']],updateViewer);
   if(navigator.pdfViewerEnabled===false)viewerSelect.value='internal';
@@ -8941,9 +8993,9 @@ function enterDesk() {
       link.download=file.replace(/\.pdf$/i,syncMode()?'-body.pdf':'.pdf');
       if(previewVariant().startsWith('draft'))link.download=link.download.replace(/\.pdf$/i,'-draft.pdf');
       // The server path can already contain a collaborator's next build.
-      const bytes=await doc.getData();
+      const blob=await displayedPdfBlob(doc);
       if(opts.signal.aborted||epoch!==projectEpoch)return;
-      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      link.href=URL.createObjectURL(blob);
       link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     }catch{

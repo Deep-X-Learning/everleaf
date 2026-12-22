@@ -65,6 +65,7 @@ class CompileJob:
         self.status = "running"  # running | success | error | cancelled
         self.pdf_path = None
         self.proc = None  # asyncio.subprocess.Process reference for cancellation
+        self._group = False
         self._cancelled = False
         self._done_event = asyncio.Event()
         self._subscribers: list[asyncio.Queue] = []
@@ -80,6 +81,8 @@ class CompileJob:
         return list(self.log_lines[index:])
 
     def finish(self, status, pdf_path=None):
+        if self.is_done:
+            return
         self.status = status
         self.pdf_path = pdf_path
         for q in self._subscribers:
@@ -89,17 +92,29 @@ class CompileJob:
     async def wait(self):
         await self._done_event.wait()
 
-    def cancel(self):
-        """Cancel this compilation by killing the subprocess."""
-        self._cancelled = True
+    def attach_process(self, proc, *, group=False):
+        # A stop can arrive while create_subprocess_exec is still awaiting
+        # the OS. Never leave that newly returned process running untracked.
+        self.proc = proc
+        self._group = group
+        if self.is_cancelled:
+            self._stop_process()
+
+    def _stop_process(self):
         if self.proc and self.proc.returncode is None:
-            if self.engine == "body":
-                try:
+            try:
+                if self._group:
                     os.killpg(self.proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            else:
-                self.proc.kill()
+                else:
+                    self.proc.kill()
+            except ProcessLookupError:
+                pass
+
+    def cancel(self):
+        if self.is_done:
+            return
+        self._cancelled = True
+        self._stop_process()
         self.append_log("Cancelled by user.", level="warning")
         self.finish("cancelled")
 
@@ -281,6 +296,8 @@ async def _run_compile(job: CompileJob):
         else:
             cmds = [_build_latexmk_args("pdflatex", job.main_file)]
 
+        if job.is_cancelled:
+            return
         env = None if job.use_docker else compile_env(job.texlive)
         if env:
             job.append_log("TeX Live " + job.texlive, level="info")
@@ -329,7 +346,10 @@ async def _run_compile(job: CompileJob):
             check = await asyncio.create_subprocess_exec(
                 "chktex","-q","-f","%f:%l: %k %n: %m\n","./"+job.main_file,
                 cwd=job.project_dir,env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT)
+            job.attach_process(check)
             report,_ = await check.communicate()
+            if job.is_cancelled:
+                return
             errors = [l for l in report.decode(errors="replace").splitlines() if ": Error " in l]
             if errors or check.returncode < 0:
                 for line in errors:
@@ -348,20 +368,23 @@ async def _run_compile(job: CompileJob):
 
             job.append_log(f"$ {' '.join(cmd)}", level="info")
 
+            # latexmk launches TeX and bibliography helpers. Stop the whole
+            # local process group so they cannot overwrite the next build.
+            grouped = os.name == "posix" and not job.use_docker
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 cwd=job.project_dir if not job.use_docker else None,
                 env=env,
-                start_new_session=job.engine == "body",
+                start_new_session=grouped,
             )
-            job.proc = proc
+            job.attach_process(proc, group=grouped)
 
             assert proc.stdout is not None
             async for raw_line in proc.stdout:
                 if job.is_cancelled:
-                    break
+                    continue  # drain buffered output before waiting for exit
                 line = raw_line.decode("utf-8", errors="replace").rstrip("\n")
                 level = _classify_log_line(line)
                 job.append_log(line, level=level)
@@ -538,14 +561,12 @@ async def _docker_pull(job, image, registry_mirror=None):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
-            job.proc = proc
+            job.attach_process(proc)
 
             assert proc.stdout is not None
             async for raw_line in proc.stdout:
                 if job.is_cancelled:
-                    proc.kill()
-                    await proc.wait()
-                    return False
+                    continue
                 job.append_log(raw_line.decode("utf-8", errors="replace").rstrip("\n"))
             await proc.wait()
         except Exception as e:

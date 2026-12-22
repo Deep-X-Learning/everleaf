@@ -120,7 +120,7 @@ const [, , tmp, port] = process.argv;
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=outputs3');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview10');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -160,6 +160,37 @@ const [, , tmp, port] = process.argv;
       await page.locator('#pdf-toolbar .desk-action.download').evaluate(el=>el.click());
       const downloaded=await pdfDownload;
       assert.equal(fs.readFileSync(await downloaded.path()).subarray(0,5).toString(),'%PDF-');
+      const nativeBytes=await page.evaluate(async()=>{
+        // Headless Chromium lacks a PDF plug-in. Test the actual Blob handed
+        // to each browser surface without requiring that plug-in to paint it.
+        const select=document.getElementById('pref-viewer');
+        const native=document.querySelector('.native-preview');
+        const blobs=new Map(),create=URL.createObjectURL,open=window.open;
+        let detached;
+        Object.defineProperty(navigator,'pdfViewerEnabled',{value:true,configurable:true});
+        URL.createObjectURL=blob=>{
+          const url=create.call(URL,blob);
+          blobs.set(url,blob);
+          return url;
+        };
+        window.open=()=>({location:{replace:url=>{detached=url}},close(){}});
+        try{
+          select.value='browser';select.onchange();
+          document.querySelector('[data-layout-action="detach"]').click();
+          for(let i=0;i<100&&(native.hidden||!detached);i++)await new Promise(resolve=>setTimeout(resolve,20));
+          return await Promise.all([native.src,detached].map(async url=>{
+            const blob=blobs.get(url);
+            if(blob?.type!=='application/pdf')throw Error('Missing PDF snapshot');
+            return Array.from(new Uint8Array(await blob.arrayBuffer()));
+          }));
+        }finally{
+          delete navigator.pdfViewerEnabled;
+          URL.createObjectURL=create;window.open=open;
+          select.value='internal';select.onchange();
+        }
+      });
+      const expected=fs.readFileSync(await downloaded.path());
+      for(const bytes of nativeBytes)assert.ok(expected.equals(Buffer.from(bytes)));
       assert.equal(fetchedAgain,false);
       await page.unroute('**/output/**/*.pdf*');
       console.log('PASS displayed PDF download uses the loaded document');
@@ -167,7 +198,7 @@ const [, , tmp, port] = process.argv;
     {
       const archive=page.waitForEvent('download',{timeout:6000});
       const ids=await page.evaluate(async()=>{
-        const {readerBuild}=await import('/static/js/reader-build.js?v=outputs3');
+        const {readerBuild}=await import('/static/js/reader-build.js?v=preview10');
         const host=document.createElement('div');
         host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
         const controller=new AbortController(),ids=[];
@@ -218,6 +249,65 @@ const [, , tmp, port] = process.argv;
       await page.locator('#pdf-toolbar .back-pdf').evaluate(b=>b.click());
       console.log('PASS clearing generated files retains the displayed compilation log');
     }
+    {
+      let release,finish,cancels=0;
+      const delayed=new Promise(resolve=>{release=resolve});
+      const end=new Promise(resolve=>{finish=resolve});
+      await page.route('**/compile',async route=>{
+        await delayed;
+        await route.fulfill({json:{compile_id:'abc123'}});
+      });
+      await page.route('**/compile/abc123/cancel',async route=>{
+        cancels++;
+        await route.fulfill({json:{cancelled:true}});
+        finish();
+      });
+      await page.route('**/compile/abc123/stream',async route=>{
+        await end;
+        await route.fulfill({contentType:'text/event-stream',body:'event: done\ndata: {"status":"cancelled"}\n\n'});
+      });
+      const posted=page.waitForRequest('**/compile',{timeout:5000});
+      await page.click('#btn-compile');
+      await posted;
+      await page.locator('#btn-compile').evaluate(el=>{el.click();el.click()});
+      release();
+      await page.locator('#btn-compile:not(.compiling)').waitFor({timeout:5000});
+      assert.equal(cancels,1);
+      await page.unroute('**/compile');
+      await page.unroute('**/compile/abc123/cancel');
+      await page.unroute('**/compile/abc123/stream');
+      console.log('PASS stop before the compilation ID arrives cancels exactly once');
+    }
+    assert.deepEqual(await page.evaluate(async()=>{
+      const {readerBuild}=await import('/static/js/reader-build.js?v=preview10');
+      const host=document.createElement('div'),controller=new AbortController();
+      host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
+      const interval=window.setInterval;
+      let poll,release,requests=0;
+      window.setInterval=(fn,ms)=>ms===8000?(poll=fn,0):interval(fn,ms);
+      try{
+        const build=readerBuild({
+          button:host.querySelector('button'),signal:controller.signal,active:()=>true,
+          display:async()=>true,scope:'poll-test',settings(){},jump(){},t:en=>en,
+          notice(message){throw Error(message)},
+          request:async({op})=>{
+            if(op==='version')return new Promise(resolve=>release=()=>resolve(Response.json({version:'old'})));
+            const id=String(++requests);
+            return new Response(JSON.stringify({id,version:id,lines:[]})+'\npdf');
+          },
+        });
+        build.prefs.auto=true;
+        const first=poll();
+        await build.run();
+        release();await first;
+        const afterManual=requests;
+        const second=poll();
+        build.prefs.auto=false;
+        release();await second;
+        return [afterManual,requests];
+      }finally{controller.abort();window.setInterval=interval}
+    }),[1,1]);
+    console.log('PASS stale viewer polls cannot trigger a second compile after manual build or disabling auto');
     const isSync = request => new URL(request.url()).pathname.endsWith('/sync');
     const nextSync = () => page.waitForRequest(isSync, { timeout: 5000 });
     await nextSync();

@@ -38,7 +38,7 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    return new Uint8Array(await r.arrayBuffer())
   }
  })
- let busy=false,version='',previewId='',polling=false
+ let busy=false,version='',previewId='',polling=false,buildSequence=0
  const key='viewer-compile-'+scope
  const prefs={draft:false,halt:false,auto:false}
  try{
@@ -123,7 +123,8 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
   }
  }
  async function run(scratch=false){
-  if(busy||button.disabled||!active())return
+  if(signal.aborted||busy||button.disabled||!active())return
+  buildSequence++
   output.busy(true)
   busy=true;button.disabled=true;button.setAttribute('aria-busy','true')
   try{
@@ -136,10 +137,11 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    const seq=++logRequest
    fresh=false
    setLog(meta.lines,meta.outputs,meta.id)
-   version=meta.version
-   if(split+1>=bytes.length){output.open(true);return}
+   if(split+1>=bytes.length){version=meta.version;output.open(true);return}
    const shown=await display(new Blob([bytes.subarray(split+1)],{type:'application/pdf'}))
-   if(shown!==false&&seq===logRequest&&active()&&!signal.aborted)previewId=meta.id
+   if(shown!==false&&seq===logRequest&&active()&&!signal.aborted){
+    previewId=meta.id;version=meta.version
+   }
   }catch{if(active())notice(t('Could not compile this preview. Please retry.','预览编译失败，请重试。'))}
   finally{output.busy(false);busy=false;button.disabled=false;button.removeAttribute('aria-busy')}
  }
@@ -148,9 +150,12 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
   if(!active()){close();output.open(false);return}
   if(!prefs.auto||busy||polling||document.hidden)return
   polling=true
+  const sequence=buildSequence
   try{
    const r=await request({op:'version'})
-   if(r.ok&&(await r.json()).version!==version)await run()
+   if(!r.ok)return
+   const latest=await r.json()
+   if(sequence===buildSequence&&prefs.auto&&!document.hidden&&latest.version!==version)await run()
   }catch{}finally{polling=false}
  },8000)
  signal.addEventListener('abort',()=>{clearInterval(timer);group.remove();menu.remove()},{once:true})
