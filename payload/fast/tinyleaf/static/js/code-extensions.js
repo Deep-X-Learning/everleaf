@@ -1,6 +1,6 @@
 import {memoryPlan} from './claude-memory.js?v=syncblank1';
 import {timeline,icon} from './turn-view.js?v=memory1';
-import {promptView,rewindMenu,rewindCode,imageAttachment} from './prompt-view.js?v=syncblank1';
+import {promptView,rewindMenu,rewindCode,imageAttachment} from './prompt-view.js?v=saveguard8';
 import {workbench} from './agent-workbench.js?v=map3';
 import {promptPicker} from './agent-prompt.js?v=modal1';
 import {agentPanel,agentHeader} from './agent-panel.js?v=long2';
@@ -654,8 +654,10 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
          try{
           if(restore){
            await queue;
-           if(!await rewindCode({turns,S,team,openFile,saveCurrentFile,canEdit,checkProject:checkDecision,tr,valid,persist}))return;
-           paint();
+           try{
+            if(!await rewindCode({turns,S,team,openFile,saveCurrentFile,canEdit,checkProject:checkDecision,tr,valid,persist}))return;
+           }finally{if(valid())paint()}
+           if(saveFailed||!valid())return;
           }
           if(fork)await branchFrom(msg);
          }finally{rewinding=false}

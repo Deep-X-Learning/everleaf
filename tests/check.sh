@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 bash -n setup.sh
 bash setup.sh verify
 node --test tests/*.mjs
+python3 -B tests/git_selection.py
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 (cd tools/checks && node build.mjs "$out")

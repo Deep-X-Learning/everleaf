@@ -1,4 +1,4 @@
-import {writeSnapshot} from './request-order.js?v=1';
+import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
@@ -1491,17 +1491,16 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=tree5';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=tree5';
 import {collaboration} from './team.js?v=receipt7';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=receipt7';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=saveguard8';
 import {sharedProviders} from './web-provider.js?v=audit2';
-import {githubUpload} from './github-upload.js?v=audit2';
+import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
  render:()=>{renderTabs();renderFileTree()},save:saveDirtyTabs});
 
 const dashboard=projectDashboard({
   team,api,language:()=>currentLang,current:()=>S.projectName,theme:()=>currentTheme,setTheme,setLang,
   save:async()=>{
-    for(const file of [...S.modified])await saveCurrentFile(false,file);
-    if(S.modified.size)throw Error(currentLang==='zh'?'仍有未保存的更改，请重试':'Unsaved changes remain. Please retry.');
+    await saveDirtyTabs(false);
     persistTabs();
   },
   resume:()=>{S.editorView?.requestMeasure();S.editorView?.focus()}
@@ -2700,7 +2699,11 @@ async function openProject(name) {
   if(S.projectName!==name)searchBox.value=''
   S.projectName = name;
   restoreExpandedDirs();
-  S.files=[];S.fileTree=[];S.gitFiles=[];
+  S.files=[];S.fileTree=[];S.gitFiles=[];S.gitEnabled=false;
+  document.getElementById('git-files').replaceChildren();
+  document.getElementById('git-branch').textContent='';
+  document.getElementById('git-commit-msg').value='';
+  document.getElementById('btn-git-commit-selected').disabled=false;
   renderFileTree();
   if(accountRoot.workspace)window.history.replaceState(null,'',dashboard.url(name));
   clearLog();
@@ -2783,7 +2786,7 @@ async function openProject(name) {
   }
 
   if(epoch!==projectEpoch)return;
-  S.gitEnabled=false; if(!team.room())await refreshGit();
+  if(!team.room())await refreshGit();
   if(epoch!==projectEpoch)return;
 
   // Keep the large full document out of the fast preview's startup path.
@@ -3461,9 +3464,10 @@ function scheduleAutoSave(file) {
   },S.autoSaveInterval));
 }
 
-async function saveDirtyTabs() {
-  for(const file of [...S.modified])await saveCurrentFile(true,file);
-  if(S.modified.size)throw Error(currentLang==='zh'?'仍有未保存的更改，请重试':'Unsaved changes remain. Please retry.');
+async function saveDirtyTabs(forCompile=true) {
+  const epoch=projectEpoch;
+  await saveBatch(S,file=>saveCurrentFile(forCompile,file),()=>epoch===projectEpoch,
+    currentLang==='zh'?'保存未完成，请检查更改后重试':'Save incomplete. Check your changes and retry.');
 }
 
 async function saveCurrentFile(forCompile = false,file = S.currentFile) {
@@ -5113,8 +5117,10 @@ function scheduleOutlineRefresh() {
 // ══════════════════════════════════════════
 // Git
 // ══════════════════════════════════════════
+const gitStatusOrder=responseOrder();
+let committingEpoch;
 async function refreshGit() {
-  const epoch=projectEpoch;
+  const epoch=projectEpoch,accept=gitStatusOrder();
   if(team.room())return;
   try {
     // include_artifacts=1 returns both halves; the client groups them so the
@@ -5122,7 +5128,14 @@ async function refreshGit() {
     // accident.
     const st = await api("GET",
       `/api/projects/${enc(S.projectName)}/git/status?include_artifacts=1`);
-    if (epoch!==projectEpoch||team.room()||!st.git) { return; }
+    if(epoch!==projectEpoch||team.room()||!accept())return;
+    S.gitEnabled=!!st.git;
+    if(!st.git){
+      S.gitFiles=[];
+      document.getElementById('git-files').replaceChildren();
+      document.getElementById('git-branch').textContent='';
+      return;
+    }
     document.getElementById("git-branch").textContent =
       `${st.branch || "???"}` +
       (st.ahead ? ` \u2191${st.ahead}` : "") +
@@ -5133,6 +5146,7 @@ async function refreshGit() {
     const artifacts = S.gitFiles.filter((f) => isArtifact(f.path));
 
     const fd = document.getElementById("git-files");
+    const unchecked=new Set([...fd.querySelectorAll(':scope > .git-file input:not(:checked)')].map(cb=>cb.dataset.path));
     // Legacy diff view (sidebar widget) — keep hidden
     const legacyDiffView = document.getElementById("git-diff-view");
     fd.innerHTML = "";
@@ -5144,7 +5158,7 @@ async function refreshGit() {
       return;
     }
 
-    for (const f of sources) fd.appendChild(_gitFileRow(f, true));
+    for (const f of sources) fd.appendChild(_gitFileRow(f, !unchecked.has(f.path)));
     if (artifacts.length > 0) fd.appendChild(_gitArtifactGroup(artifacts));
   } catch { /* git not available */ }
 }
@@ -5467,6 +5481,8 @@ async function showGitDiff(filePath, activeEl) {
 }
 
 async function doCommit() {
+  const epoch=projectEpoch,project=S.projectName;
+  if(committingEpoch===epoch||team.room()||!S.gitEnabled)return;
   // Only change rows carry a path; the artifact-group checkbox has none.
   const checkboxes = document.querySelectorAll("#git-files .git-file input[type=checkbox]");
   const selectedFiles = [...checkboxes]
@@ -5474,7 +5490,7 @@ async function doCommit() {
     .map((cb) => cb.dataset.path);
   const includesArtifacts = selectedFiles.some((path) => isArtifact(path));
 
-  if (S.gitFiles && S.gitFiles.length > 0 && selectedFiles.length === 0) {
+  if (selectedFiles.length === 0) {
     setStatus(t("no_files_selected"), "warning");
     return;
   }
@@ -5489,20 +5505,25 @@ async function doCommit() {
     return;
   }
 
-  if (S.modified.size) await saveDirtyTabs();
   const payload = {
     message: msg,
-    files: selectedFiles.length ? selectedFiles : null,
+    files: selectedFiles,
   };
   // Artifacts travel only after an explicit opt-in; the backend rejects them
   // otherwise with a 400 artifacts_not_allowed envelope.
   if (includesArtifacts) payload.allow_artifacts = true;
+  const button=document.getElementById('btn-git-commit-selected');
+  committingEpoch=epoch;button.disabled=true;
   try {
-    const r = await api("POST", `/api/projects/${enc(S.projectName)}/git/commit`, payload);
+    await saveDirtyTabs();
+    if(epoch!==projectEpoch||team.room()||!S.gitEnabled)return;
+    const r = await api("POST", `/api/projects/${enc(project)}/git/commit`, payload);
+    if(epoch!==projectEpoch)return;
     setStatus(r.success ? t("committed") : r.message, r.success ? "success" : "error");
-    if (r.success && msgEl) msgEl.value = "";
+    if (r.success && msgEl?.value.trim()===msg) msgEl.value = "";
     refreshGit();
   } catch (err) {
+    if(epoch!==projectEpoch)return;
     if (err.code === "artifacts_not_allowed") {
       const paths = err.detail?.paths || [];
       const detail = paths.length ? `: ${paths.join(", ")}` : "";
@@ -5510,6 +5531,8 @@ async function doCommit() {
     } else {
       setStatus(err.message, "error");
     }
+  } finally {
+    if(committingEpoch===epoch){committingEpoch=undefined;button.disabled=false}
   }
 }
 
@@ -8614,7 +8637,7 @@ function enterDesk() {
       if(timeline.open||opts.signal.aborted||S.projectName!==historyProject)return;
       const epoch=projectEpoch;
       if(team.room()?.access!=='view'&&S.modified.size){
-        try{for(const file of [...S.modified])await saveCurrentFile(false,file)}catch(e){showToast(e.message,'error');return}
+        try{await saveDirtyTabs(false)}catch(e){showToast(e.message,'error');return}
       }
       if(timeline.open||opts.signal.aborted||epoch!==projectEpoch)return;
       projectName.textContent=projectTitle.textContent;popup.hidden=true;
@@ -8647,7 +8670,7 @@ function enterDesk() {
   people.hidden=true;
   tools.append(save,people,history,layouts,online,share);
   const githubAllowed=()=>!!accountRoot.workspace&&!!S.projectName&&!viewing&&(!team.room()||team.room().access==='owner')&&!team.tracks.enabled();
-  const uploadGithub=()=>githubUpload({team,S,tr,saveCurrentFile,githubAllowed});
+  const uploadGithub=()=>githubUpload({team,S,tr,saveDirtyTabs,githubAllowed});
   const cloud=menu(save,'right');
   item(cloud,'Save changes','保存更改',saveAllChanges);
   const publish=item(cloud,'Upload to GitHub…','上传到 GitHub…',uploadGithub);

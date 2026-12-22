@@ -261,10 +261,11 @@ def status(project_dir, include_artifacts=False):
             result["ahead"] = int(parts[1])
 
     # File status
-    rc, out, _ = _run_git(project_dir, "status", "--porcelain", "-u")
+    # NUL-delimited paths avoid quoting Unicode. Show both sides of a
+    # rename so the selection is made of individual, literal paths.
+    rc, out, _ = _run_git(project_dir, "status", "--porcelain", "-z", "--no-renames", "-u")
     if rc == 0:
-        for line in out.split("\n"):
-            line = line.rstrip()
+        for line in out.split("\0"):
             if not line:
                 continue
             status_code = line[:2].strip()
@@ -313,7 +314,7 @@ def diff(project_dir, file_path=None, staged="both", fmt="text"):
 
     # Build base args for unstaged/staged diffs.
     def _build_args(cached):
-        args = ["diff"]
+        args = ["--literal-pathspecs", "diff"]
         if cached:
             args.append("--cached")
         if file_path:
@@ -331,7 +332,7 @@ def diff(project_dir, file_path=None, staged="both", fmt="text"):
 
     # Handle untracked files: no unstaged or staged diff exists.
     if not unstaged_text and not staged_text and file_path:
-        _, out3, _ = _run_git(project_dir, "status", "--porcelain", "-u", "--", file_path)
+        _, out3, _ = _run_git(project_dir, "--literal-pathspecs", "status", "--porcelain", "-u", "--", file_path)
         if out3.strip().startswith("??"):
             pseudo = _untracked_pseudo_diff(file_path)
             if fmt == "json":
@@ -359,17 +360,25 @@ def commit(project_dir, message, files=None):
     if not has_git(project_dir):
         return {"success": False, "message": "Not a git repository"}
 
-    if files:
-        for f in files:
-            rc, _, err = _run_git(project_dir, "add", f)
+    if files is not None:
+        if not files:
+            return {"success": False, "message": "No files selected"}
+        changed = {item["path"]: item["status"] for item in status(project_dir, include_artifacts=True)["files"]}
+        if any(path not in changed for path in files):
+            return {"success": False, "message": "Changes no longer match the selection. Refresh and retry."}
+        # --only reads the selected worktree paths directly, including
+        # deletions, and leaves unrelated staged changes in the index.
+        new = [path for path in files if changed[path] == "??"]
+        if new:
+            rc, _, err = _run_git(project_dir, "--literal-pathspecs", "add", "-N", "--", *new)
             if rc != 0:
-                return {"success": False, "message": f"Failed to stage {f}: {err}"}
+                return {"success": False, "message": f"Failed to stage: {err}"}
+        rc, out, err = _run_git(project_dir, "--literal-pathspecs", "commit", "--only", "-m", message, "--", *files)
     else:
         rc, _, err = _run_git(project_dir, "add", "-A")
         if rc != 0:
             return {"success": False, "message": f"Failed to stage: {err}"}
-
-    rc, out, err = _run_git(project_dir, "commit", "-m", message)
+        rc, out, err = _run_git(project_dir, "commit", "-m", message)
     if rc != 0:
         return {"success": False, "message": err or out}
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Limit Git commits to selected paths even when other files were staged earlier. Handle literal filenames, Unicode and both sides of renames.
+- Record only confirmed AI rewinds. Stop interrupted batch saves, preserve Git file exclusions and keep the next commit message during a slow commit.
 - Keep bibliography drafts during slow loads, check for new duplicate keys before appending, and reject incomplete records on import.
 - Keep unsaved AI replies and file selections in the current tab across sidebar switches when the server revision is unchanged. Retry saving without rerunning the model.
 - Verify lost AI save acknowledgements against the authorized project, chat, revision and transcript.

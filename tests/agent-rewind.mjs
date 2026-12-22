@@ -90,3 +90,32 @@ for (const original of ['', '  \n']) {
   assert.equal(text, original);
 }
 console.log('PASS rewind previously blank files');
+
+for (const failure of ['replaced', 'offline', 'ignored']) {
+  const second = 'appendix.tex';
+  S.files = [path, second];
+  text = 'second';
+  let appendix = 'new';
+  S.editors.set(second, {
+    live: {version:2},
+    view: {
+      state: {doc:{toString:()=>appendix}},
+      dispatch({changes}) { if(failure!=='ignored')appendix=changes.insert },
+    },
+  });
+  const msg=turn('first','second');
+  msg.sources.set(second,'old');
+  msg.edits.push({path:second,original:'old',replacement:'new',decision:'applied'});
+  let recorded;
+  await assert.rejects(rewindCode({
+    ...params,turns:[msg],
+    saveCurrentFile:async (_,file)=>{
+      if(file===path)return;
+      if(failure==='offline')throw Error('offline');
+      return failure!=='replaced';
+    },
+    persist:async()=>{recorded=msg.edits.map(edit=>edit.decision)},
+  }),/Rewind incomplete/);
+  assert.deepEqual(recorded,['rewound','applied']);
+}
+console.log('PASS partial rewind only records confirmed saves');

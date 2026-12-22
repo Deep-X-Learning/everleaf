@@ -448,6 +448,45 @@ const [, , tmp, port] = process.argv;
       await page.unroute('**/git/log');
       await page.unroute('**/git/diff?commit=*');
       console.log('PASS Git diff ignores late commits and refreshes the selected commit');
+      const status='**/git/status?include_artifacts=1';
+      await page.route(status,route=>route.fulfill({json:{git:true,branch:'test',files:[
+        {path:'main.tex',status:'M'},{path:'notes.tex',status:'M'}
+      ]}}));
+      const refresh=async()=>{
+        const response=page.waitForResponse(status,{timeout:4000});
+        await clickHidden('#btn-git-refresh');
+        await (await response).finished();
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      };
+      await refresh();
+      const notes='#git-files input[data-path="notes.tex"]';
+      await clickHidden(notes);
+      await refresh();
+      assert.equal(await page.locator(notes).isChecked(),false);
+      let finishCommit;
+      const gate=new Promise(resolve=>{finishCommit=resolve});
+      const commits=[];
+      await page.route('**/git/commit',async route=>{
+        commits.push(route.request().postDataJSON());
+        await gate;
+        await route.fulfill({json:{success:true}});
+      });
+      const commit='#btn-git-commit-selected';
+      const message=page.locator('#git-commit-msg');
+      await message.evaluate(el=>el.value='first');
+      const started=page.waitForRequest('**/git/commit',{timeout:5000});
+      await clickHidden(commit);
+      await started;
+      await clickHidden(commit);
+      await message.evaluate(el=>el.value='next');
+      finishCommit();
+      await page.waitForFunction(()=>!document.querySelector('#btn-git-commit-selected').disabled,null,{timeout:4000});
+      assert.deepEqual(commits,[{message:'first',files:['main.tex']}]);
+      assert.equal(await message.inputValue(),'next');
+      await message.evaluate(el=>el.value='');
+      await page.unroute('**/git/commit');
+      await page.unroute(status);
+      console.log('PASS Git refresh keeps exclusions and delayed commit preserves next draft');
     }
     let versionPolls=0;
     await page.route('**/versions?*',async route=>{

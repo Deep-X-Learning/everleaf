@@ -12,7 +12,7 @@ async function blobId(file){
  return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
 const encodePath=path=>path.split('/').map(encodeURIComponent).join('/');
-export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
+export async function githubUpload({team,S,tr,saveDirtyTabs,githubAllowed}){
  if(active?.open||!githubAllowed())return;
  const {make,action}=team,project=S.projectName;
  const key='everleaf:github:'+document.documentElement.dataset.workspace+':'+project;
@@ -53,11 +53,9 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
  let state,poll;
  signal.addEventListener('abort',()=>clearTimeout(poll));
  async function saveChanges(){
-  for(const path of [...S.modified]){
-   valid();
-   await saveCurrentFile(true,path);
-  }
-  if(S.modified.size)throw Error(tr('Save changes first.','仍有未保存的更改。'));
+  valid();
+  await saveDirtyTabs();
+  valid();
  }
  async function sync(op,values={}){
   valid();
@@ -209,7 +207,7 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
     make(row,'span',file.path);
     make(row,'small',file.match?tr('Overwrite','覆盖'):tr('New','新增'));
    }
-   const back=action(body,tr('Back','返回'),()=>{d.close();d.addEventListener('close',()=>githubUpload({team,S,tr,saveCurrentFile,githubAllowed}),{once:true})});
+   const back=action(body,tr('Back','返回'),()=>{d.close();d.addEventListener('close',()=>githubUpload({team,S,tr,saveDirtyTabs,githubAllowed}),{once:true})});
    if(!changes.length){make(body,'p',files.length?tr('Already up to date.','已是最新版本。'):tr('No supported files.','没有可上传的文件。'));return}
    const selected=()=>changes.filter(f=>f.check.checked);
    const push=action(body,'',async()=>{

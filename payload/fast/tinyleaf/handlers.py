@@ -1454,6 +1454,8 @@ def handle_git_commit(body, config, name):
         not isinstance(files, list) or not all(isinstance(path, str) and path for path in files)
     ):
         raise _api_error(400, "files must be a list of paths", "bad_request")
+    if files == []:
+        return {"success": False, "message": "No files selected"}
     if not allow_artifacts:
         if files:
             blocked = [path for path in files if git_ops.is_build_artifact(path)]

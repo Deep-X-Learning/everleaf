@@ -22,3 +22,12 @@ export function writeSnapshot(entry,doc,write){
  done.then(clear,clear);
  return done;
 }
+
+// A project switch can replace a whole set of editors with the same filenames.
+export async function saveBatch(state,save,valid,message){
+ const batch=[...state.modified].map(path=>[path,state.editors.get(path)]);
+ for(const [path,entry] of batch){
+  if(!valid()||!entry||state.editors.get(path)!==entry||await save(path)===false)throw Error(message);
+ }
+ if(!valid()||state.modified.size)throw Error(message);
+}

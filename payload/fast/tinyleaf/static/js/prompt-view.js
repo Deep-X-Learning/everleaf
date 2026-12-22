@@ -100,9 +100,22 @@ export async function rewindCode({turns,S,team,openFile,saveCurrentFile,canEdit,
  for(const {entry,before,after} of files.values()){
   if(before!==after)entry.view.dispatch({changes:{from:0,to:after.length,insert:before}});
  }
- await Promise.all([...files.keys()].map(path=>saveCurrentFile(false,path)));
- for(const msg of turns)for(const edit of msg.edits||[])if(edit.decision==='applied')edit.decision='rewound';
- await persist();
+ // A replaced editor returns false. Wait for every file and only record
+ // confirmed rewinds, so a partial failure cannot mark the whole turn done.
+ const results=await Promise.allSettled([...files].map(async ([path,{entry,before}])=>{
+  if(!allowed()||S.editors.get(path)!==entry||entry.view.state.doc.toString()!==before||
+     await saveCurrentFile(false,path)===false)throw conflict(path);
+  return path;
+ }));
+ const saved=new Set(results.filter(r=>r.status==='fulfilled').map(r=>r.value));
+ if(saved.size){
+  for(const msg of turns)for(const edit of msg.edits||[]){
+   if(edit.decision==='applied'&&saved.has(edit.path))edit.decision='rewound';
+  }
+  await persist();
+ }
+ const failure=results.find(r=>r.status==='rejected');
+ if(failure)throw Error(tr('Rewind incomplete. Check local changes and save status. ','回退未完成，请检查本地修改和保存状态。 ')+(failure.reason?.message||''));
  return true;
 }
 
