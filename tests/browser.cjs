@@ -75,9 +75,15 @@ const [, , tmp, port] = process.argv;
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await badge.waitFor({ state: 'detached' });
     console.log('PASS registration indicator on owner name and approvals menu, cleared after approval');
+    await page.evaluate(()=>localStorage.setItem('tinyleaf-expanded-dirs','corrupt legacy value'));
     await page.locator('.project-title-line a').first().click();
     await page.locator('.cm-content').first().waitFor();
-    console.log('PASS login dashboard and editor');
+    assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(key=>{
+      if(!key.startsWith('tinyleaf-tree:'))return false;
+      const [workspace,project,kind]=JSON.parse(key.slice('tinyleaf-tree:'.length));
+      return workspace===document.documentElement.dataset.workspace&&project&&kind==='tabs';
+    })));
+    console.log('PASS login dashboard and editor with workspace-specific tab state');
     if (!(await page.locator('#btn-compile.compiling').count())) await page.click('#btn-compile');
     await page.locator('#pdf-container canvas').first().waitFor({ timeout: 30000 });
     console.log('PASS PDF');
@@ -260,17 +266,49 @@ const [, , tmp, port] = process.argv;
     await page.locator('.version-window .back').click();
     await page.unroute('**/versions?*');
     console.log('PASS history loads even when the server takes longer than the poll interval');
-    let reviewPolls=0;
-    await page.route('**/account/teams/manage',async route=>{
-      reviewPolls++;
-      await page.waitForTimeout(3300);
-      await route.fulfill({json:{notes:[{file:'main.tex',line:1,id:1,body:'Delayed review',email:'member@example.org'}]}});
-    });
+    {
+      let reviewPolls=0,activeWrites=0,peakWrites=0;
+      const notes=[1,2].map(id=>({file:'main.tex',line:1,id,body:'Delayed review '+id,email:'member@example.org'}));
+      await page.route('**/account/teams/manage',async route=>{
+        const req=route.request().postDataJSON();
+        if(req.action==='resolve'){
+          peakWrites=Math.max(peakWrites,++activeWrites);
+          notes.find(note=>note.id===req.id).resolved=true;
+          const snapshot=structuredClone(notes);
+          if(req.id===1)await page.waitForTimeout(300);
+          activeWrites--;
+          return route.fulfill({json:{notes:snapshot}});
+        }
+        if(++reviewPolls===1)await page.waitForTimeout(3300);
+        await route.fulfill({json:{notes}});
+      });
+      await page.click('.team-comments');
+      await page.locator('.review-card').filter({hasText:'Delayed review'}).first().waitFor({timeout:5500});
+      assert.equal(reviewPolls,1);
+      await page.locator('.review-card').evaluateAll(cards=>cards.forEach(c=>c.querySelector('button:last-child').click()));
+      await page.locator('.review-card').first().waitFor({state:'detached',timeout:2500});
+      assert.equal(peakWrites,1);
+      assert.ok(notes.every(n=>n.resolved));
+      console.log('PASS consecutive review decisions preserve both changes');
+      await page.unroute('**/account/teams/manage');
+      console.log('PASS slow review requests render before the next poll');
+    }
+    // A draft must still track its source while the file tree is open.
+    await editor.focus();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('Shift+End');
+    await page.locator('.desk-action.addNote').first().evaluate(b=>b.click());
+    const commentDraft=page.locator('.review-compose textarea');
+    await commentDraft.fill('Keep anchor',{timeout:5000});
+    await page.evaluate(()=>document.getElementById('tab-files').click());
+    await editor.focus();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('% new line\n');
     await page.click('.team-comments');
-    await page.locator('.review-card').filter({hasText:'Delayed review'}).first().waitFor({timeout:5500});
-    assert.equal(reviewPolls,1);
-    await page.unroute('**/account/teams/manage');
-    console.log('PASS slow review requests render before the next poll');
+    assert.equal(await commentDraft.inputValue(),'Keep anchor');
+    await page.waitForFunction(()=>document.querySelector('.review-compose')?.ariaLabel?.endsWith(' · 2'),null,{timeout:5000});
+    await page.locator('.review-compose button').first().click();
+    console.log('PASS unsent review follows edits made while sidebar is closed');
     let pollsInFlight = 0, peakPolls = 0;
     await page.route('**/account/teams/manage', async route => {
       if (!route.request().postDataJSON().action) {
@@ -387,11 +425,29 @@ const [, , tmp, port] = process.argv;
     await aiInput.waitFor({timeout:5000});
     assert.equal(prematureLoad,false);
     assert.equal(await aiInput.inputValue(),'');
+    // Unsaved chats have no server row. Reopening must not expand project access.
+    await aiInput.fill('Use only the selected file');
+    await page.locator('.chat-options').evaluate(options=>{
+      options.querySelector('.chat-paths').previousElementSibling.querySelector('input').click();
+      options.querySelector('.chat-paths input').click();
+      const turns=options.querySelector('label:not(.runtime-choice) select');
+      turns.value='2';
+      turns.dispatchEvent(new Event('change'));
+    });
+    await openClaude();
+    assert.equal(await aiInput.inputValue(),'Use only the selected file');
+    assert.equal(await page.locator('.chat-paths input:checked').count(),1);
+    assert.equal(await page.locator('.chat-options label:not(.runtime-choice) select').inputValue(),'2');
+    await page.locator('.chat-paths input:checked').evaluate(b=>b.click());
+    await openClaude();
+    await aiInput.press('Enter');
+    await page.locator('.team-error').filter({hasText:'Select a project file first'}).waitFor({timeout:4000});
+    console.log('PASS new AI drafts retain file restrictions, empty selections and history depth');
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=delivery2');
+      const {collaboration} = await import('/static/js/team.js?v=drafts3');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -414,7 +470,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=delivery2');
+      const {collaboration}=await import('/static/js/team.js?v=drafts3');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

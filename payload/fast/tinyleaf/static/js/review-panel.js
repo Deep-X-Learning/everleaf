@@ -52,7 +52,28 @@ export function selectionTools({team,S,tr,opts,startComment,startAI}){
  document.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss()},opts);
  opts.signal.addEventListener('abort',()=>{cancelAnimationFrame(frame);bar.remove()});
 }
-const drafts=new Map();
+const drafts=new Map(),writes=new Map();
+// The selection decoration is removed when leaving Review. Keep the draft
+// coordinates mapped through local edits and remote transactions regardless.
+export function mapCommentDraft(project,file,update){
+ const anchor=drafts.get(project);
+ if(!anchor||anchor.file!==file||anchor.from==null||anchor.to>update.startState.doc.length)return;
+ const from=update.changes.mapPos(anchor.from,1);
+ anchor.to=Math.max(from,update.changes.mapPos(anchor.to,-1));
+ anchor.from=from;
+ anchor.line=update.state.doc.lineAt(from).number;
+}
+
+// Each mutation returns the whole notes list. Do not let an earlier response
+// undo the visible result of a later action, even after a sidebar switch.
+function writeNote(project,run){
+ const previous=writes.get(project);
+ const next=(previous||Promise.resolve()).then(run);
+ const settled=next.catch(()=>{});
+ writes.set(project,settled);
+ settled.then(()=>{if(writes.get(project)===settled)writes.delete(project)});
+ return next;
+}
 export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage,room,save,flush,openFile,openFileAtLine},selection){
  const {body,d,error}=panel(tr('Review','审阅'),'review');
  const heading=d.querySelector('.side-title');
@@ -128,7 +149,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
     if(room())await flush(anchor.file);else await save();
     if(!d.isConnected||S.projectName!==project)return;
     const sent=input.value;
-    anchor.delivery=manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+    anchor.delivery=writeNote(project,()=>manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()}));
     const data=await anchor.delivery;
     if(anchor.body!==sent)return;
     if(!d.isConnected){
@@ -182,14 +203,15 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    const top=make(item,'div','','review-actions');
    action(top,n.file+' · '+n.line,()=>locate(n));
    if(writable())action(top,resolved?tr('Reopen','重新打开'):tr('Resolve','解决'),async()=>{
-    const data=await manage({action:n.resolved?'reopen':'resolve',id:n.id});
+    const data=await writeNote(project,()=>manage({action:n.resolved?'reopen':'resolve',id:n.id}));
+    if(!d.isConnected)return;
     ++request;notes=data.notes;render();
    });
    if(n.quote)make(item,'blockquote',n.quote);
    make(item,'strong',n.displayName||n.email).title=n.displayName?n.displayName+' · '+n.email:n.email;make(item,'p',n.body);
   }
  }
- const delivery=drafts.get(project)?.delivery;
+ const delivery=drafts.get(project)?.delivery||writes.get(project);
  if(delivery){
   const note=make(area,'small',tr('Sending…','发送中…'));
   try{await delivery}catch(e){error.textContent=e.message}
@@ -215,7 +237,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
  let refreshing=false,refreshError='';
  async function refresh(){
   // Starting a second poll would invalidate the first response on slow links.
-  if(refreshing)return;
+  if(refreshing||writes.has(project))return;
   refreshing=true;
   const seq=++request;
   try{

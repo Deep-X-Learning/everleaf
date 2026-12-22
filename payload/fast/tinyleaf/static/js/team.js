@@ -1,5 +1,5 @@
 import {responseOrder} from './request-order.js?v=1';
-import {reviewPanel} from './review-panel.js?v=delivery1';
+import {reviewPanel,mapCommentDraft} from './review-panel.js?v=drafts3';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=modal1";
 export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){
@@ -143,6 +143,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   return state;
  }
  function changed(file,update){
+  mapCommentDraft(S.projectName,file,update);
   const state=S.editors.get(file)?.live;
   if(!state)return false;
   state.refreshMarks=true;

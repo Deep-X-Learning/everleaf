@@ -1488,9 +1488,9 @@ import {projectDashboard} from './dashboard.js?v=export5';
 import {referencesPanel} from './references-panel.js?v=delivery1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
-import {selectionTools} from './review-panel.js?v=poll2';
-import {collaboration} from './team.js?v=delivery2';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=delivery2';
+import {selectionTools} from './review-panel.js?v=drafts3';
+import {collaboration} from './team.js?v=drafts3';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=drafts3';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -2680,6 +2680,7 @@ async function openProject(name) {
   S.modified.clear();
   if(S.projectName!==name){cancelProjectSearch();searchBox.value=''}
   S.projectName = name;
+  restoreExpandedDirs();
   S.files=[];S.fileTree=[];S.gitFiles=[];
   renderFileTree();
   if(accountRoot.workspace)window.history.replaceState(null,'',dashboard.url(name));
@@ -2837,12 +2838,24 @@ function _populateMainFileSelect() {
   }
 }
 
-// Track which dirs are expanded (persisted to localStorage)
-const expandedDirs = new Set(
-  JSON.parse(localStorage.getItem("tinyleaf-expanded-dirs") || '["tex"]')
-);
+// Project names and folder paths can repeat across accounts on a shared device.
+function treeStorageKey(kind) {
+  return 'tinyleaf-tree:'+JSON.stringify([accountRoot.workspace||null,S.projectName,kind]);
+}
+const expandedDirs = new Set();
+function restoreExpandedDirs() {
+  expandedDirs.clear();
+  try {
+    const saved=JSON.parse(localStorage.getItem(treeStorageKey('folders')));
+    if(Array.isArray(saved)){
+      for(const path of saved)if(typeof path==='string')expandedDirs.add(path);
+      return;
+    }
+  } catch {}
+  expandedDirs.add('tex');
+}
 function saveExpandedDirs() {
-  localStorage.setItem("tinyleaf-expanded-dirs", JSON.stringify([...expandedDirs]));
+  try { localStorage.setItem(treeStorageKey('folders'), JSON.stringify([...expandedDirs])); } catch {}
 }
 
 /**
@@ -3058,7 +3071,7 @@ function renderTabs() {
 // Persist open tabs + active tab per project (drop on project close).
 function persistTabs() {
   if (!S.projectName) return;
-  const key = `tinyleaf-tabs-${S.projectName}`;
+  const key = treeStorageKey("tabs");
   try {
     localStorage.setItem(key, JSON.stringify({ tabs: S.tabs, active: S.activeTab }));
   } catch {}
@@ -3067,7 +3080,7 @@ function persistTabs() {
 // Read persisted tabs for a project; returns {tabs:[], active:null} on miss.
 function loadPersistedTabs() {
   if (!S.projectName) return { tabs: [], active: null };
-  const key = `tinyleaf-tabs-${S.projectName}`;
+  const key = treeStorageKey("tabs");
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return { tabs: [], active: null };

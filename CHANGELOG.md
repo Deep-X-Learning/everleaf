@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep file restrictions and context settings with unsent AI drafts when reopening the sidebar.
+- Track unsent comment locations through editor changes and process review actions in order.
+- Store open tabs and expanded folders per workspace and project. Older unscoped layout preferences are ignored.
+
 - Retry failed collaborative PDF downloads with backoff and skip duplicate loads while a preview is in progress.
 - Wait for AI conversation deletion before reopening history, retain drafts on failure and clear sent attachments before history saves.
 

@@ -346,12 +346,16 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    try{archive=await store('load',{chat:requested})}
    catch(e){error.textContent=e.message;action(p,tr('Retry','重试'),()=>open(false,web,selectedChat));return}
    if(!valid())return;
-   const {rows,active,body:state,projectId}=archive;
+   const {rows,active,projectId}=archive;
    const chat=active||crypto.randomUUID();
    if(requested&&!active)error.textContent=tr('Conversation unavailable. Started a new chat.','会话已不可用，已打开新对话。');
    if(active||requested!==null)sessionStorage.setItem(activeKey,active||'');
    const draftKey=()=>JSON.stringify([key,projectId,mode,version?chat:'new']);
    let version=rows.find(r=>r.chat===chat)?.version||0;
+   const draft=drafts.get(draftKey())||{model:archive.body?.model};
+   // Until the first exchange there is no server row to restore context from.
+   const state=archive.body||draft.settings;
+   let discardDraft=false;
    const messages=state?.messages||[];
    const canCompact=web&&id==='claude';
    let checkpoint=canCompact?state?.checkpoint:null;
@@ -745,7 +749,6 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    progress.setAttribute('role','status');progress.hidden=true;
    if(web&&provider.current?.shared)make(p,'small',tr('Group API credit · billed to group','共享 API · 由课题组付费'),'group-credit');
    const composer=make(p,'div','','ai-composer');
-   const draft=drafts.get(draftKey())||{model:state?.model};
    const files=draft?.files||[];
    const modelInput=make(composer,web?'select':'input');
    modelInput.ariaLabel=tr('Model for this chat','本次对话模型');
@@ -776,11 +779,13 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    let inFlightText='';
    input.value=draft?.text||'';
    d.addEventListener('close',()=>{
-    if(deleted||localStorage.getItem(key)===null)return;
+    if(discardDraft||deleted||localStorage.getItem(key)===null)return;
     const text=input.value||inFlightText;
-    if(text||files.length||modelInput.value!==model){
-     drafts.set(draftKey(),{text,files:[...files],model:modelInput.value});
-     if(!version&&(text||files.length))sessionStorage.setItem(activeKey,'');
+    const settings=version?undefined:{paths:restricted,turns:turns.value,runtime:runtime.value,
+     goal:preferences.goal,plan:preferences.plan,cacheEnabled:preferences.cacheEnabled,...controls?.values};
+    if(text||files.length||modelInput.value!==model||settings){
+     drafts.set(draftKey(),{text,files:[...files],model:modelInput.value,settings});
+     if(!version)sessionStorage.setItem(activeKey,'');
     }
     else drafts.delete(draftKey());
    },{once:true});
@@ -796,7 +801,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    const clear=action(tools,tr('New chat','新对话'),async()=>{
     if(!await readyToSwitch())return;
     // Existing conversations keep their own unsent text and attachments on close.
-    if(!version){files.length=0;input.value='';drafts.delete(draftKey())}
+    if(!version){discardDraft=true;drafts.delete(draftKey())}
     await open(false,web,'');
    });
    const stop=action(tools,tr('Stop','停止'),cancel);stop.hidden=true;
