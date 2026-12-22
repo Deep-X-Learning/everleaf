@@ -165,10 +165,24 @@ class History:
                     current=text==latest,expected=expected,diff=[line.rstrip("\r\n") for line in diff])
 
     def label(self, version, body):
-        label=body.get("label")
-        if not isinstance(label,str) or len(label)>100:
-            abort(400,"Invalid label")
+        label = body.get("label")
+        expected = body.get("expected_label")
+        if not isinstance(label, str) or len(label) > 100:
+            abort(400, "Invalid label")
+        if "expected_label" in body and not isinstance(expected, str):
+            abort(400, "Invalid previous label")
+        label = label.strip()
         with self.lock, self.db:
-            if not self.db.execute("UPDATE versions SET label=? WHERE id=?",(label.strip(),version)).rowcount:
-                abort(404,"Unknown version")
-        return {"saved":True}
+            # Compare and update together, including across worker processes.
+            # Older clients without a precondition retain the original API.
+            result = self.db.execute(
+                "UPDATE versions SET label=? WHERE id=? AND (? IS NULL OR label=?)",
+                (label, version, expected, expected),
+            )
+            if not result.rowcount:
+                row = self.db.execute("SELECT label FROM versions WHERE id=?", (version,)).fetchone()
+                if not row:
+                    abort(404, "Unknown version")
+                if row[0] != label:
+                    abort(409, "Version label changed. Reopen the label before editing.")
+        return {"saved": True}

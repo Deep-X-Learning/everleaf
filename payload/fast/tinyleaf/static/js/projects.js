@@ -1490,7 +1490,7 @@ import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
 import {invalidateAttachments} from './ai-context.js?v=tree5';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=tree5';
-import {collaboration} from './team.js?v=receipt7';
+import {collaboration} from './team.js?v=history9';
 import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=saveguard8';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
@@ -3341,13 +3341,15 @@ async function openFile(filePath,fromTree=false,reload=null) {
   }
 
   // Fetch + create a new editor in its own pane
-  let read=pendingReads.get(filePath);
+  // Explicit reloads (including after a restore) must start a fresh read.
+  // A pending read may have captured the file before the latest save.
+  let read=reload?null:pendingReads.get(filePath);
   if(!read){
     read=Promise.all([
       accountRoot.workspace?team.sync(filePath):api("GET", `/api/projects/${enc(project)}/files/${enc(filePath)}`),
       getLangExtension(filePath)
     ]);
-    pendingReads.set(filePath,read);
+    if(!reload)pendingReads.set(filePath,read);
   }
   let data,langExt;
   try{[data,langExt]=await read}
@@ -8528,7 +8530,11 @@ function enterDesk() {
       const {path,text,expected}=detail;
       if(S.modified.has(path))return alert(tr('Save pending changes first.','请先保存尚未写入的修改。'));
       if(!await everConfirm(tr('Restore this file? The current version will remain in history.','恢复此文件？当前版本仍保留在历史中。')+'\n'+path+'\n'+prettyTime(current.time),(currentLang==='zh'?'恢复文件':'Restore file')))return;
-      if(!valid()||!timeline.open||selected!==detail||team.room()||viewing||S.modified.has(path))return;
+      if(!valid()||!timeline.open||team.room()||viewing)return;
+      if(selected!==detail||S.modified.has(path)){
+        showToast(tr('The preview changed. Review it before restoring.','预览已更改，请核对后再恢复。'),'warn');
+        return;
+      }
       restoring=true;timeline.inert=true;restore.disabled=true;
       let restored=false;
       const refreshWarning=()=>showToast(tr('File restored on the server. Reload to refresh the editor.','服务器已恢复文件，请刷新页面以更新编辑器。'),'error');
@@ -8558,19 +8564,35 @@ function enterDesk() {
       const label=add('label',form,'',tr('Version label','版本标签'));
       const input=add('input',label,'');input.value=entry.label;input.maxLength=100;
       const bar=add('div',form,'team-line');
-      action(bar,'','Cancel','取消',()=>d.close()).type='button';
+      const cancel=action(bar,'','Cancel','取消',()=>d.close());cancel.type='button';
       const submit=add('button',bar,'positive',tr('Save','保存'));submit.type='submit';
+      const close=d.querySelector('.team-bar button');
+      let saving=false,conflict=false;
+      d.oncancel=e=>{if(saving)e.preventDefault()};
       input.oninput=()=>{
-        submit.disabled=input.value.trim()===entry.label;
-        submit.textContent=input.value.trim()?tr('Save','保存'):entry.label?tr('Remove label','移除标签'):tr('Save','保存');
+        submit.disabled=saving||conflict||input.value.trim()===entry.label;
+        submit.textContent=saving?tr('Saving…','保存中…'):input.value.trim()?tr('Save','保存'):entry.label?tr('Remove label','移除标签'):tr('Save','保存');
       };
       input.oninput();input.focus();input.select();
       form.onsubmit=async e=>{
         e.preventDefault();
-        if(viewing||['view','review'].includes(team.room()?.access))return d.close();
-        submit.disabled=true;
-        try{await api('PUT',endpoint+'/'+entry.id,{label:input.value.trim()});d.close();signature='';refreshVersions()}
-        catch(err){error.textContent=err.message;input.oninput()}
+        if(submit.disabled||!d.open)return;
+        if(opts.signal.aborted||!timeline.open||historyProject!==S.projectName||viewing||['view','review'].includes(team.room()?.access))return d.close();
+        saving=input.readOnly=cancel.disabled=close.disabled=true;
+        input.oninput();error.textContent='';
+        try{
+          await api('PUT',endpoint+'/'+entry.id,{label:input.value.trim(),expected_label:entry.label},AbortSignal.timeout(30000));
+          d.close();signature='';refreshVersions();
+        }catch(err){
+          conflict=err.status===409;
+          if(conflict){
+            signature='';refreshVersions();
+            error.textContent=tr('This label changed elsewhere. Copy your draft and reopen the label to review the latest version.','标签已在别处更改。请复制草稿并重新打开标签，核对最新内容。');
+          }else error.textContent=err.message;
+        }finally{
+          saving=input.readOnly=cancel.disabled=close.disabled=false;
+          input.oninput();
+        }
       };
     }
     async function refreshVersions(){

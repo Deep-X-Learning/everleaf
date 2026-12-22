@@ -273,6 +273,30 @@ const [, , tmp, port] = process.argv;
     assert.match(await editor.innerText(),/immediate export test/);
     assert.equal(await page.locator('.editor-tab-pane.active').count(),1);
     console.log('PASS failed reload preserves the editor and retry replaces it once');
+    {
+      let releaseRead,notifyRead,reads=0;
+      const delayed=new Promise(resolve=>{releaseRead=resolve});
+      const started=new Promise(resolve=>{notifyRead=resolve});
+      await page.route('**/sync',async route=>{
+        if(route.request().postDataJSON().base!==undefined)return route.continue();
+        if(++reads!==1)return route.continue();
+        const response=await route.fetch();
+        const data=await response.json();
+        notifyRead();
+        await delayed;
+        await route.fulfill({response,json:{...data,content:'stale reload'}});
+      });
+      const first=page.evaluate(()=>window.reloadCurrentFile());
+      await started;
+      try{
+        await page.evaluate(()=>window.reloadCurrentFile());
+        assert.equal(reads,2);
+      }finally{releaseRead();await first}
+      await page.unroute('**/sync');
+      assert.match(await editor.innerText(),/immediate export test/);
+      assert.equal(await page.locator('.editor-tab-pane.active').count(),1);
+      console.log('PASS latest reload reads a fresh snapshot and ignores the late response');
+    }
     const modal = page.locator('#modal-overlay');
     const submit = page.locator('#modal-actions .primary');
     const fileRow = name => page.locator('#file-tree .file-item[title="'+name+'"]');
@@ -498,6 +522,32 @@ const [, , tmp, port] = process.argv;
     await page.locator('.version-window .vfile').first().waitFor({timeout:6000});
     assert.equal(versionPolls,1);
     await page.unroute('**/versions?*');
+    {
+      const row=page.locator('.version-window .version-row').first();
+      const id=await row.getAttribute('data-version');
+      await row.locator('.version-tag').click();
+      await page.locator('.version-pop button').filter({hasText:'Label this version'}).click();
+      const form=page.locator('.version-label-form');
+      const input=form.locator('input');
+      await input.fill('My label');
+      const label=async (expected_label,label)=>page.evaluate(async ({id,expected_label,label})=>{
+        const {workspaceFetch}=await import('/static/js/workspace-request.js?v=1');
+        const res=await workspaceFetch('/api/projects/Welcome/versions/'+id,{
+          method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({expected_label,label})
+        });
+        return res.status;
+      },{id,expected_label,label});
+      assert.equal(await label('','Another editor'),200);
+      await form.locator('button.positive').click();
+      await page.locator('.team-dialog .team-error').filter({hasText:'changed elsewhere'}).waitFor({timeout:5000});
+      assert.equal(await input.inputValue(),'My label');
+      assert.equal(await form.locator('button.positive').isDisabled(),true);
+      await form.getByText('Cancel').click();
+      assert.equal(await label('','Another editor'),200);
+      assert.equal(await label('',''),409);
+      assert.equal(await label('Another editor',''),200);
+      console.log('PASS conflicting version labels keep the draft and protect the other editor’s change');
+    }
     {
       let fail=true;
       await page.route('**/versions?*',async route=>{
@@ -873,7 +923,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=receipt7');
+      const {collaboration} = await import('/static/js/team.js?v=history9');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -895,8 +945,37 @@ const [, , tmp, port] = process.argv;
     });
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
+    const caretPositions=await page.evaluate(async()=>{
+      const {collaboration}=await import('/static/js/team.js?v=history9');
+      const dom=document.createElement('div');
+      dom.style.cssText='position:fixed;inset:0;pointer-events:none';
+      document.body.append(dom);
+      let top=50;
+      const live={version:'0',rows:[],stale:false,readonly:false};
+      const view={dom,scrollDOM:dom,state:{doc:{length:20},selection:{main:{head:0}}},
+        coordsAtPos:()=>({left:40,top,bottom:top+16})};
+      const S={projectName:'caret',activeTab:'a',editors:new Map([['a',{live,view}]]),modified:new Set()};
+      const team=collaboration({S,language:()=> 'en',WidgetType:class {},
+        StateEffect:{define:()=>({})},StateField:{define:()=>({})},
+        api:async()=>({version:'0',access:'edit',peers:[{file:'a',name:'Peer',uid:2,cursor:4}]})});
+      team.rooms.set('caret',{access:'edit'});
+      const position=()=>document.querySelector('.team-caret')?.style.top||'';
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(position())));
+      try{
+        await team.flush('a');
+        const first=await frame();
+        top=80;dom.dispatchEvent(new Event('scroll'));
+        const moved=await frame();
+        top=100;window.dispatchEvent(new Event('resize'));
+        S.activeTab='figure.pdf';
+        document.dispatchEvent(new Event('review-file'));
+        return [first,moved,position(),await frame()];
+      }finally{S.projectName='';dom.remove()}
+    });
+    assert.deepEqual(caretPositions,['50px','80px','','']);
+    console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=receipt7');
+      const {collaboration}=await import('/static/js/team.js?v=history9');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

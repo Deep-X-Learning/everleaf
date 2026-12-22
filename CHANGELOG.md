@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Detect conflicting version labels, request fresh file contents on reload, and clear collaborator cursors when switching to asset tabs.
 - Limit Git commits to selected paths even when other files were staged earlier. Handle literal filenames, Unicode and both sides of renames.
 - Record only confirmed AI rewinds. Stop interrupted batch saves, preserve Git file exclusions and keep the next commit message during a slow commit.
 - Keep bibliography drafts during slow loads, check for new duplicate keys before appending, and reject incomplete records on import.

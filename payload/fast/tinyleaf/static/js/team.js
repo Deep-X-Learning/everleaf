@@ -96,6 +96,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  function lostAccess(){
   if(halted)return;
   halted=true;
+  clearCarets();showPeople([],false);
   // Keep unsaved drafts downloadable but invalidate editing and AI immediately.
   document.documentElement.classList.add('team-view');
   document.dispatchEvent(new Event('track-access'));
@@ -208,20 +209,55 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    avatar('+'+(members.length-visible.length),members.slice(visible.length).map(m=>m[0]).join(', '));
   }
  }
- function mark(file,entry,peers,anonymous){
-  if(file!==S.activeTab)return;
-  showPeople(peers,anonymous);
-  const view=entry.view;
+ // Carets are fixed-position overlays, outside the editor pane. A PDF or
+ // image tab has no sync poll that could remove the previous file's marks.
+ let caretFrame,caretExpiry,caretState;
+ const carets=[];
+ function removeCarets(){
+  for(const node of carets)node.remove();
+  carets.length=0;
+ }
+ function clearCarets(){
+  cancelAnimationFrame(caretFrame);caretFrame=null;
+  clearTimeout(caretExpiry);caretState=null;removeCarets();
+ }
+ function drawCarets(){
+  caretFrame=null;
+  if(!caretState)return;
+  const {file,entry,peers}=caretState;
+  const {view}=entry;
+  if(halted||S.activeTab!==file||S.editors.get(file)!==entry||!view.dom.isConnected)return clearCarets();
+  removeCarets();
   const box=view.dom.getBoundingClientRect();
-  document.querySelectorAll('.team-caret').forEach(n=>n.remove());
-  for(const peer of peers.filter(p=>p.file===file)){
+  if(!box.width||!box.height)return;
+  for(const peer of peers){
    const rect=view.coordsAtPos(Math.max(0,Math.min(peer.cursor,view.state.doc.length)));
    if(!rect||rect.top<box.top||rect.bottom>box.bottom||rect.left<box.left||rect.left>box.right)continue;
    const caret=make(document.body,'div','','team-caret');
+   carets.push(caret);
    const color=peerColor(peer);
    Object.assign(caret.style,{left:rect.left+'px',top:rect.top+'px',height:Math.max(1,rect.bottom-rect.top)+'px',backgroundColor:color});
    make(caret,'span',displayName(peer)).style.backgroundColor=color;
   }
+ }
+ function scheduleCarets(){
+  if(caretState&&!caretFrame)caretFrame=requestAnimationFrame(drawCarets);
+ }
+ document.addEventListener('review-file',clearCarets);
+ document.addEventListener('review-selection',scheduleCarets);
+ document.addEventListener('scroll',e=>{
+  if(caretState&&e.target===caretState.entry.view.scrollDOM)scheduleCarets();
+ },true);
+ window.addEventListener('resize',scheduleCarets);
+ function mark(file,entry,peers=[],anonymous){
+  if(file!==S.activeTab)return;
+  showPeople(peers,anonymous);
+  const visible=peers.filter(p=>p.file===file&&Number.isInteger(p.cursor));
+  if(!visible.length)return clearCarets();
+  clearTimeout(caretExpiry);
+  caretExpiry=setTimeout(clearCarets,14000);
+  caretState={file,entry,peers:visible};
+  scheduleCarets();
  }
  async function exchange(file,entry){
   const {view,live:s}=entry;
@@ -333,7 +369,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  }
  function activate(){
   showPeople([],false);
-  document.querySelectorAll('.team-caret').forEach(n=>n.remove());
+  clearCarets();
   activation++;refreshing=false;checking=false;lastCheck=0;halted=false;previewRetry=previewId=revision=undefined;
   tracks.activate();
   if(badge)toolbar(badge,chatButton,commentButton);
