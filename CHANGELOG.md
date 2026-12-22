@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep unsent comment excerpts aligned with edits inside a selection and highlight indented lines correctly.
+- Close collaboration and AI panels before leaving the project. Keep automatic proofreading scoped to the project that enabled it.
+- Retain ModelScope drafts and attachments on truncated replies and avoid duplicate history when retrying a failed batch.
+
 - Download the PDF already loaded in the editor and keep every file in a viewer ZIP tied to the selected compilation.
 - Ignore stale output menus after recompilation or cache clearing and read new build reports before the file tree refreshes.
 - Preserve special characters and nested output folders when locating generated files.

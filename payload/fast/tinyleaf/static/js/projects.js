@@ -1487,9 +1487,9 @@ function setStatus(msg, level = "info") {
 import {projectDashboard} from './dashboard.js?v=export5';
 import {referencesPanel} from './references-panel.js?v=delivery1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
-import {selectionTools} from './review-panel.js?v=drafts3';
-import {collaboration} from './team.js?v=drafts3';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=scope4';
+import {selectionTools} from './review-panel.js?v=scope4';
+import {collaboration} from './team.js?v=scope4';
 import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=drafts3';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
@@ -2646,6 +2646,8 @@ async function navigateDir(containerId, path) {
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
 function leaveProject(){
+  // Dispose sidebar requests and save drafts while the old project is still active.
+  team.closePanel();
   cancelProjectSearch();
   gitLogRequest++;
   document.getElementById("git-log-list").replaceChildren();
@@ -7816,7 +7818,7 @@ function enterDesk() {
     };
     ai.onchange=()=>{if(ai.checked){ai.checked=false;openProof()}else configureProofreading(null,null)};
     choose(setting(spelling,'English preference for AI suggestions','AI 建议的英语偏好'),'english',english,()=>{
-      if(activeFor(S.projectName))refreshProofreading();
+      refreshProofreading(S.projectName);
     });
     const modelBtn=create('button','pref-link model-pref',setting(spelling,'Model','模型'));
     modelBtn.onclick=openProof;
@@ -9159,7 +9161,8 @@ function enterDesk() {
     const state=S.editorView.state,range=state.selection.main;
     const line=state.doc.lineAt(range.from);
     const anchor={file:S.activeTab,line:line.number,
-      from:range.empty?line.from:range.from,to:range.empty?line.to:range.to,
+      from:range.empty?line.from+line.text.indexOf(line.text.trim()):range.from,
+      to:range.empty?line.from+line.text.trimEnd().length:range.to,
       text:range.empty?line.text.trim():state.sliceDoc(range.from,range.to)};
     switchSidebarTab('review');
     team.comments(anchor);

@@ -44,7 +44,9 @@ async function requestEdits(text,signal){
  if(typeof content!=='string')throw Error('format');
  return content;
 }
-export const refreshProofreading=()=>configureProofreading(project,requestEdits);
+export function refreshProofreading(name){
+ if(activeFor(name))configureProofreading(name,requestEdits);
+}
 export const proofModel=()=>model;
 export function modelAssistant(team,S,tr,selection,setupProof=false){
  const {panel,make,action}=team;
@@ -97,7 +99,7 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
    const key=secret.value.trim()||token;
    if(!/^[!-~]{8,512}$/.test(key))throw Error(tr('Enter your ModelScope token.','请输入魔搭访问令牌。'));
    if(id.value.trim()&&!validModel(id.value.trim()))throw Error(tr('Use the organization/model ID.','请使用“组织名/模型名”格式。'));
-   const chosen=id.value.trim(),persist=remember.checked,proof=auto.checked,current=epoch;
+   const target=S.projectName,chosen=id.value.trim(),persist=remember.checked,proof=auto.checked,current=epoch;
    if(proof&&!chosen){id.focus();throw Error(tr('Set a default model for automatic proofreading.','请为自动校对指定默认模型。'))}
    try{
     if(persist&&(!remembered||token!==key||model!==chosen))await saveModel(key,chosen);
@@ -108,7 +110,8 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
    if(token!==key){history=[];chatModel=''}
    if(model!==chosen)chatModel='';
    token=key;secret.value='';model=chosen;
-   configureProofreading(S.projectName,proof?requestEdits:null);
+   configureProofreading(target,proof?requestEdits:null);
+   if(!d.isConnected||target!==S.projectName)return;
    conversation();
   },'positive');
   id.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)start.click()};
@@ -230,14 +233,20 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
         tr('Quota or rate limit reached. Check your quota or try again later.','额度或请求频率受限，请检查额度或稍后重试。')):tr('Check model ID and availability','请检查模型 ID 和服务状态'))+' ('+r.status+')';
      return;
     }
-    const answer=(await r.json()).choices?.[0]?.message?.content;
+    const choice=(await r.json()).choices?.[0];
+    if(choice?.finish_reason==='length'){
+     error.textContent=tr('ModelScope stopped at the output limit. Try a smaller selection.','魔搭达到输出上限，请缩小选区后重试。');
+     return;
+    }
+    const answer=choice?.message?.content;
     if(typeof answer!=='string'||!answer.trim())throw Error();
-    if(!d.isConnected)return;
+    if(!d.isConnected||controller.signal.aborted||project!==S.projectName)return;
     clearTimeout(timer);
     const reply={role:'assistant',...parseReply(answer,batch)};
-    if(!replies.length)history.push({...turn,labels});
-    replies.push(reply);history.push(reply);render();
+    replies.push(reply);
     }
+    // Commit one complete turn. Retrying a failed batch must not duplicate history.
+    history.push({...turn,labels},...replies);render();
     files.length=0;attachments.draw();
     draft=prompt.value='';
    }catch(e){error.textContent=files.length&&!timer?tr('Could not read attachments. Check project access.','读取附件失败，请检查项目权限。'):e.name==='AbortError'?tr('Stopped or timed out.','请求已停止或超时。'):tr('No response. Check network and model.','未收到有效响应，请检查网络和模型。')}

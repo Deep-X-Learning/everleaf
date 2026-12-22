@@ -55,12 +55,18 @@ export function selectionTools({team,S,tr,opts,startComment,startAI}){
 const drafts=new Map(),writes=new Map();
 // The selection decoration is removed when leaving Review. Keep the draft
 // coordinates mapped through local edits and remote transactions regardless.
+// The server accepts 300 Unicode code points. Bound work even for Select All.
+const excerpt=text=>Array.from(text.slice(0,600)).slice(0,300).join('');
 export function mapCommentDraft(project,file,update){
  const anchor=drafts.get(project);
  if(!anchor||anchor.file!==file||anchor.from==null||anchor.to>update.startState.doc.length)return;
+ const old=update.startState.doc;
+ // A reopened file may no longer contain the original selection.
+ if(!old.sliceString(anchor.from,Math.min(anchor.to,anchor.from+600)).startsWith(anchor.quote))return;
  const from=update.changes.mapPos(anchor.from,1);
  anchor.to=Math.max(from,update.changes.mapPos(anchor.to,-1));
  anchor.from=from;
+ anchor.quote=excerpt(update.state.doc.sliceString(from,Math.min(anchor.to,from+600)));
  anchor.line=update.state.doc.lineAt(from).number;
 }
 
@@ -222,9 +228,10 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   const previous=drafts.get(project);
   if(!previous?.body||await everConfirm(tr('Discard your unsent comment?','放弃尚未发送的评论？'),tr('Discard','放弃'),{danger:true})){
    if(!d.isConnected||project!==S.projectName)return;
-   drafts.set(project,{file:selection.file,line:selection.line,from:selection.from,to:selection.to,quote:Array.from(selection.text).slice(0,300).join(''),body:''});
+   drafts.set(project,{file:selection.file,line:selection.line,from:selection.from,to:selection.to,quote:excerpt(selection.text),body:''});
   }
  }
+ if(!d.isConnected||project!==S.projectName)return;
  if(drafts.has(project))compose(drafts.get(project));
  let checkingOverview=false;
  async function refreshOverview(){

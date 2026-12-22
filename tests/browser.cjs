@@ -424,10 +424,26 @@ const [, , tmp, port] = process.argv;
     await editor.focus();
     await page.keyboard.press('Control+Home');
     await page.keyboard.insertText('% new line\n');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.insertText('anchor-change');
     await page.click('.team-comments');
     assert.equal(await commentDraft.inputValue(),'Keep anchor');
     await page.waitForFunction(()=>document.querySelector('.review-compose')?.ariaLabel?.endsWith(' · 2'),null,{timeout:5000});
-    await page.locator('.review-compose button').first().click();
+    const highlight=editor.locator('.review-anchor');
+    await highlight.first().waitFor({timeout:4000});
+    assert.match((await highlight.allTextContents()).join(''),/anchor-change/);
+    let posted;
+    await page.route('**/account/teams/manage',route=>{
+      const body=route.request().postDataJSON();
+      if(body.action!=='comment')return route.continue();
+      posted=body;
+      return route.fulfill({json:{notes:[]}});
+    });
+    await page.locator('.review-compose button.positive').click();
+    await commentDraft.waitFor({state:'detached',timeout:6000});
+    assert.equal(posted.line,2);
+    assert.match(posted.quote,/anchor-change/);
+    await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     let pollsInFlight = 0, peakPolls = 0;
     await page.route('**/account/teams/manage', async route => {
@@ -469,6 +485,55 @@ const [, , tmp, port] = process.argv;
     assert.equal(deliveries,1);
     await page.unroute('**/account/teams/manage');
     console.log('PASS reopening chat waits for delivery and clears the sent draft');
+    {
+      await page.click('.rail-assistant');
+      await page.locator('.assistant .ai-connect').click({timeout:5000});
+      await page.fill('.assistant input[type=password]','test-only');
+      await page.fill('.assistant input[aria-label="Model ID"]','example/test');
+      await page.locator('.assistant .positive').click();
+      await page.evaluate(async()=>{
+        const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
+        const assistant=await import('/static/js/model-assistant.js?v=scope4');
+        proof.configureProofreading('another-project',async()=>'[]');
+        assistant.refreshProofreading('another-project');
+        if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
+        proof.configureProofreading(null,null);
+        assistant.refreshProofreading('another-project');
+        if(proof.activeFor('another-project'))throw Error('Proofreading enabled without opt-in');
+        const original=window.fetch;
+        let count=0;
+        window.fetch=(url,...args)=>{
+          if(!String(url).startsWith('https://api-inference.modelscope.cn/'))return original(url,...args);
+          return Promise.resolve(Response.json({choices:[{finish_reason:[1,4].includes(++count)?'length':'stop',message:{content:'Mock response'}}]}));
+        };
+        window.restoreFetch=()=>{window.fetch=original;delete window.restoreFetch};
+      });
+      const prompt=page.locator('.assistant .ai-composer textarea');
+      await prompt.fill('Test retry');
+      await prompt.press('Enter');
+      await page.locator('.team-error').filter({hasText:'output limit'}).waitFor({timeout:4000});
+      assert.equal(await prompt.inputValue(),'Test retry');
+      await prompt.press('Enter');
+      await page.locator('.assistant article').filter({hasText:'Mock response'}).waitFor({timeout:4000});
+      assert.equal(await page.locator('.assistant article').count(),2);
+      await page.locator('.assistant .ai-attach').click();
+      const chooser=page.waitForEvent('filechooser',{timeout:5000});
+      await page.locator('.assistant .ai-upload').click();
+      await (await chooser).setFiles({name:'batch.txt',mimeType:'text/plain',buffer:Buffer.alloc(48100,65)});
+      await page.locator('.assistant .ai-files button').waitFor({timeout:4000});
+      await prompt.fill('Two batches');
+      for(const retry of [false,true]){
+        await prompt.press('Enter');
+        await page.locator('.ever-confirm .confirm-accept').click({timeout:4000});
+        await page.waitForFunction(()=>!document.querySelector('.assistant textarea').disabled,null,{timeout:4000});
+        assert.equal(await prompt.inputValue(),retry?'':'Two batches');
+        assert.equal(await page.locator('.assistant article').count(),retry?5:2);
+        assert.equal(await page.locator('.assistant .ai-files button').count(),retry?0:1);
+      }
+      await page.evaluate(()=>window.restoreFetch());
+      console.log('PASS retrying a failed second batch commits the prompt and both replies once');
+      console.log('PASS proofreading keeps project scope and truncated ModelScope turns can be retried');
+    }
     await page.click('.rail-integrations');
     const bib=page.waitForResponse(r=>r.url().endsWith('/new-asset/added.bib'),{timeout:5000});
     await page.locator('.connections input[type=file]').setInputFiles({
@@ -567,7 +632,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=drafts3');
+      const {collaboration} = await import('/static/js/team.js?v=scope4');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -590,7 +655,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=drafts3');
+      const {collaboration}=await import('/static/js/team.js?v=scope4');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];
