@@ -406,9 +406,11 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     panel?.refreshSessions();
    }
    list();
-   let queue=Promise.resolve();
+   let queue=Promise.resolve(),saveFailed=false;
    async function checkDecision(){
     await queue;
+    if(saveFailed&&valid())await persist();
+    if(saveFailed)throw Error(tr('Save the conversation before applying changes.','请先保存会话再应用修改。'));
     if(!valid())throw Error(tr('Reopen this project.','请重新打开项目。'));
     // A rejection in another tab changes the chat but leaves the file untouched.
     // Check metadata before writing, without downloading another transcript.
@@ -427,8 +429,11 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     const saving=[...receipts];
     const payload={...preferences,...controls?.values,model:modelInput.value,runtime:runtime.value,turns:turns.value,paths:restricted,checkpoint:turns.value==="auto"?checkpoint:undefined,
      messages:messages.map(({sources,...m})=>({...m,sources:m.edits?.length?[...sources].filter(([path])=>m.edits.some(edit=>edit.path===path)):undefined}))};
+    // Pending writes must not acquire later edit decisions or bookmarks by reference.
+    const snapshot=structuredClone(payload);
     queue=queue.then(async()=>{
-     const res=await store('save',{projectId,chat,version,body:payload});
+     const res=await store('save',{projectId,chat,version,body:snapshot});
+     saveFailed=false;
      version=res.version;
      let row=rows.find(r=>r.chat===chat);
      if(!row){row={chat};rows.unshift(row)}
@@ -437,7 +442,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      if(valid())sessionStorage.setItem(activeKey,chat);
      saved.textContent=tr('Saved · private to you','已保存 · 仅自己可见');
      if(!input.disabled)list();
-    }).catch(e=>{saved.textContent=tr('Not saved','未保存');error.textContent=e.message});
+    }).catch(e=>{saveFailed=true;saved.textContent=tr('Not saved','未保存');error.textContent=e.message});
     return queue;
    }
    const options=make(p,'details','','chat-options');

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Serialize local saves per editor and reuse pending writes when closing a tab.
+- Keep newer collaboration roles when sync responses arrive out of order and interrupt saves if the editor was replaced.
+- Snapshot queued AI conversations and retry failed saves before applying proposed changes.
+
 - Preserve the open editor if a reload fails or a newer edit arrives.
 - Keep version history responsive on slow connections and report incomplete refreshes after restoring a file.
 - Ignore outdated file lists when switching import sources.

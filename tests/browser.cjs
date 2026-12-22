@@ -166,6 +166,30 @@ const [, , tmp, port] = process.argv;
     await page.press('.chat-compose textarea', 'Enter');
     await page.locator('.team-chat .chat-entry').first().waitFor({ timeout: 5000 });
     console.log('PASS slow chat polls do not overlap and message delivery resumes');
+    // Resolve two real sync handlers in reverse order without altering project roles.
+    const result = await page.evaluate(async () => {
+      const {collaboration} = await import('/static/js/team.js?v=ordered1');
+      const pending = {};
+      const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
+      const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
+      const team = collaboration({S,language:()=> 'en',WidgetType:class {},
+        StateEffect:{define:()=>({})},StateField:{define:()=>({})},
+        api:(_,url,{file})=>new Promise(resolve=>{pending[file]=resolve})});
+      team.rooms.set('ordered',{access:'edit'});
+      const old = team.flush('a'),recent = team.flush('b');
+      pending.b({version:'b1',access:'review'});
+      await recent;
+      pending.a({version:'a1',access:'edit'});
+      await old;
+      const role=team.room().access;
+      const versions=[...S.editors.values()].map(e=>e.live.version);
+      const stale=team.flush('a').then(()=>false,()=>true);
+      S.editors.set('a',entry());
+      pending.a({version:'a2',access:'edit'});
+      return {role,versions,interrupted:await stale};
+    });
+    assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
+    console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     await page.close();
     const context = () =>
       pw.request.newContext({

@@ -1,3 +1,4 @@
+import {responseOrder} from './request-order.js?v=1';
 import {reviewPanel} from './review-panel.js?v=poll2';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=modal1";
@@ -24,6 +25,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    view.dispatch({effects:live.slot.reconfigure(restriction(readonly))});
   }
  }
+ const order=responseOrder();
  function reflect(data){
   if(!room())return;
   reflectAccess(data);
@@ -45,11 +47,15 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  let listVersion=0,activation=0,checking=false,lastCheck=0;
  async function list(){
   if(!publicSite)return [];
-  const version=++listVersion,id=activation;
-  const data=await api('GET','/account/teams');
+  const version=++listVersion,id=activation,accept=order();
+  const data=await api('GET','/account/teams',null,AbortSignal.timeout(15000));
   if(version!==listVersion||id!==activation)return data;
   const previous=room(),current=data.find(item=>item.name===S.projectName||item.source===S.projectName);
-  if(previous&&current&&!halted)reflectAccess(current);
+  // A later document sync may have already delivered a role change.
+  if(previous&&current&&!halted){
+   if(accept())reflectAccess(current);
+   else current.access=previous.access;
+  }
   rooms.clear();
   for(const item of data){
    rooms.set(item.name,item);
@@ -210,10 +216,11 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   }
   const batch=s.flight;
   if(batch)s.saving=true;
+  const accept=order();
   const data=await sync(file,{base:s.version,cursor:S.activeTab===file?view.state.selection.main.head:null,
    ...(batch?{tx:batch.tx,tracking:batch.tracking,changes:encode(batch.set)}:{})});
   if(halted||S.editors.get(file)!==entry)return;
-  reflect(data);
+  if(accept())reflect(data);
   if(data.events){
    let events=data.events;
    if(batch&&events[0]?.tx===batch.tx){
@@ -288,7 +295,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   if(!s)return;
   for(let n=0;n<10;n++){
    await poll(file);
-   if(s.offline||s.conflict||halted)break;
+   if(S.editors.get(file)?.live!==s||s.offline||s.conflict||halted)break;
    if(!s.pending&&!s.flight)return;
   }
   throw Error(tr('Changes are not synced. Keep this tab open.','更改尚未同步，请保持页面打开。'));

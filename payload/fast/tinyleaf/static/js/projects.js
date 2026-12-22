@@ -1,3 +1,4 @@
+import {writeSnapshot} from './request-order.js?v=1';
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
@@ -1486,8 +1487,8 @@ import {referencesPanel} from './references-panel.js?v=modal1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
 import {selectionTools} from './review-panel.js?v=poll2';
-import {collaboration} from './team.js?v=poll2';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=files2';
+import {collaboration} from './team.js?v=ordered1';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=ordered1';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -3049,16 +3050,16 @@ async function closeTab(path) {
   }
   if (!path || !S.tabs.includes(path)) return;
   if (S.modified.has(path)) {
+    const original=S.editors.get(path);
     const msg = (t("tab_unsaved_confirm") || "\"{name}\" has unsaved changes. Close anyway?")
       .replace("{name}", path.split("/").pop());
     if (!await everConfirm(msg,(currentLang==='zh'?'关闭标签页':'Close tab'))) return;
     // Persist before discarding the view so user's work isn't silently lost
     try {
       const entry = S.editors.get(path);
-      if (!entry?.view)return;
-      const doc=entry.view.state.doc;
-      await api("PUT", `/api/projects/${enc(S.projectName)}/files/${enc(path)}`, {content:doc.toString()});
-      if(entry!==S.editors.get(path)||doc!==entry.view.state.doc)return;
+      if (!entry?.view||entry!==original)return;
+      if(S.modified.has(path)&&await saveCurrentFile(true,path)===false)return;
+      if(entry!==S.editors.get(path)||S.modified.has(path))return;
     } catch(err) {showToast(err.message,'error');return}
     S.modified.delete(path);
   }
@@ -3356,11 +3357,17 @@ async function saveDirtyTabs() {
 async function saveCurrentFile(forCompile = false,file = S.currentFile) {
   const epoch=projectEpoch, entry=S.editors.get(file);
   const doc = entry?.view.state.doc;
-  if(!file||!doc)return;
+  if(!file||!doc)return false;
   clearTimeout(S.autoSaveTimers.get(file));
   S.autoSaveTimers.delete(file);
   if(S.editors.get(file)?.live)await team.flush(file);
-  else await api("PUT", `/api/projects/${enc(S.projectName)}/files/${enc(file)}`, { content: doc.toString() });
+  else {
+    const url=`/api/projects/${enc(S.projectName)}/files/${enc(file)}`;
+    await writeSnapshot(entry,doc,()=>{
+      if(epoch!==projectEpoch||entry!==S.editors.get(file))return;
+      return api("PUT",url,{content:doc.toString()});
+    });
+  }
   if(epoch!==projectEpoch||entry!==S.editors.get(file))return false;
   if (entry.view.state.doc === doc) S.modified.delete(file);
   renderTabs();renderFileTree();
@@ -3413,10 +3420,10 @@ async function checkFileChanges() {
   if (!S.projectName || !S.currentFile) return;
   // Check current file mtime
   try {
-    const current = S.currentFile;
+    const current = S.currentFile,original=S.editors.get(current);
     const info = await api("GET",
       `/api/projects/${enc(S.projectName)}/check/${enc(current)}`);
-    if (current !== S.currentFile || info.exists === false) return;
+    if (!original || original!==S.editors.get(current) || current !== S.currentFile || info.exists === false) return;
     if (S.fileMtime && info.mtime > S.fileMtime) {
       if (S.modified.has(S.currentFile)) {
         showReloadPrompt();
