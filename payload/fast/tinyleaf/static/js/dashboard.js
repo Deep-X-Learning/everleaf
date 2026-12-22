@@ -449,9 +449,21 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     };
     options[0].focus({preventScroll:true});
   }
-  function downloadSource(name){
-    const a=document.createElement('a');a.href='/api/projects/'+encodeURIComponent(name)+'/export';
+  async function downloadSource(name,valid=()=>true){
+    const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/export',{cache:'no-store',redirect:'error'});
+    if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='application/zip')
+      throw Error(t('Could not download project. Check access and retry.','项目下载失败，请检查权限后重试。'));
+    const archive=await res.blob();
+    if(!valid())return;
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(archive);
     a.download=titleFor(name)+'.zip';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }
+  async function downloadSelected(names){
+    for(const name of names){
+      try{await downloadSource(name)}catch(e){showError(e)}
+    }
   }
   function change(names,state){
     const apply=async()=>{
@@ -751,7 +763,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     if(selected.size){
       const controls=el(bulk,'div','batch-actions');
       const names=[...selected];
-      if(category!=='trash')icon(controls,'download',t('Download source','下载源码'),()=>names.forEach(downloadSource));
+      if(category!=='trash')icon(controls,'download',t('Download source','下载源码'),()=>downloadSelected(names));
       stateButtons(controls,names);
       if(category!=='trash'){
         const trigger=icon(bulk,'tag',t('Tags','标签'),()=>assign(names,trigger));
@@ -815,7 +827,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
       if(category!=='trash'){
         icon(actions,'edit',t('Edit display name','修改显示名称'),()=>createProject('rename',p));
         icon(actions,'copy',t('Make a copy','复制项目'),()=>createProject('copy',p));
-        icon(actions,'download',t('Download source','下载源码'),()=>downloadSource(p.name));
+        icon(actions,'download',t('Download source','下载源码'),()=>downloadSelected([p.name]));
         if(p.pdf)icon(actions,'pdf',t('Download PDF','下载 PDF'),()=>{
           const a=document.createElement('a');
           a.href='/api/projects/'+encodeURIComponent(p.name)+'/output/'+p.pdf.split('/').map(encodeURIComponent).join('/');
@@ -938,5 +950,5 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     }
   });
   window.addEventListener('pageshow',e=>{if(e.persisted&&root.open)show()});
-  return {home,show,titleFor,copyCurrent,url,refreshUrls,projectById};
+  return {home,show,titleFor,downloadSource,copyCurrent,url,refreshUrls,projectById};
 }

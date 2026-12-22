@@ -1,4 +1,4 @@
-import {contextMenu,instructions,parseReply} from './ai-context.js?v=syncblank1';
+import {contextMenu,instructions,parseReply} from './ai-context.js?v=files2';
 import {renderEdits} from './ai-apply.js?v=syncblank1';
 let files=[];
 import {available,readModel,saveModel,forgetModel,onForget} from './model-store.js?v=remember1';
@@ -202,6 +202,7 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
    }
    const text=prompt.value.trim();if(!text)return;
    if(text.length>12000){error.textContent=tr('Message too long.','消息过长，请缩短到 12000 字以内。');return}
+   if(!attachments.canSend())return;
    controller=new AbortController();let timer;
    composer.classList.add('ai-running');
    const progress=make(controls,'small');

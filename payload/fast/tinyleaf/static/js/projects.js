@@ -1481,13 +1481,13 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=workspace4';
+import {projectDashboard} from './dashboard.js?v=export5';
 import {referencesPanel} from './references-panel.js?v=modal1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=syncblank1';
-import {selectionTools} from './review-panel.js?v=modal1';
-import {collaboration} from './team.js?v=audit2';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=audit2';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
+import {selectionTools} from './review-panel.js?v=poll2';
+import {collaboration} from './team.js?v=poll2';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=files2';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -6900,14 +6900,14 @@ modeSelect().onchange = () => {
 document.getElementById("engine-select").addEventListener("change", updateMode);
 document.getElementById("docker-toggle").addEventListener("change", () => queueMicrotask(updateMode));
 document.getElementById("btn-clean").onclick = doClean;
-document.getElementById("btn-export-zip").onclick = () => {
-  if (!S.projectName) return;
-  const a = document.createElement("a");
-  a.href = `/api/projects/${enc(S.projectName)}/export`;
-  a.download = "";
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+document.getElementById("btn-export-zip").onclick = async () => {
+  const project=S.projectName,epoch=projectEpoch;
+  if(!project)return;
+  const valid=()=>epoch===projectEpoch&&project===S.projectName;
+  try{
+    await saveDirtyTabs();
+    if(valid())await dashboard.downloadSource(project,valid);
+  }catch(err){if(valid())showToast(err.message,'error')}
 };
 async function saveAllChanges(){
   try{

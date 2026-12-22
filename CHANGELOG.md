@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Flush pending edits before ZIP downloads and bind source downloads to the active workspace.
+- Keep AI attachments stable while sending and wait for pending file reads.
+- Prevent slow review polls from hiding comments and late replies from clearing newer drafts.
 - Reconcile lost GitHub branch update responses without duplicating commits or overwriting unrelated changes.
 - Validate incomplete AI tool calls consistently across JSON and streaming replies.
 - Bind collaboration dialogs to the project that opened them and serialize slow chat refreshes.

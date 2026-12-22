@@ -9,7 +9,7 @@ import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=al
 import {runHarness} from './harness.js?v=syncblank1';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
-import {contextMenu} from './ai-context.js?v=syncblank1';
+import {contextMenu} from './ai-context.js?v=files2';
 import {renderEdits,listSources,appliedSnapshot,readSource} from './ai-apply.js?v=syncblank1';
 import {workspaceFetch} from './workspace-request.js?v=1';
 
@@ -758,7 +758,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    const stop=action(tools,tr('Stop','停止'),cancel);stop.hidden=true;
    const send=action(tools,tr('Send','发送'),async()=>{
     const submitted=input.value,text=submitted.trim();
-    if(!text||rewinding)return;
+    if(!text||rewinding||!attachments.canSend())return;
     if(web&&!modelInput.value.trim())throw Error(tr('Choose a model.','请选择模型。'));
     if(toggle.checked&&restricted&&!paths().length)throw Error(tr('Select a project file first.','请先选择项目文件。'));
     pending?.abort();

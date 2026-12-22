@@ -1,4 +1,4 @@
-import {reviewPanel} from './review-panel.js?v=modal1';
+import {reviewPanel} from './review-panel.js?v=poll2';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=modal1";
 export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){
@@ -357,7 +357,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   }
   return async opts=>{
    check();
-   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts});
+   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts},opts.action?undefined:AbortSignal.timeout(15000));
    check();
    return data;
   };
@@ -626,7 +626,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    try{
     show(await manage({action:'chat',body:text}));
     if(drafts.get(project)===text)drafts.delete(project);
-    if(msg.value===text){msg.value='';resize()}
+    if(d.isConnected&&msg.value===text){msg.value='';resize()}
     log.scrollTop=log.scrollHeight;
     if(d.isConnected)msg.focus();
    }finally{busy=false}

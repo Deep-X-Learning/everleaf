@@ -119,7 +119,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   input.rows=2;input.maxLength=1500;input.placeholder=tr('Comment or @ mention someone','评论或 @ 提及他人');input.value=anchor.body;
   input.setAttribute('aria-label',input.placeholder);
   const controls=make(composer,'div','','review-actions');
-  function clear(){cleanup();drafts.delete(project);composer.replaceChildren();composer.hidden=true;render()}
+  function clear(){cleanup();if(drafts.get(project)===anchor)drafts.delete(project);composer.replaceChildren();composer.hidden=true;render()}
   const cancel=action(controls,tr('Cancel','取消'),clear);
   const submit=action(controls,tr('Comment','评论'),async()=>{
    if(!writable()||!input.value.trim()||S.projectName!==project)return;
@@ -127,7 +127,9 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    try{
     if(room())await flush(anchor.file);else await save();
     if(!d.isConnected||S.projectName!==project)return;
-    const data=await manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:input.value.trim()});
+    const sent=input.value;
+    const data=await manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+    if(anchor.body!==sent)return;
     ++request;notes=data.notes;resolved=false;clear();
    }finally{input.disabled=cancel.disabled=false}
   },'positive');
@@ -198,15 +200,24 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    if(await tracks.overview()&&overview&&d.isConnected)render();
   }finally{checkingOverview=false}
  }
+ let refreshing=false,refreshError='';
  async function refresh(){
+  // Starting a second poll would invalidate the first response on slow links.
+  if(refreshing)return;
+  refreshing=true;
   const seq=++request;
   try{
    const data=await manage({});
    if(seq!==request||!d.isConnected)return;
+   if(error.textContent===refreshError)error.textContent='';
+   refreshError='';
    if(!log.childElementCount||JSON.stringify(data.notes)!==JSON.stringify(notes)){
     notes=data.notes;render();
    }
-  }catch(e){error.textContent=e.message}
+  }catch(e){
+   if(seq===request&&d.isConnected&&(!error.textContent||error.textContent===refreshError))
+    error.textContent=refreshError=e.message;
+  }finally{refreshing=false}
  }
  const onFile=()=>{if(file!==S.activeTab)render()};
  const onAccess=()=>{

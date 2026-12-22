@@ -103,6 +103,27 @@ const [, , tmp, port] = process.argv;
     await savedEdit;
     await Promise.all([nextSync(), visibility(false)]);
     console.log('PASS clean editor pauses sync in background and resumes on return');
+    const zipDownload = page.waitForEvent('download');
+    const zipRequest = page.waitForRequest('**/export');
+    await page.locator('.cm-content').first().focus();
+    await page.keyboard.insertText('% immediate export test');
+    await page.evaluate(() => document.querySelector('#btn-export-zip').click());
+    assert.ok((await zipRequest).headers()['x-workspace-id']);
+    const archive = await (await zipDownload).path();
+    require('node:child_process').execFileSync('python3', ['-c',
+      'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert any(b"% immediate export test" in z.read(n) for n in z.namelist() if n.endswith(".tex"))', archive]);
+    console.log('PASS ZIP includes the last edit before autosave');
+    let reviewPolls=0;
+    await page.route('**/account/teams/manage',async route=>{
+      reviewPolls++;
+      await page.waitForTimeout(3300);
+      await route.fulfill({json:{notes:[{file:'main.tex',line:1,id:1,body:'Delayed review',email:'member@example.org'}]}});
+    });
+    await page.click('.team-comments');
+    await page.locator('.review-card').filter({hasText:'Delayed review'}).first().waitFor({timeout:5500});
+    assert.equal(reviewPolls,1);
+    await page.unroute('**/account/teams/manage');
+    console.log('PASS slow review requests render before the next poll');
     let pollsInFlight = 0, peakPolls = 0;
     await page.route('**/account/teams/manage', async route => {
       if (!route.request().postDataJSON().action) {
