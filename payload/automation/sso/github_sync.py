@@ -59,24 +59,31 @@ def snapshot(row):
             info=os.fstat(root)
             if project_urls.address(db,row['user_id'],name,info.st_dev,info.st_ino)!=pid:raise PermissionError()
             files={}
-            size=0
             # Publishing builds a complete Git tree. Skipping an unreadable
             # directory would otherwise look like a deliberate deletion.
             def fail_scan(error):
                 raise error
-            for parent,dirs,entries,fd in os.fwalk('.',dir_fd=root,follow_symlinks=False,onerror=fail_scan):
-                dirs[:]=[d for d in dirs if not d.startswith('.') and d.lower() not in ('build','dist','venv','out','node_modules','__pycache__')]
-                for entry in entries:
-                    p=str(Path(parent)/entry)
-                    if entry.startswith('.') or Path(entry).suffix[1:].lower() not in ALLOWED:continue
-                    if re.search(r'[\\\x00-\x1f]|(?:^|/)(?:credentials?|secrets?|passwords?|tokens?|id_rsa)(?:[._-]|$)',p,re.I):continue
-                    st=os.stat(entry,dir_fd=fd,follow_symlinks=False)
-                    if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:continue
-                    if len(files)>=2000 or size+st.st_size>100*1024**2:raise ValueError()
-                    data=viewer.content(root,p,50*1024**2)
-                    if len(data)!=st.st_size:raise ValueError()
-                    size+=len(data)
-                    files[p]=data
+            def inventory():
+                stamps={}
+                total=0
+                for parent,dirs,entries,fd in os.fwalk('.',dir_fd=root,follow_symlinks=False,onerror=fail_scan):
+                    dirs[:]=[d for d in dirs if not d.startswith('.') and d.lower() not in ('build','dist','venv','out','node_modules','__pycache__')]
+                    for entry in entries:
+                        p=str(Path(parent)/entry)
+                        if entry.startswith('.') or Path(entry).suffix[1:].lower() not in ALLOWED:continue
+                        if re.search(r'[\\\x00-\x1f]|(?:^|/)(?:credentials?|secrets?|passwords?|tokens?|id_rsa)(?:[._-]|$)',p,re.I):continue
+                        st=os.stat(entry,dir_fd=fd,follow_symlinks=False)
+                        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:continue
+                        total+=st.st_size
+                        if len(stamps)>=2000 or total>100*1024**2:raise ValueError()
+                        stamps[p]=(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+                return stamps
+            before=inventory()
+            for p,stamp in before.items():
+                files[p]=viewer.content(root,p,50*1024**2)
+                if len(files[p])!=stamp[2]:raise ValueError()
+            # An editor can atomically replace a file without changing its size.
+            if before!=inventory():raise ValueError('Project changed during backup')
             main=viewer.main_file(root,sorted(files))
             if main:files.pop(main[:-4]+'.pdf',None)
             if not files:raise ValueError()
@@ -206,6 +213,7 @@ async def handle(req,me):
         if not (re.fullmatch('[A-Za-z0-9-]{1,39}/[A-Za-z0-9_.-]{1,100}',repo) and repo.split('/')[1].strip('.')
             and re.fullmatch('github_pat_[A-Za-z0-9_]{1,240}',token) and cadence in ('daily','6h')
             and re.fullmatch('(?:[01][0-9]|2[0-3]):[0-5][0-9]',clock) and len(zone)<100):return reply({},400)
+        ZoneInfo(zone)  # Also used to display six-hour schedules.
         due=next_due(int(time.time()),cadence,clock,zone)
         async with client(token) as session:
             rid=await GitHub(session,repo).verify()

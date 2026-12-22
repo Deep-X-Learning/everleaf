@@ -29,6 +29,7 @@ printf '%s\n' "$password" | bash setup.sh auto --trial --password-stdin --host d
     cd "$site/.tinyleaf"
     export PYTHONPATH="$PWD/fast:$PWD/automation/sso:$PWD/automation/sso/lib"
     venv/bin/python "$OLDPWD/tests/backup.py"
+    venv/bin/python "$OLDPWD/tests/workspace_state.py"
     printf '%s\n' "$password" | venv/bin/python -c '
 import accounts, secrets, sys, time
 now = int(time.time())

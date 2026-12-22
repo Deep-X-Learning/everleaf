@@ -1486,10 +1486,10 @@ import {referencesPanel} from './references-panel.js?v=modal1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=syncblank1';
 import {selectionTools} from './review-panel.js?v=modal1';
-import {collaboration} from './team.js?v=syncblank1';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=syncblank1';
+import {collaboration} from './team.js?v=audit1';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=audit1';
 import {sharedProviders} from './web-provider.js?v=memory1';
-import {githubUpload} from './github-upload.js?v=sync2';
+import {githubUpload} from './github-upload.js?v=audit1';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
  render:()=>{renderTabs();renderFileTree()},save:saveDirtyTabs});
 

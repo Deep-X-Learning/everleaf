@@ -81,12 +81,14 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
    poll=setTimeout(()=>refresh().catch(e=>{if(d.open)error.textContent=e.message}),2500);
   }
   const saved=state.settings;
+  let zone=saved?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+  try{new Intl.DateTimeFormat(undefined,{timeZone:zone})}catch{zone='UTC'}
   forget.textContent=saved?tr('Disconnect and stop backup','断开连接并停止备份'):tr('Disconnect','断开连接');
   box.replaceChildren();
-  summary.textContent=tr('Automatic backup','自动备份')+' · '+(saved?(saved.cadence==='6h'?tr('Every 6 hours','每 6 小时'):saved.clock+' '+saved.zone):tr('Off','关闭'));
+  summary.textContent=tr('Automatic backup','自动备份')+' · '+(saved?(saved.cadence==='6h'?tr('Every 6 hours','每 6 小时'):saved.clock+' '+zone):tr('Off','关闭'));
   if(saved){
    if(!repo.value)repo.value=saved.repo;
-   const date=n=>new Date(n*1000).toLocaleString(undefined,{timeZone:saved.zone});
+   const date=n=>new Date(n*1000).toLocaleString(undefined,{timeZone:zone});
    make(box,'strong',saved.repo+' / '+saved.branch);
    if(state.pending){
     const progress=make(box,'p',tr('Creating first backup…','正在创建首次备份…'));
@@ -97,7 +99,7 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
    }
    const results={failed:tr('Failed. Check token and branch history.','失败，请检查令牌和分支历史。'),uploaded:tr('Uploaded','已上传'),unchanged:tr('No changes','无变化')};
    if(saved.checked)make(box,'p',date(saved.checked)+' · '+results[saved.result]);
-   make(box,'p',tr('Next check: ','下次检查：')+date(saved.due)+' · '+saved.zone);
+   make(box,'p',tr('Next check: ','下次检查：')+date(saved.due)+' · '+zone);
    if(saved.head)link(box,tr('View backup ↗','查看备份 ↗'),'https://github.com/'+saved.repo+'/tree/'+saved.branch);
   }
   make(box,'p',tr('Enabling backup or switching repositories immediately queues all eligible saved files on a separate branch. Later checks upload only changed snapshots, including deletions. The server runs even with the browser closed and leaves the default branch untouched.','开启备份或更换仓库后，服务器会立即将符合条件的已保存文件加入首次备份队列。后续仅在内容变化时同步，包括删除操作。关闭网页后仍会运行，备份使用独立分支，不修改默认分支。'));
@@ -107,7 +109,6 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
   cadence.add(new Option(tr('Every 6 hours','每 6 小时'),'6h'));
   cadence.add(new Option(tr('Daily','每天'),'daily'));
   cadence.value=saved?.cadence||'6h';
-  const zone=saved?.zone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   const when=make(box,'label',tr('Time','时间')+' ('+zone+')','gh-field');
   const clock=make(when,'input');clock.type='time';clock.value=saved?.clock||'20:00';
   cadence.onchange=()=>when.hidden=cadence.value!=='daily';cadence.onchange();
@@ -119,6 +120,9 @@ export async function githubUpload({team,S,tr,saveCurrentFile,githubAllowed}){
   action(buttons,saved?tr('Update schedule','更新计划'):tr('Enable backup','开启备份'),async()=>{
    const name=repository();
    if(!token.value.trim()||!clock.value||!name)throw Error(tr('Enter the repository, time and dedicated token.','请填写仓库、时间和专用令牌。'));
+   if(saved&&name.toLowerCase()!==saved.repo.toLowerCase()&&!await everConfirm(
+    tr('Switch the automatic backup destination and upload the project now?','更换自动备份仓库并立即上传项目？')+'\n'+saved.repo+' → '+name,
+    tr('Switch repository','更换仓库')))return;
    await saveChanges();
    await sync('enable',{repo:name,token:token.value.trim(),clock:clock.value,zone,cadence:cadence.value});
    token.value='';await refresh();

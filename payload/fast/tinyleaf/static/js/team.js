@@ -13,12 +13,15 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   if(!room())return;
   if(data.access!==room().access){
    room().access=data.access;
+   paint();
    document.dispatchEvent(new Event('track-access'));
    document.documentElement.classList.toggle('team-view',data.access==='view');
-   for(const {view,live} of S.editors.values())if(live){
-    live.readonly=data.access==='view';
-    view.dispatch({effects:live.slot.reconfigure(restriction(live.readonly))});
-   }
+  }
+  // A tab may have opened while its first sync and the role update crossed.
+  const readonly=data.access==='view';
+  for(const {view,live} of S.editors.values())if(live&&live.readonly!==readonly){
+   live.readonly=readonly;
+   view.dispatch({effects:live.slot.reconfigure(restriction(readonly))});
   }
  }
  function reflect(data){
@@ -114,8 +117,8 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  function setup(file,data,extensions){
   extensions.push(draftMark);
   if(!publicSite)return;
-  const state={version:data.version,slot:new Compartment(),readonly:room()?.access==='view',peers:[]};
-  extensions.push(state.slot.of(restriction(data.access==='view')));
+  const state={version:data.version,slot:new Compartment(),readonly:data.access==='view'||room()?.access==='view',peers:[]};
+  extensions.push(state.slot.of(restriction(state.readonly)));
   tracks.setup(file,state,data,extensions);
   return state;
  }
@@ -317,13 +320,18 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   if(!room())return;
   if(room().access==='view')document.documentElement.classList.add('team-view');
  }
- setInterval(()=>{
+ function pollEditors(){
   if(!active())return;
   const current=S.editors.get(S.activeTab)?.live;
-  if(!current||current.conflict||current.offline)checkAccess();
-  for(const [file,entry] of S.editors)if(entry.live&&(room()||!S.modified.has(file)||entry.live.tracking||entry.live.saving)&&(S.activeTab===file||S.modified.has(file)))poll(file);
- },850);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkAccess(true)});
+  if(!current||current.conflict||current.offline||(document.hidden&&Date.now()-lastCheck>=15000))checkAccess();
+  for(const [file,{live}] of S.editors){
+   const dirty=S.modified.has(file);
+   if(live&&(room()||!dirty||live.tracking||live.saving)&&
+      (dirty||live.saving||(!document.hidden&&S.activeTab===file)))poll(file);
+  }
+ }
+ setInterval(pollEditors,850);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkAccess(true);pollEditors()}});
  window.addEventListener('pageshow',e=>{if(e.persisted)checkAccess(true)});
  window.addEventListener('beforeunload',e=>{if(publicSite&&S.modified.size){e.preventDefault();e.returnValue=''}});
  function dialog(title){

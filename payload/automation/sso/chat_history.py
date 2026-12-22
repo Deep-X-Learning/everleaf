@@ -36,9 +36,10 @@ def handle(req,me,connect,base):
             key=(uid,pid,plugin,mode)
             where=' WHERE user_id=? AND project=? AND plugin=? AND mode=?'
             chat=d.get('chat')
+            if chat is not None and not isinstance(chat,str):return reply({},400)
             if op=='load':
                 rows=[dict(r) for r in db.execute("SELECT chat,title,version,changed/1000000 AS changed, json_extract(body, '$.archived') IS 1 AS archived FROM extension_chats"+where+' ORDER BY changed DESC',key)]
-                if chat!="" and not any(row["chat"]==chat for row in rows):
+                if chat is None:
                     chat=next((row['chat'] for row in rows if not row['archived']),None)
                 row=db.execute('SELECT body FROM extension_chats'+where+' AND chat=?',key+(chat,)).fetchone()
                 return reply(dict(projectId=pid,rows=rows,active=chat if row else None,body=json.loads(row[0]) if row else None))
@@ -68,4 +69,4 @@ def handle(req,me,connect,base):
             else:
                 ok=db.execute('INSERT OR IGNORE INTO extension_chats VALUES(?,?,?,?,?,1,?,?,?)',key+(chat,)+values)
             return reply({'version':version+1}) if ok.rowcount else reply({},409)
-    except (TypeError,KeyError,ValueError,IndexError,OSError):return reply({},400)
+    except (TypeError,KeyError,ValueError,IndexError,RecursionError,OSError):return reply({},400)

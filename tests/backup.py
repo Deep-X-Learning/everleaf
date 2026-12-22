@@ -28,6 +28,24 @@ with TemporaryDirectory() as tmp:
                       VALUES(1,?,'Welcome','test','Missing/Zone','daily','10:00',0)""", (pid,))
         row = dict(db.execute('SELECT * FROM github_sync').fetchone())
     assert set(sync.snapshot(row)[1]) == {'main.tex', 'chapter/one.tex'}
+    read = sync.viewer.content
+    def concurrent_read(*args):
+        content = read(*args)
+        if args[1] == 'main.tex':
+            replacement = project / '.saving'
+            replacement.write_text('Changed')
+            replacement.replace(project / 'main.tex')
+        return content
+
+    with patch.object(sync.viewer, 'content', side_effect=concurrent_read):
+        try:
+            sync.snapshot(row)
+        except ValueError as error:
+            assert 'Project changed' in str(error)
+        else:
+            raise AssertionError('Mixed snapshot accepted')
+    assert sync.snapshot(row)[1]['main.tex'] == b'Changed'
+    print('PASS same-size replacement during backup rejected')
     sub.chmod(0)
     try:
         try:
@@ -51,16 +69,18 @@ with TemporaryDirectory() as tmp:
         with accounts.connect() as db:
             return dict(db.execute('SELECT * FROM github_sync').fetchone())
 
-    def request(op, revision='', repo='test/paper', cadence='6h'):
+    def request(op, revision='', repo='test/paper', cadence='6h', zone='UTC', expected=200):
         data = dict(op=op, project='Welcome', pid=pid, revision=revision, repo=repo,
-                    token='github_pat_' + 'A'*20, cadence=cadence, zone='UTC', clock='10:00')
+                    token='github_pat_' + 'A'*20, cadence=cadence, zone=zone, clock='10:00')
         req = SimpleNamespace(headers={'x-workspace-id':'1'}, json=lambda:data)
         response = asyncio.run(sync.handle(req, {'id':1}))
-        assert response.status_code == 200, response.status_code
+        assert response.status_code == expected, response.status_code
         return json.loads(response.body)
 
     with patch.object(sync.GitHub, 'verify', return_value=123) as verify, \
          patch.object(sync, 'publish', return_value='commit1') as publish:
+        request('enable', zone='Missing/Zone', expected=400)
+        verify.assert_not_called()
         request('enable')
         first = job()
         assert first['due'] <= time.time() and sync.wake.is_set()

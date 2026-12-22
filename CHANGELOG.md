@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keep signup codes valid through service restarts until their existing expiry.
+- Reject stale viewer links after directory replacement and report conflicting comment actions.
+- Pause background polling for clean documents and refresh access on return.
+- Keep deleted conversations separate from the latest AI chat across tabs.
+- Reject snapshots changed during backup, validate time zones and confirm repository changes before scheduling uploads.
+
 - Queue the first GitHub backup immediately and skip unchanged snapshots on later checks.
 
 - Validate the administrator email before preparing the host or creating a site.

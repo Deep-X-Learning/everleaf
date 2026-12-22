@@ -64,9 +64,6 @@ def main_file(root, files):
     return next((f for f in files if '/' not in f and f.endswith('.tex')),None)
 
 def render(row, root, data, path):
-    info=os.fstat(root)
-    if (info.st_dev,info.st_ino)!=(row['device'],row['inode']):
-        raise ValueError()
     if data.get('kind') in ('source','asset'):
         asset=data['kind']=='asset'
         name=data.get('file')
@@ -120,16 +117,19 @@ def load(data):
             WHERE v.token=?""",(data['token'],)).fetchone()
     if not row:
         raise ValueError()
-    if data.get('kind') in ('list','status'):
-        collaboration.viewer_seen(row['team'],data['token'])
-    if data.get('kind')=='status':
-        return Response(status_code=204)
     path=collaboration.source_path(row,row['project'])
     if not path:
         raise ValueError()
-    if data.get("kind")=="reader-build":return row,path
     root=os.open(path,DIR)
     try:
+        info=os.fstat(root)
+        if (info.st_dev,info.st_ino)!=(row['device'],row['inode']):
+            raise ValueError()
+        if data.get('kind') in ('list','status'):
+            collaboration.viewer_seen(row['team'],data['token'])
+        if data.get('kind')=='status':
+            return Response(status_code=204)
+        if data.get("kind")=="reader-build":return row,path
         return render(row,root,data,path)
     finally:
         os.close(root)

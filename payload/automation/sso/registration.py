@@ -3,6 +3,8 @@ import asyncio
 from contextlib import closing
 import hmac
 import logging
+import os
+import tempfile
 import re
 import secrets
 import time
@@ -10,7 +12,6 @@ import time
 import accounts as a
 import gmail_sender
 
-_key = secrets.token_bytes(32)
 _mail_slots = asyncio.Semaphore(4)
 INVALID = '验证码错误或已失效，请检查邮箱或重新获取。'
 DUPLICATE = '无法注册该邮箱，请登录或联系管理员。'
@@ -27,7 +28,20 @@ def schema(db):
 
 
 def proof(email, code):
-    return hmac.digest(_key, (email + ':' + code).encode(), 'sha256')
+    # Publish a complete key atomically, even when workers start together.
+    path = a.BASE / 'signup.key'
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=a.BASE) as tmp:
+            tmp.write(secrets.token_bytes(32))
+            tmp.flush()
+            try:
+                os.link(tmp.name, path)
+            except FileExistsError:
+                pass
+    key = path.read_bytes()
+    if len(key) != 32:
+        raise RuntimeError('Invalid signup key')
+    return hmac.digest(key, (email + ':' + code).encode(), 'sha256')
 
 
 def taken(db, email):

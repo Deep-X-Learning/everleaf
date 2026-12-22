@@ -81,6 +81,28 @@ const [, , tmp, port] = process.argv;
     if (!(await page.locator('#btn-compile.compiling').count())) await page.click('#btn-compile');
     await page.locator('#pdf-container canvas').first().waitFor({ timeout: 30000 });
     console.log('PASS PDF');
+    const isSync = request => new URL(request.url()).pathname.endsWith('/sync');
+    const nextSync = () => page.waitForRequest(isSync, { timeout: 5000 });
+    await nextSync();
+    const visibility = hidden => page.evaluate(value => {
+      if (value) Object.defineProperty(document, 'hidden', { configurable: true, value });
+      else delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await visibility(true);
+    let polls = 0;
+    page.on('request', request => { if (isSync(request)) polls++; });
+    await page.waitForTimeout(1800);
+    assert.equal(polls, 0);
+    const savedEdit = page.waitForResponse(response => {
+      const request = response.request();
+      return isSync(request) && request.postDataJSON().changes && response.ok();
+    }, { timeout: 10000 });
+    await page.locator('.cm-content').first().focus();
+    await page.keyboard.insertText('% background edit\n');
+    await savedEdit;
+    await Promise.all([nextSync(), visibility(false)]);
+    console.log('PASS clean editor pauses sync in background and resumes on return');
     await page.close();
     const context = () =>
       pw.request.newContext({
@@ -165,6 +187,13 @@ const [, , tmp, port] = process.argv;
     assert.equal(restored.content, initial.content);
     await setRole('edit');
     await role('edit');
+    const note = { name, action: 'comment', file: 'main.tex', line: 1, quote: '', body: 'Check text' };
+    const { notes } = await post(member, manage, note);
+    const resolve = { name, action: 'resolve', id: notes[0].id };
+    await post(owner, manage, resolve);
+    await post(member, manage, resolve, 409);
+    await post(member, manage, { ...resolve, id: 1e20 }, 400);
+    await post(member, manage, { ...resolve, action: 'reopen' });
     await conversation(member, ownerId, {}, 401);
     const { projectId } = await conversation(member, memberId);
     const save = {
@@ -177,6 +206,15 @@ const [, , tmp, port] = process.argv;
     const loaded = await conversation(member, memberId);
     assert.equal(loaded.rows[0].version, 1);
     assert.deepEqual(loaded.body, save.body);
+    const other = { ...save, chat: require('node:crypto').randomUUID() };
+    await conversation(member, memberId, other);
+    await conversation(member, memberId, { op: 'delete', projectId, chat: other.chat, version: 1 });
+    const missing = await conversation(member, memberId, { chat: other.chat });
+    assert.equal(missing.active, null);
+    assert.equal(missing.body, null);
+    assert.equal((await conversation(member, memberId)).active, save.chat);
+    await conversation(member, memberId, { chat: [] }, 400);
+    console.log('PASS concurrent comment resolution and deleted chat isolation');
     assert.deepEqual((await conversation(owner, ownerId)).rows, []);
     assert.deepEqual((await conversation(member, memberId, { plugin: 'codex' })).rows, []);
     console.log('PASS private AI history, stale saves, workspace and role checks');

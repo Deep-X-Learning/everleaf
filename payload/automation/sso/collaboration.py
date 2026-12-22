@@ -223,8 +223,13 @@ async def handle(req,me):
                         return a.failed('Invalid comment',400)
                     db.execute('INSERT INTO team_notes(team,user,stamp,file,line,quote,body) VALUES(?,?,?,?,?,?,?)',
                         (tid,uid,int(time.time()),file,line,quote,body.strip()))
-                elif type(data.get('id')) is int:
-                    db.execute('UPDATE team_notes SET resolved=? WHERE id=? AND team=?',(int(action=='resolve'),data['id'],tid))
+                elif type(data.get('id')) is int and 0<data['id']<2**63:
+                    resolved=int(action=='resolve')
+                    if not db.execute('UPDATE team_notes SET resolved=? WHERE id=? AND team=? AND resolved<>?',
+                                      (resolved,data['id'],tid,resolved)).rowcount:
+                        return a.failed('Comment changed. Refresh and try again.',409)
+                else:
+                    return a.failed('Invalid comment',400)
             elif action=='chat':
                 body=data.get('body')
                 if not valid_message(body,2000):
@@ -254,7 +259,7 @@ async def handle(req,me):
                         db.execute('DELETE FROM link_users WHERE team=? AND user=?',(tid,user))
                         db.execute('INSERT INTO teammates VALUES(?,?,?)',(tid,user,'view' if data['access']=='review' else data['access']))
                         if data['access']=='review':db.execute('INSERT INTO reviewers VALUES(?,?)',(tid,user))
-                elif type(data.get('user')) is int and action in ('edit','view','review','remove'):
+                elif type(data.get('user')) is int and 0<data['user']<2**63 and action in ('edit','view','review','remove'):
                     current=db.execute('''SELECT CASE WHEN r.user IS NULL THEN m.access ELSE 'review' END,u.email
                         FROM teammates m JOIN users u ON u.id=m.user LEFT JOIN reviewers r ON r.team=m.team AND r.user=m.user
                         WHERE m.team=? AND m.user=?''',(tid,data['user'])).fetchone()

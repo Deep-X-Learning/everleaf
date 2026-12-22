@@ -333,14 +333,15 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    }
    action(nav,tr('Settings','设置'),()=>open(true));
    let archive;
-   try{archive=await store('load',{chat:selectedChat??sessionStorage.getItem(JSON.stringify([key,project,mode,'last-chat']))})}
+   const activeKey=JSON.stringify([key,project,mode,'last-chat']);
+   const requested=selectedChat??sessionStorage.getItem(activeKey);
+   try{archive=await store('load',{chat:requested})}
    catch(e){error.textContent=e.message;action(p,tr('Retry','重试'),()=>open(false,web,selectedChat));return}
    if(!valid())return;
    const {rows,active,body:state,projectId}=archive;
    const chat=active||crypto.randomUUID();
-   const activeKey=JSON.stringify([key,project,mode,'last-chat']);
-   if(active)sessionStorage.setItem(activeKey,active);
-   else sessionStorage.removeItem(activeKey);
+   if(requested&&!active)error.textContent=tr('Conversation unavailable. Started a new chat.','会话已不可用，已打开新对话。');
+   if(active||requested!==null)sessionStorage.setItem(activeKey,active||'');
    const draftKey=()=>JSON.stringify([key,projectId,mode,version?chat:'new']);
    let version=rows.find(r=>r.chat===chat)?.version||0;
    const messages=state?.messages||[];
