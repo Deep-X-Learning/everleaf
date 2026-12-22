@@ -2646,6 +2646,10 @@ async function navigateDir(containerId, path) {
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
 function leaveProject(){
+  cancelProjectSearch();
+  gitLogRequest++;
+  document.getElementById("git-log-list").replaceChildren();
+  if(document.getElementById("diff-pane").classList.contains("open"))closeDiffPane();
   closeContextMenu();closeModal();
   projectEpoch++;
   clearTimeout(S.autoCompileTimer);
@@ -2678,7 +2682,7 @@ async function openProject(name) {
   // Clear any tabs from a previous project before switching
   if (S.tabs.length) closeAllTabs();
   S.modified.clear();
-  if(S.projectName!==name){cancelProjectSearch();searchBox.value=''}
+  if(S.projectName!==name)searchBox.value=''
   S.projectName = name;
   restoreExpandedDirs();
   S.files=[];S.fileTree=[];S.gitFiles=[];
@@ -3098,6 +3102,7 @@ function loadPersistedTabs() {
 function switchTab(path) {
   if (!path || !S.tabs.includes(path)) return;
   fileNavigation++;
+  if(document.getElementById("diff-pane").classList.contains("open"))closeDiffPane();
   selectedTreeFolder=null;
   S.activeTab = path;
   document.dispatchEvent(new Event("review-file"));
@@ -4624,16 +4629,21 @@ function cancelProjectSearch(){
   document.getElementById('search-results').replaceChildren();
   document.getElementById('search-status').textContent='';
 }
-async function advancedSearch(project,source,flags,signal){
-  const paths=S.files.filter(path=>!path.split("/").some(part=>part.startsWith("."))&&!isArtifact(path)&&!/(^|\/)(build|node_modules|\.git)\/|\.(pdf|png|jpe?g|bmp|gif|webp|zip|gz|woff2?|ttf|otf|ico|docx?|xlsx?|pptx?|mp4|mp3)$/i.test(path));
+async function advancedSearch(project,source,flags,signal,subset){
+  const paths=subset??S.files.filter(path=>!path.split("/").some(part=>part.startsWith("."))&&!isArtifact(path)&&!/(^|\/)(build|node_modules|\.git)\/|\.(pdf|png|jpe?g|bmp|gif|webp|zip|gz|woff2?|ttf|otf|ico|docx?|xlsx?|pptx?|mp4|mp3)$/i.test(path));
   const files=[];
   let next=0;
   async function read(){
     while(next<paths.length&&!signal.aborted){
       const path=paths[next++];
-      const content=S.editors.get(path)?.view.state.doc.toString()??
-        (await api('GET','/api/projects/'+enc(project)+'/files/'+enc(path))).content;
-      if(typeof content==='string')files.push([path,content]);
+      try{
+        const content=S.editors.get(path)?.view.state.doc.toString()??
+          (await api('GET','/api/projects/'+enc(project)+'/files/'+enc(path),null,signal)).content;
+        if(typeof content==='string')files.push([path,content]);
+      }catch(err){
+        // A binary upload or a concurrently removed file must not hide other matches.
+        if(err.status!==400&&err.status!==404)throw err;
+      }
     }
   }
   await Promise.all(Array.from({length:4},read));
@@ -4660,15 +4670,34 @@ async function projectSearch(query){
   status.textContent='…';
   try{
     let data;
+    let source=regex?query:query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const flags=sensitive?'gu':'giu';
     if(regex||word){
-      let source=regex?query:query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
       if(regex&&word){try{new RegExp(query,'u')}catch{throw Error(currentLang==='zh'?'正则表达式无效':'Invalid regular expression')}}
       if(word)source='(?<![\\p{L}\\p{N}\\p{M}_])(?:'+source+')(?![\\p{L}\\p{N}\\p{M}_])';
-      const flags=sensitive?'gu':'giu';
       try{new RegExp(source,flags)}catch{throw Error(currentLang==='zh'?'正则表达式无效':'Invalid regular expression')}
       data=await advancedSearch(project,source,flags,job.signal);
     }else{
-      data=await api('GET','/api/projects/'+enc(project)+'/search?q='+encodeURIComponent(query)+'&case='+Number(sensitive));
+      data=await api('GET','/api/projects/'+enc(project)+'/search?q='+encodeURIComponent(query)+'&case='+Number(sensitive),null,job.signal);
+      if(job.signal.aborted)return;
+      // The server searches saved files and returns only the first 300 characters.
+      // Replace those rows for live buffers and for matches outside the snippet.
+      const literal=new RegExp(source,sensitive?'u':'iu');
+      const refresh=new Set([...S.editors.keys()].filter(path=>S.files.includes(path)));
+      for(const [path,rows] of Object.entries(data.results)){
+        if(rows.some(row=>!literal.test(row.text)))refresh.add(path);
+      }
+      if(refresh.size){
+        const fresh=await advancedSearch(project,source,flags,job.signal,[...refresh]);
+        if(job.signal.aborted)return;
+        const results=Object.create(null);
+        let total=0;
+        for(const [path,rows] of [...Object.entries(fresh.results),...Object.entries(data.results).filter(([path])=>!refresh.has(path))]){
+          if(total<500)results[path]=rows.slice(0,500-total);
+          total+=rows.length;
+        }
+        data={results,total:Math.min(total,500),truncated:data.truncated||fresh.truncated||total>500};
+      }
     }
     if(!job.signal.aborted&&S.projectName===project)renderSearchResults(data,query,sensitive);
   }catch(err){
@@ -5242,6 +5271,7 @@ function selectGitSourcesOnly() {
 }
 
 // ── Diff pane helpers ──
+let diffRequest=0,gitLogRequest=0,diffCommit=null;
 
 /** Open the diff pane in the editor area, hiding the editor container. */
 function _openDiffPane() {
@@ -5251,6 +5281,8 @@ function _openDiffPane() {
 
 /** Close the diff pane and restore the editor container. */
 function closeDiffPane() {
+  diffRequest++;diffCommit=null;
+  document.getElementById("diff-content").replaceChildren();
   document.getElementById("diff-pane").classList.remove("open");
   document.getElementById("editor-container").style.display = "";
   document.querySelectorAll("#git-files .git-file").forEach((el) => el.classList.remove("active"));
@@ -5338,6 +5370,8 @@ async function showGitDiff(filePath, activeEl) {
   document.querySelectorAll("#git-files .git-file").forEach((el) => el.classList.remove("active"));
   if (activeEl) activeEl.classList.add("active");
 
+  const request=++diffRequest;
+  diffCommit=null;
   S._diffFilePath = filePath;
   document.getElementById("diff-title").textContent = filePath;
 
@@ -5351,6 +5385,7 @@ async function showGitDiff(filePath, activeEl) {
     );
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
+    if(request!==diffRequest)return;
 
     content.innerHTML = "";
 
@@ -5390,6 +5425,7 @@ async function showGitDiff(filePath, activeEl) {
       content.innerHTML = `<div class="diff-no-changes">${t("diff_no_changes")}</div>`;
     }
   } catch {
+    if(request!==diffRequest)return;
     content.innerHTML = `<div class="diff-no-changes" style="color:var(--red)">Failed to load diff</div>`;
   }
 }
@@ -5964,10 +6000,12 @@ function switchGitSubTab(tabName) {
 
 async function refreshGitLog() {
   if (!S.projectName) return;
+  const request=++gitLogRequest;
   const list = document.getElementById("git-log-list");
   list.innerHTML = "";
   try {
     const commits = await api("GET", `/api/projects/${enc(S.projectName)}/git/log`);
+    if(request!==gitLogRequest)return;
     if (!commits.length) {
       list.innerHTML = `<div class="git-log-empty">${t("no_commits")}</div>`;
       return;
@@ -5982,25 +6020,32 @@ async function refreshGitLog() {
       list.appendChild(entry);
     }
   } catch (err) {
+    if(request!==gitLogRequest)return;
     list.innerHTML = `<div class="git-log-empty">${escapeHtml(err.message)}</div>`;
   }
 }
 
 async function showCommitDiff(hash) {
   if (!S.projectName) return;
+  const request=++diffRequest;
+  S._diffFilePath=null;diffCommit=hash;
+  document.querySelectorAll("#git-files .git-file.active").forEach(el=>el.classList.remove("active"));
   _openDiffPane();
   document.getElementById("diff-title").textContent = hash;
   const content = document.getElementById("diff-content");
   content.innerHTML = `<div class="diff-no-changes">${t("loading")}</div>`;
   try {
     const resp = await workspaceFetch(`/api/projects/${enc(S.projectName)}/git/diff?commit=${encodeURIComponent(hash)}`);
+    if(!resp.ok)throw Error("HTTP "+resp.status);
     const text = await resp.text();
+    if(request!==diffRequest)return;
     if (!text.trim()) {
       content.innerHTML = `<div class="diff-no-changes">${t("empty_commit")}</div>`;
       return;
     }
     _renderDiffText(text, content);
   } catch (err) {
+    if(request!==diffRequest)return;
     content.innerHTML = `<div class="diff-no-changes">${escapeHtml(err.message)}</div>`;
   }
 }
@@ -7086,6 +7131,7 @@ document.getElementById("btn-git-add-worktree").onclick = addWorktreeDialog;
 document.querySelectorAll(".git-sub-tab").forEach(b => b.onclick = () => switchGitSubTab(b.dataset.gitTab));
 document.getElementById("btn-diff-close").onclick = closeDiffPane;
 document.getElementById("btn-diff-refresh").onclick = () => {
+  if(diffCommit)return showCommitDiff(diffCommit);
   if (S._diffFilePath) {
     const active = document.querySelector("#git-files .git-file.active");
     showGitDiff(S._diffFilePath, active);

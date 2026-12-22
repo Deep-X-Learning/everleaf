@@ -41,9 +41,9 @@ function stop(){
   message.hidden=false
   message.textContent=t('Link unavailable. Ask the project owner for a new link.','链接已失效或无法访问，请向项目所有者索取新链接。')
 }
-async function read(kind,file,params={}){
+async function read(kind,file,params={},signal=lifecycle.signal){
   if(stopped)throw Error()
-  const r=await fetch('/view/read',{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
+  const r=await fetch('/view/read',{signal,method:'POST',credentials:'omit',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({...params,token,kind,file})})
   if(stopped||(!r.ok&&kind!=='reader-build'))throw Error()
   return r
@@ -191,7 +191,7 @@ const editor=new EditorView({parent:$('#code'),extensions:[
  keymap.of(searchKeymap)
 ]})
 const tabs=new Set()
-let files=[],descending=false,byType=false,assetURL='',assetBlob,sourceId=0
+let files=[],descending=false,byType=false,assetURL='',assetBlob,sourceId=0,sourceReady=false
 const isAsset=file=>/\.(png|jpe?g|pdf)$/i.test(file)
 const fileIcon=file=>isAsset(file)?'image':/\.bib$/i.test(file)?'book':'doc'
 function compareFiles(a,b){
@@ -275,6 +275,7 @@ async function source(file,fromTree=false){
   tabs.delete(temporary);temporary=file
  }else if(temporary===file)temporary=''
  const id=++sourceId
+ sourceReady=false
  clearAsset()
  asset.scrollTop=0
  asset.hidden=!isAsset(file);$('#code').hidden=!asset.hidden
@@ -294,10 +295,12 @@ async function source(file,fromTree=false){
   const text=await (await read('source',file)).text()
   if(stopped||id!==sourceId)return
   editor.dispatch({filter:false,changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}})
+  sourceReady=true
   editor.scrollDOM.scrollTop=0
   renderOutline($('#outline'),editor.state.doc.toString(),{button,jump,node,t})
   editor.requestMeasure()
- }catch{notice(t('File unavailable','文件暂不可用'));check()}
+  return true
+ }catch{if(stopped||id!==sourceId)return;notice(t('File unavailable','文件暂不可用'));check()}
 }
 function sidebar(search){
  if($('aside').classList.contains('collapsed')){$('aside').classList.remove('collapsed');$('aside').hidden=true}
@@ -314,23 +317,46 @@ const searchTab=button($('#rail'),t('Search','搜索'),()=>sidebar(true),'find')
 fileTab.className='on'
 const input=$('#searchPane input')
 input.placeholder=t('Search all project files','搜索项目文件')
-input.onkeydown=async e=>{
- if(e.key!=='Enter'||!input.value.trim())return
- const q=input.value.toLowerCase(),results=$('#results')
+let searching
+const results=$('#results')
+function resetSearch(){
+ searching?.abort()
+ searching=null
  results.replaceChildren()
+ results.removeAttribute('aria-busy')
+}
+input.oninput=resetSearch
+lifecycle.signal.addEventListener('abort',resetSearch,{once:true})
+input.onkeydown=async e=>{
+ if(e.isComposing)return
+ if(e.key==='Escape'){input.value='';resetSearch();return}
+ if(e.key!=='Enter')return
+ resetSearch()
+ if(!input.value.trim())return
+ const query=input.value.toLowerCase()
+ const job=searching=new AbortController()
+ results.setAttribute('aria-busy','true')
+ let count=0
  try{
   for(const file of files){
    if(isAsset(file))continue
-   const text=await(await read('source',file)).text()
-   if(stopped||q!==input.value.toLowerCase())return
-   const line=text.split(/\r?\n/).findIndex(s=>s.toLowerCase().includes(q))
-   if(line>=0)button(results,file+': '+(line+1),async()=>{
-    await source(file)
-    if(selected===file&&editor.state.doc.lines>line)jump(editor.state.doc.line(line+1).from)
-   })
+   const text=await(await read('source',file,{},job.signal)).text()
+   if(job.signal.aborted||stopped)return
+   for(const [line,value] of text.split(/\r?\n/).entries()){
+    if(!value.toLowerCase().includes(query))continue
+    if(++count>500){node(results,'small',t('Showing the first 500 matches','仅显示前 500 条结果'));return}
+    button(results,file+': '+(line+1),async()=>{
+     if(await source(file)&&selected===file&&editor.state.doc.lines>line)jump(editor.state.doc.line(line+1).from)
+    })
+   }
   }
-  if(!results.childElementCount)results.textContent=t('No matches','无匹配结果')
- }catch{check()}
+  if(!count)results.textContent=t('No matches','无匹配结果')
+ }catch{
+  if(!job.signal.aborted&&!stopped){
+   node(results,'small',t('Search incomplete. Press Enter to retry.','搜索未完成，请按回车重试。'))
+   check()
+  }
+ }finally{if(searching===job)results.removeAttribute('aria-busy')}
 }
 splitPanels($('#filesPane'),t('Resize file tree','调整文件树高度'))
 for(const [id,label] of [['tree',t('File tree','文件树')],['outline',t('File outline','文件大纲')]]){
@@ -507,7 +533,7 @@ const layouts=()=>[
 ]
 const fileMenu=()=>[
  ...(blob?[[t('Download as PDF','下载 PDF'),()=>download.click()]]:[]),
- ...(selected&&(!isAsset(selected)||assetBlob)?[[t('Download current file','下载当前文件'),()=>save(assetBlob||new Blob([editor.state.doc.toString()]),selected.split('/').pop())]]:[]),
+ ...(selected&&(sourceReady||assetBlob)?[[t('Download current file','下载当前文件'),()=>save(assetBlob||new Blob([editor.state.doc.toString()]),selected.split('/').pop())]]:[]),
  [t('Refresh project','刷新项目'),()=>location.reload()]
 ]
 const help=()=>notice(t('View only. Contact the project owner to request edit access.','当前为只读模式，如需编辑请联系项目所有者。'))
@@ -558,14 +584,13 @@ try{
   onLog:lines=>messages(lines,data.main,files),
   jump:async(file,line)=>{
    if(innerWidth<=850||!$('#editor').clientWidth)layout(innerWidth<=850?'code':'split')
-   await source(file)
-   if(selected===file&&line>0&&line<=editor.state.doc.lines)jump(editor.state.doc.line(line).from)
+   if(await source(file)&&selected===file&&line>0&&line<=editor.state.doc.lines)jump(editor.state.doc.line(line).from)
   },
   scope:'guest',settings:()=>settings('compiler'),request:params=>read('reader-build',params.file,params),display:loadPDF})
- const settings=readerSettings({build,t,node,icon,button,files:data,read,openFile:async(file,line)=>{layout('code');await source(file);if(selected===file&&line>0&&line<=editor.state.doc.lines)jump(editor.state.doc.line(line).from)},apply:applyPreferences})
+ const settings=readerSettings({build,t,node,icon,button,files:data,read,openFile:async(file,line)=>{layout('code');if(await source(file)&&selected===file&&line>0&&line<=editor.state.doc.lines)jump(editor.state.doc.line(line).from)},apply:applyPreferences})
  button($('#rail'),t('Settings','设置'),settings,'settings').id='btn-settings'
  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(!stopped)applyPreferences(prefs)})
- readerMenus({node,button,icon,t,editor,find,files:()=>files.filter(f=>!isAsset(f)),current:()=>selected,downloadRows:()=>fileMenu().slice(0,-1),settings})
+ readerMenus({node,button,icon,t,editor,find,files:()=>files.filter(f=>!isAsset(f)),current:()=>sourceReady?selected:null,downloadRows:()=>fileMenu().slice(0,-1),settings})
  $('strong').textContent=data.title
  document.title=data.title+' - Everleaf'
  $('header').hidden=$('main').hidden=false;message.hidden=true
@@ -605,7 +630,7 @@ async function locate(forward,event){
  try{
   if(!doc||!preview.children.length)throw Error()
   if(forward){
-   if(!selected.endsWith('.tex'))return notice(t('Open a .tex source file first.','请先打开 .tex 源文件。'))
+   if(!sourceReady||!selected.endsWith('.tex'))return notice(t('Open a .tex source file first.','请先打开 .tex 源文件。'))
    const line=sourceLine(editor)
    const result=await build.locate('forward',{file:selected,line},async()=> (await read('forward',selected,{line})).json())
    if(stopped||doc!==pdf||ticket!==requestId||fileId!==sourceId)return
@@ -624,7 +649,7 @@ async function locate(forward,event){
    const {file,line}=await build.locate('inverse',point,async()=> (await read('inverse',undefined,point)).json())
    if(stopped||doc!==pdf||ticket!==requestId||fileId!==sourceId||!files.includes(file))return
    if(innerWidth<=850||$('main').dataset.layout==='pdf')layout(innerWidth<=850?'code':'split')
-   if(selected!==file)await source(file)
+   if((selected!==file||!sourceReady)&&!await source(file))return
    if(stopped||ticket!==requestId||selected!==file)return
    const pos=sourcePosition(editor.state.doc,line,text)
    jump(pos)

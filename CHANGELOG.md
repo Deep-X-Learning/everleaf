@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Include open editor buffers and show matches deep in long lines in project search. Cancel pending searches when the query changes.
+- Show each matching line in guest search and wait for source loading before enabling file actions.
+- Ignore stale Git history and diff responses, and refresh the currently selected commit.
+
 - Keep file restrictions and context settings with unsent AI drafts when reopening the sidebar.
 - Track unsent comment locations through editor changes and process review actions in order.
 - Store open tabs and expanded folders per workspace and project. Older unscoped layout preferences are ignored.

@@ -243,7 +243,7 @@ const [, , tmp, port] = process.argv;
       await route.continue();
     });
     await page.locator('.upload-drop input').first().setInputFiles(
-      ['upload.txt','test-folder'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('sample')})));
+      ['upload.tex','test-folder'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('x'.repeat(400)+' searchNeedle\nsecond searchNeedle')})));
     await page.click('.upload-submit');
     await page.locator('#af-error').filter({hasText:'test-folder'}).waitFor({timeout:4000});
     assert.equal(sent.length,0);
@@ -251,9 +251,60 @@ const [, , tmp, port] = process.argv;
     await page.click('.upload-submit');
     await modal.waitFor({state:'hidden',timeout:6000});
     assert.equal(sent.length,1);
-    await fileRow('upload.txt').waitFor();
+    await fileRow('upload.tex').waitFor();
     await page.unroute('**/new-asset/**');
     console.log('PASS folder collision blocks the full upload before any write and retry succeeds');
+    {
+      await page.evaluate(()=>document.getElementById('tab-search').click());
+      const search=page.locator('#project-search-input');
+      await search.fill('searchNeedle');
+      await search.press('Enter');
+      await page.locator('#search-results mark').first().waitFor({timeout:5000});
+      assert.deepEqual(await page.locator('#search-results mark').allTextContents(),['searchNeedle','searchNeedle']);
+      // Simulate a disk search that has not yet observed the active editor's changes.
+      await page.route('**/search?*',route=>route.fulfill({json:{results:{},total:0}}));
+      await search.fill('immediate export test');
+      await search.press('Enter');
+      await page.locator('#search-results mark').filter({hasText:'immediate export test'}).first().waitFor({timeout:5000});
+      await page.unroute('**/search?*');
+      await search.press('Escape');
+      assert.equal(await page.locator('#search-results mark').count(),0);
+      await page.evaluate(()=>document.getElementById('tab-files').click());
+      console.log('PASS search uses open buffers and shows matches beyond column 300');
+    }
+    {
+      const calls=[];
+      let release;
+      const delay=new Promise(resolve=>{release=resolve});
+      await page.route('**/git/log',route=>route.fulfill({json:['aaa','bbb'].map(hash=>({
+        hash,author:'Example',message:hash,date:'2026-01-01'
+      }))}));
+      await page.route('**/git/diff?commit=*',async route=>{
+        const hash=new URL(route.request().url()).searchParams.get('commit');
+        calls.push(hash);
+        if(hash==='aaa')await delay;
+        await route.fulfill({body:'@@ -1 +1 @@\n-old\n+'+hash});
+      });
+      const clickHidden=selector=>page.locator(selector).first().evaluate(el=>el.click(),undefined,{timeout:4000});
+      await clickHidden('#git-tab-history');
+      await clickHidden('.git-log-entry');
+      await clickHidden('.git-log-entry:last-child');
+      await page.waitForFunction(()=>document.querySelector('#diff-content').textContent.includes('bbb'),null,{timeout:4000});
+      const finished=page.waitForResponse('**/git/diff?commit=aaa');
+      release();
+      await (await finished).finished();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.match(await page.locator('#diff-content').textContent(),/bbb/);
+      const refreshed=page.waitForResponse('**/git/diff?commit=bbb',{timeout:4000});
+      await clickHidden('#btn-diff-refresh');
+      await refreshed;
+      assert.deepEqual(calls,['aaa','bbb','bbb']);
+      await clickHidden('#btn-diff-close');
+      await clickHidden('#git-tab-changes');
+      await page.unroute('**/git/log');
+      await page.unroute('**/git/diff?commit=*');
+      console.log('PASS Git diff ignores late commits and refreshes the selected commit');
+    }
     let versionPolls=0;
     await page.route('**/versions?*',async route=>{
       versionPolls++;
@@ -534,6 +585,43 @@ const [, , tmp, port] = process.argv;
     const status = (code) =>
       post(guest, '/view/read', { token: viewerToken, kind: 'status' }, code);
     await status(204);
+    {
+      const viewer=await b.newPage({ignoreHTTPSErrors:true,viewport:{width:1440,height:860}});
+      viewer.setDefaultTimeout(6000);
+      await viewer.goto(base+'/view#'+viewerToken);
+      await viewer.locator('#code .cm-content').filter({hasText:'immediate export test'}).waitFor();
+      await viewer.locator('#rail button[title="Search"]').click();
+      const input=viewer.locator('#searchPane input');
+      await input.fill('searchNeedle');
+      await input.press('Enter');
+      await viewer.locator('#results button').nth(1).waitFor();
+      assert.deepEqual(await viewer.locator('#results button').allTextContents(),['upload.tex: 1','upload.tex: 2']);
+      await input.fill('changed');
+      assert.equal(await viewer.locator('#results button').count(),0);
+      await input.press('Escape');
+      assert.equal(await input.inputValue(),'');
+      await viewer.locator('#rail button[title="File tree"]').click();
+      let releaseSource;
+      const blocked=new Promise(resolve=>{releaseSource=resolve});
+      await viewer.route('**/view/read',async route=>{
+        if(route.request().postDataJSON().kind==='source')await blocked;
+        await route.continue();
+      });
+      const loading=viewer.waitForRequest(req=>req.url().endsWith('/view/read')&&req.postDataJSON().kind==='source');
+      await viewer.locator('#tree button[title="upload.tex"]').click();
+      await loading;
+      const menu=viewer.locator('#menus button').filter({hasText:'File'}).first();
+      await menu.click();
+      const count=viewer.locator('.reader-menu button').filter({hasText:'Word count'});
+      assert.ok(await count.isDisabled());
+      await menu.click();
+      releaseSource();
+      await viewer.locator('#code .cm-content').filter({hasText:'searchNeedle'}).waitFor();
+      await menu.click();
+      assert.ok(await count.isEnabled());
+      await viewer.close();
+      console.log('PASS guest search shows each matching line and file actions wait for the selected source');
+    }
     const join = (code) => post(member, '/account/teams/join', { token: linkToken }, code);
     await join(200);
     const role = async (expected) => {
