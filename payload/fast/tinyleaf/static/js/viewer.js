@@ -262,8 +262,8 @@ function drawTree(){
   }
  }
 }
-function jump(pos){
- editor.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})})
+function jump(pos,head=pos){
+ editor.dispatch({selection:{anchor:pos,head},effects:EditorView.scrollIntoView(pos,{y:'center'})})
  editor.focus()
  if(innerWidth<=850){$('aside').hidden=true;fileTab.classList.remove('on');searchTab.classList.remove('on')}
 }
@@ -333,7 +333,7 @@ input.onkeydown=async e=>{
  if(e.key!=='Enter')return
  resetSearch()
  if(!input.value.trim())return
- const query=input.value.toLowerCase()
+ const query=new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'iu')
  const job=searching=new AbortController()
  results.setAttribute('aria-busy','true')
  let count=0
@@ -343,10 +343,15 @@ input.onkeydown=async e=>{
    const text=await(await read('source',file,{},job.signal)).text()
    if(job.signal.aborted||stopped)return
    for(const [line,value] of text.split(/\r?\n/).entries()){
-    if(!value.toLowerCase().includes(query))continue
+    const hit=query.exec(value)
+    if(!hit)continue
+    const column=hit.index,matched=hit[0]
     if(++count>500){node(results,'small',t('Showing the first 500 matches','仅显示前 500 条结果'));return}
     button(results,file+': '+(line+1),async()=>{
-     if(await source(file)&&selected===file&&editor.state.doc.lines>line)jump(editor.state.doc.line(line+1).from)
+     if(!await source(file)||selected!==file||job.signal.aborted)return
+     const target=editor.state.doc.lines>line?editor.state.doc.line(line+1):null
+     if(!target||!target.text.startsWith(matched,column))return notice(t('Search result changed. Search again.','搜索结果已变化，请重新搜索。'))
+     jump(target.from+column,target.from+column+matched.length)
     })
    }
   }

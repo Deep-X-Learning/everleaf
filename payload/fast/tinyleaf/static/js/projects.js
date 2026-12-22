@@ -4744,7 +4744,7 @@ function renderSearchResults(data, query, caseSensitive) {
   if (data.truncated) summary += " — " + t("results_truncated").replace("{n}", 500);
   statusEl.textContent = summary;
 
-  const flags = caseSensitive ? "g" : "gi";
+  const flags = caseSensitive ? "gu" : "giu";
   const highlightRe = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
 
   let html = "";
@@ -4763,7 +4763,7 @@ function renderSearchResults(data, query, caseSensitive) {
       const ranges=m.ranges??Array.from(m.text.matchAll(highlightRe),hit=>[hit.index,hit.index+hit[0].length]);
       for (const [from,to] of ranges) {
         if (from > last) parts.push(escapeHtml(m.text.slice(last, from)));
-        parts.push('<mark>'+escapeHtml(m.text.slice(from,to))+'</mark>');
+        parts.push('<mark data-column="'+((m.offset??0)+from)+'">'+escapeHtml(m.text.slice(from,to))+'</mark>');
         last = to;
       }
       if (last < m.text.length) parts.push(escapeHtml(m.text.slice(last)));
@@ -4776,7 +4776,7 @@ function renderSearchResults(data, query, caseSensitive) {
   resultsEl.innerHTML = html;
 }
 
-async function openFileAtLine(filePath, lineNum, text) {
+async function openFileAtLine(filePath, lineNum, text, hit) {
   if (filePath !== S.currentFile) await openFile(filePath);
   // PDFs and images open in the preview pane and keep the previous editor
   // active; only jump when the requested file is the active editor tab.
@@ -4785,9 +4785,19 @@ async function openFileAtLine(filePath, lineNum, text) {
     // at the requested line.
     S._deepLinkJumpUntil = Date.now() + 1200;
     const doc = S.editorView.state.doc;
-    const pos = sourcePosition(doc, Math.min(lineNum,doc.lines), text);
+    let pos = sourcePosition(doc, Math.min(lineNum,doc.lines), text);
+    let head=pos;
+    if(hit){
+      const line=lineNum<=doc.lines?doc.line(lineNum):null;
+      if(!line||!line.text.startsWith(hit.text,hit.column)){
+        showToast(currentLang==='zh'?'搜索结果已变化，请重新搜索。':'Search result changed. Search again.','warn');
+        return;
+      }
+      pos=line.from+hit.column;
+      head=pos+hit.text.length;
+    }
     S.editorView.dispatch({
-      selection: { anchor: pos },
+      selection: { anchor: pos, head },
       effects: EditorView.scrollIntoView(pos, { y: "center" })
     });
     S.editorView.focus();
@@ -7214,7 +7224,12 @@ document.getElementById("search-results").addEventListener("click", (e) => {
   const header = e.target.closest(".search-file-header[data-toggle]");
   if (header) { const body = header.nextElementSibling; body.style.display = body.style.display === "none" ? "" : "none"; return; }
   const match = e.target.closest(".search-match[data-file]");
-  if (match) openFileAtLine(match.dataset.file, parseInt(match.dataset.line, 10));
+  if(match){
+    const mark=e.target.closest('mark')||match.querySelector('mark');
+    const hit=mark&&{column:Number(mark.dataset.column),text:mark.textContent};
+    openFileAtLine(match.dataset.file,Number(match.dataset.line),undefined,hit)
+      .catch(err=>{if(match.isConnected)showToast(err.message,'error')});
+  }
 });
 document.getElementById("btn-log-toggle").onclick = toggleLog;
 document.getElementById("btn-log-copy").addEventListener("click", (e) => { e.stopPropagation(); copyLog(); });
@@ -8428,10 +8443,18 @@ function enterDesk() {
     timeline.oncancel=e=>{if(restoring)e.preventDefault();else if(!popup.hidden){e.preventDefault();popup.hidden=true}};
     rows.onscroll=()=>popup.hidden=true;
     let current,detail,labelsOnly=false,limit=80,signature='',refreshId=0,detailId=0,interval,follow=true;
+    function clearVersion(){
+      restore.hidden=restore.disabled=true;
+      detail=null;files.value='';
+      tree.replaceChildren();stats.replaceChildren();caption.textContent='';
+      preview.textContent=tr('Loading…','加载中…');
+    }
     function filter(labels){
+      clearVersion();rows.replaceChildren();live.hidden=true;
       popup.hidden=true;mode.value='diff';labelsOnly=labels;current=null;detail=null;detailId++;restore.disabled=true;follow=true;signature='';limit=80;refreshVersions();
     }
     function selectVersion(entry){
+      if(current?.id!==entry.id)clearVersion();
       current=entry;
       for(const b of rows.querySelectorAll('[data-version]'))b.classList.toggle('current',Number(b.dataset.version)===entry.id);
       const path=entry.changed.includes(S.currentFile)?S.currentFile:entry.changed.find(p=>/\.(tex|bib)$/i.test(p))||entry.changed[0];
@@ -8440,14 +8463,25 @@ function enterDesk() {
     async function showVersion(path){
       if(!current)return;
       const ticket=++detailId;
-      restore.disabled=true;detail=null;files.value=path;
+      // The initial snapshot can be empty, e.g. before the first source is added.
+      if(!path&&!current.changed.length){
+        clearVersion();
+        preview.textContent=tr('No files in this version.','此版本没有文件。');
+        return;
+      }
+      restore.hidden=restore.disabled=true;
+      if(detail?.path!==path||!detail||detail.mode!==mode.value){
+        preview.textContent=tr('Loading…','加载中…');
+        stats.replaceChildren();caption.textContent='';
+      }
+      detail=null;files.value=path;
       const query=new URLSearchParams({latest:mode.value==='latest'?'1':'0'});
       if(path)query.set('file',path);
       try{
         const data=await api('GET',endpoint+'/'+current.id+'?'+query,null,AbortSignal.timeout(30000));
         if(ticket!==detailId||!timeline.open)return;
         
-        detail=data;
+        detail={...data,mode:mode.value};
         files.value=data.path;
         restore.disabled=data.current||data.text===null||viewing||!!team.room();
         restore.hidden=restore.disabled;
@@ -8455,7 +8489,13 @@ function enterDesk() {
         add('strong',caption,'',shortDate(current.time).replace(', ',' · ')+(mode.value==='latest'?tr(' → Latest',' → 最新'):''));
         caption.title=prettyTime(current.time);
         drawTree(data);drawDocument(data);
-      }catch(e){if(ticket===detailId){preview.textContent=e.message;tree.replaceChildren();stats.textContent='';caption.textContent=''}}
+      }catch(e){
+        if(ticket!==detailId||!timeline.open)return;
+        clearVersion();
+        files.value=path;
+        preview.textContent=e.message+' ';
+        action(preview,'','Retry','重试',()=>showVersion(path));
+      }
     }
 
     async function restoreVersion(){
@@ -8559,14 +8599,24 @@ function enterDesk() {
           current=keep;rows.querySelector('[data-version="'+keep.id+'"]').classList.add('current');
           showVersion(files.value);rows.scrollTop=scroll;
         }else{follow=true;selectVersion(data.versions[0]);rows.scrollTop=0}
-      }catch(e){if(ticket===refreshId){live.hidden=false;live.textContent=e.message}}
+      }catch(e){
+        if(ticket===refreshId&&timeline.open){
+          live.hidden=false;live.textContent=e.message;
+          if(!signature){
+            preview.replaceChildren();
+            action(preview,'','Retry','重试',refreshVersions);
+          }
+        }
+      }
       finally{if(refreshing===ticket)refreshing=0}
     }
     async function openHistory(){
-      if(timeline.open)return;
+      if(timeline.open||opts.signal.aborted||S.projectName!==historyProject)return;
+      const epoch=projectEpoch;
       if(team.room()?.access!=='view'&&S.modified.size){
         try{for(const file of [...S.modified])await saveCurrentFile(false,file)}catch(e){showToast(e.message,'error');return}
       }
+      if(timeline.open||opts.signal.aborted||epoch!==projectEpoch)return;
       projectName.textContent=projectTitle.textContent;popup.hidden=true;
       timeline.showModal();timeline.setAttribute('aria-label',tr('Version history','版本历史'));
       mode.value='diff';filter(false);interval=setInterval(()=>{if(!refreshing&&!restoring&&!document.hidden)refreshVersions()},2000);

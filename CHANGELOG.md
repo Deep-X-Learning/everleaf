@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Select the matched text when opening a search result in the editor or guest viewer, including matches deep in long lines.
+- Clear stale history previews and restore controls when switching filters. Retry failed version lists and file previews without leaving history.
+- Show an empty initial revision without requesting a nonexistent file.
+
 - Include unsaved editor text when downloading a modified source from the file tree.
 - Move unsent review drafts with renamed files and folders. Keep the draft available to copy after deletion.
 - Require reattaching sources after a local rename or deletion so a replacement file cannot be sent by mistake.

@@ -250,6 +250,15 @@ const [, , tmp, port] = process.argv;
     require('node:child_process').execFileSync('python3', ['-c',
       'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert any(b"% immediate export test" in z.read(n) for n in z.namelist() if n.endswith(".tex"))', archive]);
     console.log('PASS ZIP includes the last edit before autosave');
+    const expectSearchSelection=async (target,selector)=>{
+      await target.waitForFunction(async selector=>{
+        const {EditorView}=await import('/vendor/cm-view.js');
+        const el=document.querySelector(selector);
+        const state=el&&EditorView.findFromDOM(el)?.state;
+        const match=state?.selection.main;
+        return match?.from===401&&state.sliceDoc(match.from,match.to)==='searchNeedle';
+      },selector,{timeout:5000});
+    };
     const editor = page.locator('.editor-tab-pane.active .cm-content');
     const oldEditor = await editor.elementHandle();
     await page.route('**/sync', async route => {
@@ -391,6 +400,11 @@ const [, , tmp, port] = process.argv;
       await search.press('Enter');
       await page.locator('#search-results mark').first().waitFor({timeout:5000});
       assert.deepEqual(await page.locator('#search-results mark').allTextContents(),['searchNeedle','searchNeedle']);
+      await page.locator('#search-results mark').first().evaluate(mark=>mark.click());
+      await expectSearchSelection(page,'.editor-tab-pane.active .cm-content');
+      await page.locator('.editor-tab[title="main.tex"]').first().evaluate(el=>el.click(),undefined,{timeout:4000});
+      await page.locator('.editor-tab-pane.active .cm-content').filter({hasText:'immediate export test'}).waitFor();
+      console.log('PASS project search selects the actual match beyond column 300');
       // Simulate a disk search that has not yet observed the active editor's changes.
       await page.route('**/search?*',route=>route.fulfill({json:{results:{},total:0}}));
       await search.fill('immediate export test');
@@ -444,8 +458,43 @@ const [, , tmp, port] = process.argv;
     await page.locator('.desk-action.clock').first().click();
     await page.locator('.version-window .vfile').first().waitFor({timeout:6000});
     assert.equal(versionPolls,1);
-    await page.locator('.version-window .back').click();
     await page.unroute('**/versions?*');
+    {
+      let fail=true;
+      await page.route('**/versions?*',async route=>{
+        if(fail)return route.fulfill({status:503,json:{error:'History unavailable'}});
+        await route.continue();
+      });
+      await page.locator('.version-tabs button').last().click();
+      const retry=page.locator('.version-preview button').filter({hasText:'Retry'});
+      await retry.waitFor({timeout:4000});
+      assert.equal(await page.locator('.version-window .version-row,.version-window .vfile,.version-window .vline').count(),0);
+      assert.equal(await page.locator('.version-window .restore').isVisible(),false);
+      fail=false;
+      await retry.click();
+      await page.locator('.version-window .vfile').first().waitFor({timeout:5000});
+      await page.unroute('**/versions?*');
+      await page.route('**/versions/*?*',route=>route.fulfill({status:503,json:{error:'Version unavailable'}}));
+      await page.locator('.version-window .vfile').first().click();
+      await retry.waitFor({timeout:4000});
+      await page.unroute('**/versions/*?*');
+      await retry.click();
+      await page.locator('.version-window .vfile').first().waitFor({timeout:5000});
+      console.log('PASS history filter clears stale controls and both list and file errors can be retried');
+      let detailReads=0;
+      await page.route('**/versions/*?*',route=>{detailReads++;return route.abort()});
+      await page.route('**/versions?*',route=>route.fulfill({json:{
+        latest:[1,1700000000],versions:[{id:1,time:1700000000,label:'',changed:[]}],more:false
+      }}));
+      await page.locator('.version-tabs button').first().click();
+      await page.locator('.version-preview').filter({hasText:'No files in this version.'}).waitFor({timeout:4000});
+      assert.equal(detailReads,0);
+      assert.equal(await page.locator('.version-window .restore').isVisible(),false);
+      await page.unroute('**/versions?*');
+      await page.unroute('**/versions/*?*');
+      console.log('PASS empty initial history does not request a nonexistent file');
+    }
+    await page.locator('.version-window .back').click();
     console.log('PASS history loads even when the server takes longer than the poll interval');
     {
       let reviewPolls=0,activeWrites=0,peakWrites=0;
@@ -791,6 +840,9 @@ const [, , tmp, port] = process.argv;
       await input.press('Enter');
       await viewer.locator('#results button').nth(1).waitFor();
       assert.deepEqual(await viewer.locator('#results button').allTextContents(),['upload.tex: 1','upload.tex: 2']);
+      await viewer.locator('#results button').first().click();
+      await expectSearchSelection(viewer,'#code .cm-content');
+      console.log('PASS viewer search selects the actual match beyond column 300');
       await input.fill('changed');
       assert.equal(await viewer.locator('#results button').count(),0);
       await input.press('Escape');
