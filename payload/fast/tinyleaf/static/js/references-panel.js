@@ -7,7 +7,7 @@ export function entries(source,file){
   for(;offset<m.index;offset++)if(source[offset]==='\n')line++;
   const fields=Object.create(null),end=m[2]==='('?')':'}';
   let i=start.lastIndex,complete=false;
-  while(i<source.length){
+  record: while(i<source.length){
    while(/[\s,]/.test(source[i]))i++;
    if(source[i]==='%'){while(i<source.length&&source[i]!=='\n')i++;continue}
    if(source[i]===end){complete=true;start.lastIndex=i+1;break}
@@ -32,10 +32,12 @@ export function entries(source,file){
     }else{
      const begin=i;
      while(i<source.length&&!/[\s,#})]/.test(source[i]))i++;
+     if(i===begin)break record;
      value+=source.slice(begin,i);
     }
     while(/\s/.test(source[i]))i++;
    }while(source[i]==='#');
+   if(![end,',','%'].includes(source[i]))break;
    fields[k]=value.trim();
   }
   const clean=s=>(s||'').replace(/[{}]/g,'').replace(/\\([&%#$ _])/g,'$1').replace(/[~\s]+/g,' ').trim();
@@ -46,6 +48,11 @@ export function entries(source,file){
    author:authors.length>2?authors[0]+' et al.':authors.join(' & '),year:(fields.year||fields.date||'').match(/\d{4}/)?.[0]||'',doi:fields.doi||''});
  }
  return refs;
+}
+
+export function importRecords(source,file){
+ const records=entries(source,file);
+ return source.includes('\0')||records.some(r=>!r.raw)?[]:records;
 }
 
 function bibRecord(work){
@@ -75,7 +82,9 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
  const list=make(body,'div','','reference-list');
  body.append(actions);
  const selected=new Set(),groups=new Map(),project=S.projectName;
- let external=false,term='',query='',request,generation=0,files=[],loaded=false;
+ let external=false,term='',query='',request,generation=0,files=[],loaded=false,syncForm=null,failed=false;
+ const current=()=>d.isConnected&&project===S.projectName;
+ const changedFile=()=>Error(tr('Bibliography changed. Check the file and try again.','文献文件已变更，请核对后重试。'));
  const label=(el,text)=>{el.title=text;el.setAttribute('aria-label',text)};
  const icon=(b,path)=>{b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>'};
  const searchPath='M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-2 4 7 7';
@@ -89,12 +98,14 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
   if(!await everConfirm(tr('Delete these references from the bibliography?','从文献库删除所选条目？')+'\n'+keys(),tr('Delete references','删除文献'),{danger:true}))return;
   const edits=new Map();
   for(const file of new Set(chosen.map(r=>r.file))){
+   if(!current()||!canEdit())return;
    await openFile(file);
    const view=S.editors.get(file)?.view;
    if(!view||!d.isConnected||!canEdit()||project!==S.projectName)return;
    edits.set(file,{view,changes:[]});
   }
   for(const [file,{view,changes}] of edits){
+   if(S.editors.get(file)?.view!==view||view.state.readOnly)throw changedFile();
    const current=entries(view.state.doc.toString(),file);
    for(const ref of chosen.filter(r=>r.file===file)){
     const matches=current.filter(r=>r.raw===ref.raw);
@@ -105,27 +116,45 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
    }
   }
   for(const {view,changes} of edits.values())view.dispatch({changes:changes.sort((a,b)=>a.from-b.from),userEvent:'delete'});
-  try{for(const file of edits.keys())await saveCurrentFile(true,file)}
+  try{for(const [file,{view}] of edits){
+   if(project!==S.projectName||S.editors.get(file)?.view!==view||!canEdit()||await saveCurrentFile(true,file)===false)throw changedFile();
+  }}
   finally{await load()}
   await fetchProjectSymbols();
  },'ref-delete');
  summary.insertBefore(remove,clear);
  label(remove,tr('Delete references','删除参考文献'));icon(remove,'M5 6h14M10 4h4M7 6v14h10V6M10 9v8m4-8v8');
  async function load(){
+  if(!current())return;
   const ticket=++generation;
+  const valid=()=>current()&&ticket===generation;
   try{
    await refreshFiles();
+   if(!valid())return;
    const paths=S.files.filter(f=>/\.bib$/i.test(f)&&!f.startsWith('build/')).sort();
-   const results=[];
+   const results=new Map();
    for(const file of paths){
-    if(!d.isConnected||ticket!==generation)return;
-    const content=S.editors.get(file)?.view.state.doc.toString()??(await api('GET','/api/projects/'+enc(project)+'/files/'+enc(file))).content;
-    results.push([file,entries(content,file)]);
+    if(!S.editors.get(file)?.view){
+     const data=await api('GET','/api/projects/'+enc(project)+'/files/'+enc(file),null,AbortSignal.timeout(30000));
+     if(!valid())return;
+     results.set(file,data.content);
+    }
    }
-   if(ticket!==generation||!d.isConnected)return;
-   files=paths;groups.clear();for(const [file,refs] of results)groups.set(file,refs);
-   loaded=true;selected.clear();if(!external)render();
-  }catch(e){error.textContent=e.message}
+   // Read open documents together after network requests so local edits win.
+   const snapshot=paths.map(file=>{
+    const content=S.editors.get(file)?.view.state.doc.toString()??results.get(file);
+    if(typeof content!=='string')throw changedFile();
+    return [file,entries(content,file)];
+   });
+   files=paths;groups.clear();for(const [file,refs] of snapshot)groups.set(file,refs);
+   loaded=true;failed=false;selected.clear();
+   if(syncForm)syncForm();else if(!external)render();
+   return true;
+  }catch(e){
+   if(!valid())return;
+   failed=true;error.textContent=e.message;
+   if(!syncForm&&!external)render();
+  }
  }
  const filters=make(tools,'div','','ref-filters');
  const mode=make(filters,'select');label(mode,tr('Search field','搜索字段'));
@@ -165,7 +194,7 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
  run.onclick=searchOnline;
  author.oninput=year.oninput=mode.onchange=changed;
  function switchTo(search){
-  cancelSearch();external=search;tools.classList.toggle('online',search);filters.hidden=!search;
+  syncForm=null;cancelSearch();external=search;tools.classList.toggle('online',search);filters.hidden=!search;
   for(const b of [local,remote]){b.role='tab';b.setAttribute('aria-selected',String(b===(search?remote:local)))}
   input.value=search?query:term;
   label(input,search?tr('Search Crossref','搜索 Crossref'):tr('Filter project references','筛选项目文献'));
@@ -209,7 +238,8 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
   }
   all.onchange=()=>{selected.clear();if(all.checked)visible.forEach(r=>selected.add(r));render()};
   update();
-  if(!visible.length)make(list,'p',!loaded?tr('Loading…','正在加载…'):tr('No references found','未找到参考文献'),'ref-info');
+  if(failed)action(list,tr('Retry loading references','重新加载文献'),load);
+  else if(!visible.length)make(list,'p',!loaded?tr('Loading…','正在加载…'):tr('No references found','未找到参考文献'),'ref-info');
  }
  function keys(){return [...new Set([...selected].map(r=>r.key))].join(',')}
  action(actions,tr('Copy keys','复制引用键'),()=>copy(keys()));
@@ -226,37 +256,48 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
   const form=make(list,'div','','ref-form');
   make(form,'strong',tr('Add references','添加参考文献'));
   const file=make(form,'select');label(file,tr('Bibliography file','文献文件'));
-  for(const name of files)file.add(new Option(name,name));
-  if(files.includes(main))file.value=main;
-  if(!files.length)file.add(new Option('references.bib','references.bib'));
+  syncForm=()=>{
+   const previous=loaded?file.value:'';
+   file.replaceChildren();
+   for(const name of files)file.add(new Option(name,name));
+   if(files.includes(previous))file.value=previous;
+   else if(files.includes(main))file.value=main;
+   if(!files.length)file.add(new Option('references.bib','references.bib'));
+  };
+  if(loaded)syncForm();
   const raw=make(form,'textarea');raw.rows=9;raw.placeholder=tr('Paste BibTeX here','在此粘贴 BibTeX');raw.value=text;
   action(form,tr('Add to project','添加到项目'),async()=>{
-   if(!canEdit()||!loaded||project!==S.projectName)return;
-   const path=file.value,contents=raw.value.trim(),added=entries(contents,path);
-   if(!added.length||!/[})]$/.test(contents))throw Error(tr('Enter a complete BibTeX record.','请输入完整的 BibTeX 条目。'));
-   const seen=new Set(Array.from(groups.values()).flat().map(r=>r.key));
-   for(const r of added){
-    if(seen.has(r.key))throw Error(tr('Duplicate key: ','重复引用键：')+r.key);
-    seen.add(r.key);
-   }
-   if(files.includes(path)){
-    await openFile(path);
-    const view=S.editors.get(path)?.view;
-    if(!view||!d.isConnected||!canEdit())return;
-    const existing=view.state.doc.toString();
-    if(entries(existing,path).some(r=>added.some(a=>a.key===r.key)))throw Error(tr('Duplicate key','重复引用键'));
-    view.dispatch({changes:{from:view.state.doc.length,insert:(existing.trim()?'\n\n':'')+contents+'\n'},userEvent:'input'});
-    await saveCurrentFile(true,path);
-   }else{
-    await refreshFiles();
-    if(S.files.includes(path))throw Error(tr('File already exists. Reopen References.','文件已存在，请重新打开参考文献面板。'));
-    if(!d.isConnected||!canEdit()||project!==S.projectName)return;
-    await createBibliography(path,contents+'\n');
-    await refreshFiles();
-   }
-   if(!d.isConnected||project!==S.projectName)return;
-   term='';await fetchProjectSymbols();
-   if(d.isConnected){switchTo(false);await load()}
+   const active=()=>current()&&form.isConnected&&canEdit();
+   if(!active())return;
+   const previous=file.value,existed=files.includes(previous),contents=raw.value.trim();
+   const added=importRecords(contents,previous);
+   if(!added.length)throw Error(tr('Enter a complete BibTeX record.','请输入完整的 BibTeX 条目。'));
+   raw.readOnly=file.disabled=true;
+   try{
+    if(!await load()||!active())return;
+    const path=file.value;
+    if(previous&&(path!==previous||existed!==files.includes(path)))throw changedFile();
+    const seen=new Set(Array.from(groups.values()).flat().map(r=>r.key));
+    for(const r of added){
+     if(seen.has(r.key))throw Error(tr('Duplicate key: ','重复引用键：')+r.key);
+     seen.add(r.key);
+    }
+    if(files.includes(path)){
+     await openFile(path);
+     const view=S.editors.get(path)?.view;
+     if(!active())return;
+     if(!view||view.state.readOnly||!S.files.includes(path))throw changedFile();
+     const existing=view.state.doc.toString();
+     if(entries(existing,path).some(r=>added.some(a=>a.key===r.key)))throw Error(tr('Duplicate key','重复引用键'));
+     view.dispatch({changes:{from:view.state.doc.length,insert:(existing.trim()?'\n\n':'')+contents+'\n'},userEvent:'input'});
+     if(await saveCurrentFile(true,path)===false)throw changedFile();
+    }else{
+     await createBibliography(path,contents+'\n');
+    }
+    if(!active())return;
+    term='';switchTo(false);await load();
+    if(current())await fetchProjectSymbols();
+   }finally{raw.readOnly=file.disabled=false}
   },'positive');
   action(form,tr('Import .bib file','导入 .bib 文件'),importFile);
   action(form,tr('Cancel','取消'),()=>switchTo(false));

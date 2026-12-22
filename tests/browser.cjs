@@ -669,6 +669,13 @@ const [, , tmp, port] = process.argv;
       console.log('PASS proofreading keeps project scope and truncated ModelScope turns can be retried');
     }
     await page.click('.rail-integrations');
+    await page.locator('.connections input[type=file]').setInputFiles({
+      name:'broken.bib',mimeType:'text/plain',buffer:Buffer.from('@book{bad,title={Open}')
+    });
+    await page.locator('.team-error').filter({hasText:'complete BibTeX'}).waitFor({timeout:5000});
+    let releaseBib;
+    const bibGate=new Promise(resolve=>{releaseBib=resolve});
+    await page.route('**/files/added.bib',async route=>{await bibGate;await route.continue()});
     const bib=page.waitForResponse(r=>r.url().endsWith('/new-asset/added.bib'),{timeout:5000});
     await page.locator('.connections input[type=file]').setInputFiles({
       name:'added.bib',mimeType:'text/plain',buffer:Buffer.from('@book{sample,title={Paper}}')
@@ -676,6 +683,32 @@ const [, , tmp, port] = process.argv;
     assert.equal((await bib).ok(),true);
     await page.locator('.ref-tabs').waitFor();
     console.log('PASS bibliography import uses exclusive creation');
+    await page.locator('.ref-add').click();
+    const draftBib=page.locator('.ref-form textarea');
+    await draftBib.fill('@book{bad,title={Open}');
+    releaseBib();
+    await page.waitForFunction(()=>document.querySelector('.ref-form select')?.value==='added.bib',null,{timeout:5000});
+    await page.unroute('**/files/added.bib');
+    assert.equal(await draftBib.inputValue(),'@book{bad,title={Open}');
+    await page.locator('.ref-form .positive').click();
+    await page.locator('.team-error').filter({hasText:'complete BibTeX'}).waitFor({timeout:5000});
+    await draftBib.fill('@book{later,title={Draft}}');
+    await page.route('**/files/added.bib',route=>route.fulfill({json:{content:'@book{later,title={New}}'}}));
+    await page.locator('.ref-form .positive').click();
+    await page.locator('.team-error').filter({hasText:'Duplicate key: later'}).waitFor({timeout:5000});
+    await page.unroute('**/files/added.bib');
+    assert.equal(await draftBib.inputValue(),'@book{later,title={Draft}}');
+    console.log('PASS slow bibliography loads keep drafts and recheck collaborators’ keys');
+    await page.route('**/files/added.bib',route=>route.fulfill({status:503,json:{error:'Unavailable'}}));
+    await page.locator('.ref-form .positive').click();
+    await page.waitForFunction(()=>document.querySelector('.team-panel .team-error')?.textContent&&!document.querySelector('.ref-form textarea')?.readOnly,null,{timeout:5000});
+    assert.equal(await draftBib.inputValue(),'@book{later,title={Draft}}');
+    await page.unroute('**/files/added.bib');
+    await page.locator('.ref-form .positive').click();
+    await page.locator('.ref-title').filter({hasText:'Draft'}).waitFor({timeout:5000});
+    assert.equal(await page.locator('.ref-title').filter({hasText:'Paper'}).count(),1);
+    await page.locator('.editor-tab[title="main.tex"]').first().evaluate(el=>el.click(),undefined,{timeout:4000});
+    console.log('PASS failed bibliography refresh keeps input and retry appends once');
 
     await page.evaluate(()=>{
       const key='everleaf.extension.'+document.documentElement.dataset.workspace+'.claude';

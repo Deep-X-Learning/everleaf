@@ -1485,7 +1485,7 @@ function setStatus(msg, level = "info") {
 // Init
 // ══════════════════════════════════════════
 import {projectDashboard} from './dashboard.js?v=export5';
-import {referencesPanel} from './references-panel.js?v=delivery1';
+import {referencesPanel,importRecords} from './references-panel.js?v=bib8';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
 import {invalidateAttachments} from './ai-context.js?v=tree5';
@@ -9024,18 +9024,20 @@ function enterDesk() {
       const launch=integration(tr('Import .bib file','导入 .bib 文件'),'bib',
         tr('Add a BibTeX file to this project.','将 BibTeX 文件添加到本项目。'),()=>upload.click());
       upload.onchange=async()=>{
-        const file=upload.files[0];if(!file)return;
+        const project=S.projectName,file=upload.files[0];if(!file)return;
         launch.disabled=true;error.textContent='';
         try{
           if(!/^[^./\\][^/\\]*\.bib$/i.test(file.name)||file.size>2000000)throw Error(tr('Choose a .bib file up to 2 MB.','请选择不超过 2 MB 的 .bib 文件。'));
           const content=await file.text();
-          if(!/@\w+\s*[{(]/.test(content))throw Error(tr('No BibTeX entries found.','未找到 BibTeX 条目。'));
+          if(!d.isConnected||project!==S.projectName)return;
+          if(!importRecords(content,file.name).length)throw Error(tr('Choose a file with complete BibTeX records.','请选择含有完整 BibTeX 条目的文件。'));
           await refreshFiles();
-          if(!d.isConnected)return;
+          if(!d.isConnected||project!==S.projectName)return;
           if(S.files.includes(file.name))throw Error(tr('A file with this name already exists.','已存在同名文件。'));
           await createBibliography(file.name,content);
-          if(!d.isConnected)return;
-          await refreshFiles();await fetchProjectSymbols();if(d.isConnected)library.click();
+          if(!d.isConnected||project!==S.projectName)return;
+          await refreshFiles();if(!d.isConnected||project!==S.projectName)return;
+          await fetchProjectSymbols();if(d.isConnected&&project===S.projectName)library.click();
         }catch(e){error.textContent=e.message}finally{upload.value='';launch.disabled=false}
       };
     }

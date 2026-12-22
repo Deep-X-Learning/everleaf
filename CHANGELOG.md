@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep bibliography drafts during slow loads, check for new duplicate keys before appending, and reject incomplete records on import.
 - Keep unsaved AI replies and file selections in the current tab across sidebar switches when the server revision is unchanged. Retry saving without rerunning the model.
 - Verify lost AI save acknowledgements against the authorized project, chat, revision and transcript.
 - Allow composing the next collaborator message during delivery. Preserve both drafts on an interrupted send and prompt users to check delivery before resending.
