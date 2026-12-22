@@ -324,6 +324,11 @@ async def handle(req,token):
             return redirect('/login?legacy='+quote(req.query_params['project'][0],safe=''))
         if read and path in ('/','/index.html','/account','/user/settings'):return redirect('/login')
         return failed('请登录',401)
+    if path=='/account/pending-registrations' and req.method=='GET':
+        if role!='owner':return failed('Forbidden',403)
+        with closing(connect()) as db:
+            pending=db.execute("SELECT 1 FROM users WHERE state='pending' AND subject NOT LIKE 'retired:%' LIMIT 1").fetchone()
+        return JSONResponse({'pending':bool(pending)},headers={'Cache-Control':'no-store'})
     if path=='/account/users' and role=='owner' and req.method=='GET':
         with closing(connect()) as db:
             users=db.execute("""SELECT id,email,note,state,created,updated,

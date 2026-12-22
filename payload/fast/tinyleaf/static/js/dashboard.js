@@ -573,6 +573,30 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     d.onclose=()=>{version++;d.remove()};
     d.showModal();
   }
+  let pendingRegistrations=false,approvalRequest=0;
+  function paintApprovals(){
+    const description=t('Pending registration requests','有待审核的注册申请');
+    for(const item of root.querySelectorAll('.profile>.nav-item,.profile-menu-account a[href="/account"]')){
+      const dot=item.querySelector('.approval-dot');
+      if(!pendingRegistrations){dot?.remove();continue}
+      if(dot)continue;
+      const badge=el(item,'span','approval-dot');
+      badge.title=description;
+      badge.setAttribute('role','img');
+      badge.setAttribute('aria-label',description);
+      item.querySelector('.account-name')?.after(badge);
+    }
+  }
+  async function refreshApprovals(){
+    if(!accountRoot.workspace||accountRoot.role!=='owner'||!root.open||document.hidden)return;
+    const request=++approvalRequest;
+    try{
+      const data=await api('GET','/account/pending-registrations');
+      if(request!==approvalRequest||!root.open)return;
+      pendingRegistrations=data.pending===true;
+      paintApprovals();
+    }catch{/* Keep the last known status during temporary network failures. */}
+  }
   function draw(){
     const scroll=sidebar.querySelector('nav')?.scrollTop||0;
     sidebar.replaceChildren();menu.hidden=true;
@@ -609,7 +633,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     const lower=el(sidebar,'div','nav-lower');
     const profile=el(lower,'div','profile');
     const label=accountRoot.accountName?.trim()||accountRoot.accountEmail?.split('@')[0]||t('Account','账户');
-    const account=btn(profile,'',()=>{options.hidden=!options.hidden},'nav-item');
+    const account=btn(profile,'',()=>{options.hidden=!options.hidden;if(!options.hidden)refreshApprovals()},'nav-item');
     account.title=label;
     account.append(glyph('account'));
     el(account,'bdi','account-name',label);
@@ -621,6 +645,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
       a.href='/user/settings';
       if(accountRoot.role==='owner')el(options,'a','nav-item',t('User approvals','用户审批')).href='/account';
     }
+    paintApprovals();
     btn(options,t('简体中文','English'),()=>languageSwitch(t('zh','en')),'nav-item');
     const actions=el(lower,'div','nav-controls');
     const palette=el(actions,'div','themes');
@@ -835,6 +860,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     root.setAttribute('aria-label',t('Projects','项目'));
     if(!root.open)root.showModal();
     heading.focus({preventScroll:true});
+    refreshApprovals();
     await refreshRows(ticket);
   }
   // Compare the server records before owner projects are merged into local rows.
@@ -866,6 +892,11 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     }catch(e){showError(e)}
   }
   // A collaborator may leave the projects list open while an owner revokes access.
+  if(accountRoot.workspace&&accountRoot.role==='owner'){
+    setInterval(refreshApprovals,30000);
+    document.addEventListener('visibilitychange',refreshApprovals);
+    window.addEventListener('focus',refreshApprovals);
+  }
   let checkingMembership=false;
   if(accountRoot.workspace&&team)setInterval(async()=>{
     if(checkingMembership||document.hidden||!root.open||root.querySelector('dialog[open]'))return;

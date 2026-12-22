@@ -362,5 +362,6 @@ html[data-shade=dark] .desk #toolbar #btn-home::before{filter:brightness(0) inve
 }
 
 #projects-home .profile>.nav-item svg{flex:none}
+#projects-home .approval-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#e53935}
 #projects-home .account-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #projects-home .account-email{color:var(--muted);padding:8px;border-bottom:1px solid var(--line);margin-bottom:4px;overflow-wrap:anywhere}

@@ -1481,7 +1481,7 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=workspace3';
+import {projectDashboard} from './dashboard.js?v=workspace4';
 import {referencesPanel} from './references-panel.js?v=modal1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=syncblank1';

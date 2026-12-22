@@ -35,6 +35,8 @@ now = int(time.time())
 with accounts.connect() as db:
     uid = db.execute("INSERT INTO users(subject,email,note,state,created,updated) VALUES(?,?,?,?,?,?)",
         ("local:"+secrets.token_hex(16),"member@example.org","","approved",now,now)).lastrowid
+    db.execute("INSERT INTO users(subject,email,note,state,created,updated) VALUES(?,?,?,?,?,?)",
+        ("local:"+secrets.token_hex(16),"waiting@example.org","","pending",now,now))
     accounts.reset(db,uid,accounts.hasher.hash(sys.stdin.readline().strip()))'
 )
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \

@@ -60,6 +60,21 @@ const [, , tmp, port] = process.argv;
     await page.fill('#email', 'admin@example.org');
     await page.fill('#pwd', password);
     await page.click('#submit');
+    const badge = page.locator('.profile > .nav-item .approval-dot');
+    await badge.waitFor();
+    await page.locator('.profile > .nav-item').click();
+    await page.locator('.profile-menu-account a[href="/account"] .approval-dot').waitFor();
+    const admin = page.context().request;
+    const users = await (await admin.get(base + '/account/users')).json();
+    const waiting = users.find((u) => u.state === 'pending');
+    const decision = await admin.post(base + '/account/action', {
+      headers: { Origin: base },
+      data: { action: 'approved', id: waiting.id, expected: waiting.expected },
+    });
+    assert.equal(decision.status(), 200);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await badge.waitFor({ state: 'detached' });
+    console.log('PASS registration indicator on owner name and approvals menu, cleared after approval');
     await page.locator('.project-title-line a').first().click();
     await page.locator('.cm-content').first().waitFor();
     console.log('PASS login dashboard and editor');
@@ -90,6 +105,7 @@ const [, , tmp, port] = process.argv;
     const ownerId = await workspace(owner);
     const memberId = await workspace(member);
     assert.notEqual(ownerId, memberId);
+    assert.equal((await member.get('/account/pending-registrations')).status(), 403);
     const manage = '/account/teams/manage';
     const { name, viewerToken, linkToken } = await post(owner, manage, {
       name: 'Welcome',
