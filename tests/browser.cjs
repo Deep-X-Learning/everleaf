@@ -101,13 +101,15 @@ const [, , tmp, port] = process.argv;
       await page.evaluate(() => document.querySelector('#btn-pdf-search').click());
       await page.fill('#pdf-search-input', word);
       const active = page.locator('.pdf-search-highlight.active').first();
-      const workerCount = () => page.workers().filter(worker => worker.url().includes('pdfjs-worker.js')).length;
-      const before = workerCount();
+      // PDF.js terminates the old worker asynchronously after the new page is visible.
+      const before = page.workers().filter(worker => worker.url().includes('pdfjs-worker.js'));
       const previous = await active.elementHandle({ timeout: 5000 });
       await page.evaluate(() => document.querySelector('#btn-pdf-refresh').click());
       await page.waitForFunction(el => !el.isConnected, previous, { timeout: 10000 });
       await active.waitFor({ state: 'attached', timeout: 5000 });
-      assert.ok(workerCount() <= before, 'refresh should release the previous PDF worker');
+      for (let n=0; n<50 && before.some(worker=>page.workers().includes(worker)); n++)
+        await page.waitForTimeout(100);
+      assert.ok(before.every(worker=>!page.workers().includes(worker)), 'refresh should release the previous PDF worker');
       await page.evaluate(() => document.querySelector('#btn-pdf-search-close').click());
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
@@ -352,11 +354,44 @@ const [, , tmp, port] = process.argv;
     releaseSave();
     await page.locator('.code-pane').filter({hasText:'Saved version 2'}).waitFor({timeout:5000});
     assert.equal(await aiInput.inputValue(),'Keep this draft');
-    await page.unroute('**/account/extension-chats');
     console.log('PASS AI panel waits for pending save on reopen and retains unsent text');
+    await page.unroute('**/account/extension-chats');
+    let finishDelete, deleted=false, prematureLoad=false, failDelete=true;
+    const deleting=new Promise(resolve=>{finishDelete=resolve});
+    await page.route('**/account/extension-chats',async route=>{
+      const {op}=route.request().postDataJSON();
+      if(op==='delete'){
+        if(failDelete)return route.fulfill({status:409});
+        await deleting;
+        deleted=true;
+        return route.fulfill({json:{}});
+      }
+      if(!deleted)prematureLoad=true;
+      return route.fulfill({json:{projectId:'example',active:null,rows:[],body:null}});
+    });
+    const deleteChat=async()=>{
+      await page.locator('.session-footer button').evaluate(b=>b.click());
+      await page.locator('.ever-confirm .confirm-accept').click({timeout:3000});
+    };
+    await deleteChat();
+    await page.locator('.team-error').filter({hasText:'Chat changed'}).waitFor({timeout:5000});
+    assert.equal(await aiInput.inputValue(),'Keep this draft');
+    assert.equal(await aiInput.evaluate(el=>!!el.closest('[inert]')),false);
+    failDelete=false;
+    const deletingRequest=page.waitForRequest(req=>req.url().endsWith('/extension-chats')&&req.postDataJSON().op==='delete');
+    await deleteChat();
+    await deletingRequest;
+    await openClaude();
+    await page.locator('.code-pane > small').first().waitFor({state:'attached',timeout:3000});
+    finishDelete();
+    await aiInput.waitFor({timeout:5000});
+    assert.equal(prematureLoad,false);
+    assert.equal(await aiInput.inputValue(),'');
+    await page.unroute('**/account/extension-chats');
+    console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=delivery1');
+      const {collaboration} = await import('/static/js/team.js?v=delivery2');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -378,6 +413,35 @@ const [, , tmp, port] = process.argv;
     });
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
+    const previewLoads=await page.evaluate(async()=>{
+      const {collaboration}=await import('/static/js/team.js?v=delivery2');
+      const live={version:'0',rows:[],stale:false,readonly:false};
+      const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
+      const loads=[];
+      let id='first';
+      const team=collaboration({S,language:()=> 'en',WidgetType:class {},
+        StateEffect:{define:()=>({})},StateField:{define:()=>({})},
+        api:async()=>({version:'0',access:'edit',preview:{id,path:id+'.pdf'}}),
+        loadPDF:async url=>{loads.push(url.split('/').pop());return loads.length>1}});
+      team.rooms.set('preview',{access:'edit'});
+      const now=Date.now;
+      try{
+        await team.flush('a');
+        await team.flush('a');
+        Date.now=()=>now()+6000;
+        await team.flush('a');
+        await team.flush('a');
+        id='second';
+        S.loadingPreview=true;
+        await team.flush('a');
+        S.loadingPreview=false;
+        await team.flush('a');
+        await team.flush('a');
+        return loads;
+      }finally{Date.now=now}
+    });
+    assert.deepEqual(previewLoads,['first.pdf','first.pdf','second.pdf']);
+    console.log('PASS collaboration retries failed previews and skips successfully loaded versions');
     await page.close();
     const context = () =>
       pw.request.newContext({

@@ -1489,8 +1489,8 @@ import {referencesPanel} from './references-panel.js?v=delivery1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=files2';
 import {selectionTools} from './review-panel.js?v=poll2';
-import {collaboration} from './team.js?v=delivery1';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=delivery1';
+import {collaboration} from './team.js?v=delivery2';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=delivery2';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -3788,9 +3788,8 @@ async function compile(scratch=false) {
         finishCompileUI("failed");
       }
       if (d.status === "success" && d.pdf_url) {
-        S.localPreviewId=result.compile_id;
         S.lastScratch=scratch===true;
-        loadPDF(d.pdf_url,{preserveZoom:true});
+        loadPDF(d.pdf_url,{preserveZoom:true,compileId:result.compile_id});
       }
       else if (d.status === "error") openLog();
       refreshFiles();
@@ -3849,7 +3848,7 @@ function releasePdfDocument() {
   if (previous) previous.destroy().catch(() => {});
 }
 
-async function loadPDF(url, {preserveZoom=false,readerBytes} = {}) {
+async function loadPDF(url, {preserveZoom=false,readerBytes,compileId} = {}) {
   const container = document.getElementById("pdf-container");
   const id=++pdfLoadId;
   S.loadingPreview=true;updatePreviewBusy();
@@ -3863,14 +3862,15 @@ async function loadPDF(url, {preserveZoom=false,readerBytes} = {}) {
   try {
     const pdfUrl = url.startsWith("blob:") ? url : url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
     const doc = await pdfjsLib.getDocument(readerBytes?{data:readerBytes,isEvalSupported:false}:pdfUrl).promise;
-    if (id!==pdfLoadId) return doc.destroy();
+    if (id!==pdfLoadId) {await doc.destroy();return false}
     // Validate page geometry before releasing a still usable preview.
     let pages;
     try { pages=await pdfPages(doc); }
     catch (err) { await doc.destroy(); throw err; }
-    if (id!==pdfLoadId) return doc.destroy();
+    if (id!==pdfLoadId) {await doc.destroy();return false}
     if (keep) releasePdfDocument();
     if(!url.startsWith('blob:')&&team.room()?.access==='view')viewerBuild?.restore();
+    if(compileId)S.localPreviewId=compileId;
     S.pdfUrl = url;
     S.pdfDoc = doc;
     document.dispatchEvent(new Event('preview-change'));
@@ -3884,9 +3884,10 @@ async function loadPDF(url, {preserveZoom=false,readerBytes} = {}) {
     }).then(() => {
       if (doc===S.pdfDoc && !pdfSearchTimer && pdfQuery()) executePdfSearch(pdfSearchPending);
     });
+    return doc===S.pdfDoc;
   } catch (err) {
-    if (id!==pdfLoadId) return;
-    if (keep) return showToast(t("pdf_error"),"warn");
+    if (id!==pdfLoadId) return false;
+    if (keep) {showToast(t("pdf_error"),"warn");return false}
     container.innerHTML = `<div class="pdf-placeholder">${t("pdf_error")}: ${escapeHtml(err.message)}</div>`;
     setPdfStatus(t("pdf_error"));
   } finally {

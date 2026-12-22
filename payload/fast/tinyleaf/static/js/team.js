@@ -25,6 +25,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    view.dispatch({effects:live.slot.reconfigure(restriction(readonly))});
   }
  }
+ let previewRetry;
  const order=responseOrder();
  function reflect(data){
   if(!room())return;
@@ -38,11 +39,24 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
     if(id===activation)revision=data.revision;
    }).catch(()=>{}).finally(()=>{if(id===activation)refreshing=false});
   }
-  if(data.preview&&data.preview.id!==previewId&&!S.compiling&&S.pdfPreview!=='image'){
-   previewId=data.preview.id;
-   if(previewId!==S.localPreviewId && data.preview.path.split('/').every(s=>s&&s!=='.'&&s!=='..'))
-    loadPDF('/api/projects/'+S.projectName+'/output/'+data.preview.path.split('/').map(encodeURIComponent).join('/'),{preserveZoom:true});
-  }
+  const preview=data.preview;
+  if(!preview||preview.id===previewId||S.compiling||S.loadingPreview||S.pdfPreview==='image')return;
+  if(preview.id===S.localPreviewId){previewId=preview.id;return}
+  if(previewRetry?.id===preview.id&&Date.now()<previewRetry.at)return;
+  const parts=preview.path.split('/');
+  if(!parts.every(s=>s&&s!=='.'&&s!=='..'))return;
+  // Advance only after PDF.js has accepted the new document. A failed
+  // download must not suppress future syncs of the same compilation.
+  const id=activation;
+  loadPDF('/api/projects/'+encodeURIComponent(S.projectName)+'/output/'+parts.map(encodeURIComponent).join('/'),{preserveZoom:true})
+   .then(loaded=>{
+    if(id!==activation||halted)return;
+    if(loaded){previewId=preview.id;previewRetry=null}
+    else {
+     const delay=previewRetry?.id===preview.id?Math.min(60000,previewRetry.delay*2):5000;
+     previewRetry={id:preview.id,delay,at:Date.now()+delay};
+    }
+   });
  }
  let listVersion=0,activation=0,checking=false,lastCheck=0;
  async function list(){
@@ -319,7 +333,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  function activate(){
   showPeople([],false);
   document.querySelectorAll('.team-caret').forEach(n=>n.remove());
-  activation++;refreshing=false;checking=false;lastCheck=0;halted=false;previewId=revision=undefined;
+  activation++;refreshing=false;checking=false;lastCheck=0;halted=false;previewRetry=previewId=revision=undefined;
   tracks.activate();
   if(badge)toolbar(badge,chatButton,commentButton);
   document.documentElement.classList.toggle('team-editor',!!room());

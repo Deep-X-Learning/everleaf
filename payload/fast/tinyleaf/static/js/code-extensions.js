@@ -75,7 +75,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    const {body:p,d,error}=team.panel(name,'assistant code-pane');
    const nav=make(p,'div','','code-nav');
    function valid(){return d.isConnected&&S.projectName===project&&allowed()&&localStorage.getItem(key)!==null}
-   let pending,controls,panel;
+   let pending,controls,panel,deleting=false,deleted=false;
    const renderer=import('./chat-format.js?v=turn1').catch(()=>null);
    const revisions=new WeakMap();
    function render(node,value){
@@ -334,7 +334,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    action(nav,tr('Settings','设置'),()=>open(true));
    let archive;
    const activeKey=JSON.stringify([key,project,mode,'last-chat']);
-   // Closing the sidebar does not cancel a save. Read its committed version on reopen.
+   // A sidebar switch does not cancel saves or deletions. Read the committed state.
    const writing=pendingChats.get(activeKey);
    if(writing){
     const note=make(p,'small',tr('Saving…','保存中…'));
@@ -380,14 +380,25 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     if(!await everConfirm(tr('Delete this conversation?','删除当前会话？'),tr('Delete','删除'),{danger:true}))return;
     if(!valid())return;
     await queue;
-    if(!valid()||pending)return;
-    await store('delete',{chat,projectId,version});
-    if(!valid())return;
-    sessionStorage.removeItem(activeKey);drafts.delete(draftKey());open(false,web);
+    if(!valid()||pending||deleting)return;
+    deleting=true;
+    d.inert=true;
+    const deletion=store('delete',{chat,projectId,version}).then(()=>{
+     if(sessionStorage.getItem(activeKey)===chat)sessionStorage.removeItem(activeKey);
+     deleted=true;drafts.delete(draftKey());
+    });
+    // Keep the original rejection for the action's error message, but allow
+    // a reopened sidebar to reload the intact conversation after a failed delete.
+    const settled=deletion.catch(()=>{});
+    pendingChats.set(activeKey,settled);
+    try{await deletion}
+    catch(err){deleting=false;d.inert=false;throw err}
+    finally{if(pendingChats.get(activeKey)===settled)pendingChats.delete(activeKey)}
+    if(valid())open(false,web);
    });
    async function readyToSwitch(){
     await queue;
-    if(!valid()||pending)return false;
+    if(!valid()||pending||deleting)return false;
     if(saveFailed)await persist();
     return valid()&&!pending&&!saveFailed;
    }
@@ -444,7 +455,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    }
    const saved=make(p,'small',version?tr('Saved · private to you','已保存 · 仅自己可见'):tr('Chats saved to your account','对话将保存至你的账号'),'chat-saved');
    function persist(){
-    if(!messages.length)return;
+    if(deleting||!messages.length)return;
     saved.textContent=tr('Saving…','保存中…');
     const saving=[...receipts];
     const payload={...preferences,...controls?.values,model:modelInput.value,runtime:runtime.value,turns:turns.value,paths:restricted,checkpoint:turns.value==="auto"?checkpoint:undefined,
@@ -765,7 +776,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    let inFlightText='';
    input.value=draft?.text||'';
    d.addEventListener('close',()=>{
-    if(localStorage.getItem(key)===null)return;
+    if(deleted||localStorage.getItem(key)===null)return;
     const text=input.value||inFlightText;
     if(text||files.length||modelInput.value!==model){
      drafts.set(draftKey(),{text,files:[...files],model:modelInput.value});
@@ -926,9 +937,10 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      const completedAt=Date.now();
      if(steps.length){result.steps=steps;delete result.activity}
      messages.push(promptMessage,{role:'agent',...result,completedAt,elapsedMs:Math.max(0,completedAt-started),requestedAt:cache?.requestedAt||started,cache});
-     inFlightText='';drafts.delete(draftKey());describe();await persist();
+     // A close during history persistence must not restore submitted attachments.
+     inFlightText='';files.length=0;attachments.draw();drafts.delete(draftKey());describe();await persist();
      const scroll=log.scrollTop,follow=log.scrollHeight-scroll-log.clientHeight<48;
-     files.length=0;attachments.draw();paint();
+     paint();
      if(!follow)log.scrollTop=scroll;
     }catch(e){
      if(!signal.aborted)error.textContent=e.message;

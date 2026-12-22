@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Retry failed collaborative PDF downloads with backoff and skip duplicate loads while a preview is in progress.
+- Wait for AI conversation deletion before reopening history, retain drafts on failure and clear sent attachments before history saves.
+
 - Cancel pending PDF searches on close, restore matches after refresh and release replaced PDF workers.
 - Keep viewer navigation tied to the displayed PDF when a newer compilation fails or an old mapping expires.
 
