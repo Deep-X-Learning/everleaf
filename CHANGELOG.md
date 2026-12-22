@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Include unsaved editor text when downloading a modified source from the file tree.
+- Move unsent review drafts with renamed files and folders. Keep the draft available to copy after deletion.
+- Require reattaching sources after a local rename or deletion so a replacement file cannot be sent by mistake.
+- Serialize main document, compiler and auto-compile settings and restore the last saved choice on failure.
+
 - Keep unsent comment excerpts aligned with edits inside a selection and highlight indented lines correctly.
 - Close collaboration and AI panels before leaving the project. Keep automatic proofreading scoped to the project that enabled it.
 - Retain ModelScope drafts and attachments on truncated replies and avoid duplicate history when retrying a failed batch.

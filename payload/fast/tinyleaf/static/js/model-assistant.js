@@ -1,4 +1,4 @@
-import {contextMenu,instructions,parseReply} from './ai-context.js?v=files2';
+import {contextMenu,instructions,parseReply} from './ai-context.js?v=tree5';
 import {renderEdits} from './ai-apply.js?v=syncblank1';
 let files=[];
 import {available,readModel,saveModel,forgetModel,onForget} from './model-store.js?v=remember1';

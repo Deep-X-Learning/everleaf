@@ -1487,10 +1487,11 @@ function setStatus(msg, level = "info") {
 import {projectDashboard} from './dashboard.js?v=export5';
 import {referencesPanel} from './references-panel.js?v=delivery1';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=scope4';
-import {selectionTools} from './review-panel.js?v=scope4';
-import {collaboration} from './team.js?v=scope4';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=drafts3';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
+import {invalidateAttachments} from './ai-context.js?v=tree5';
+import {selectionTools,moveCommentDraft} from './review-panel.js?v=tree5';
+import {collaboration} from './team.js?v=tree5';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=tree5';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -2213,6 +2214,9 @@ function treeAction(node,operation){
     let committed=false;
     try{
       if(node){
+        // A pending main document change must reach the server before a rename.
+        await configQueue;
+        if(!current())return;
         // Finish pending writes before moving/removing the path they target.
         for(const path of treeDescendants(node,S.modified)){
           if(!current())return;
@@ -2227,6 +2231,8 @@ function treeAction(node,operation){
       if(!current())return;
       if(result.main_file)S.mainFile=result.main_file;
       if(node){
+        moveCommentDraft(project,node.path,result.new_path);
+        invalidateAttachments(project,node.path);
         await retireTreePaths(node,result.new_path,current);
       }else{
         const parent=result.path.split('/').slice(0,-1).join('/');
@@ -2287,7 +2293,12 @@ function confirmDelete(node) {
 
 function downloadFile(filePath) {
   const a=document.createElement('a');
-  a.href=`/api/projects/${enc(S.projectName)}/output/${filePath.split('/').map(enc).join('/')}`;
+  const doc=S.editors.get(filePath)?.view.state.doc;
+  if(doc&&S.modified.has(filePath)){
+    const url=URL.createObjectURL(new Blob([doc.toString()],{type:'text/plain;charset=utf-8'}));
+    a.href=url;
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }else a.href=`/api/projects/${enc(S.projectName)}/output/${filePath.split('/').map(enc).join('/')}`;
   a.download=filePath.split('/').pop();
   a.click();
 }
@@ -2645,6 +2656,7 @@ async function navigateDir(containerId, path) {
 // Open Project
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
+let configQueue=Promise.resolve(), configPending=new Map(), selectedEngine;
 function leaveProject(){
   // Dispose sidebar requests and save drafts while the old project is still active.
   team.closePanel();
@@ -2654,6 +2666,7 @@ function leaveProject(){
   if(document.getElementById("diff-pane").classList.contains("open"))closeDiffPane();
   closeContextMenu();closeModal();
   projectEpoch++;
+  configPending=new Map();
   clearTimeout(S.autoCompileTimer);
   clearTimeout(_symbolRefreshTimer);
   symbolRequest++;
@@ -2725,7 +2738,7 @@ async function openProject(name) {
   if(epoch!==projectEpoch)return;
   S.texVersions=config.texlive_versions||[];
   S.texVersion=config.texlive;
-  document.getElementById("engine-select").value = config.engine && config.engine !== 'pdflatex' ? config.engine : 'latexmk';
+  selectedEngine=document.getElementById("engine-select").value = config.engine && config.engine !== 'pdflatex' ? config.engine : 'latexmk';
 
   // Sync auto-compile toggle with project config
   S.autoCompile = config.auto_compile !== false; // default true
@@ -7118,16 +7131,44 @@ async function saveAllChanges(){
   }catch(err){showToast(err.message,'error')}
 }
 document.getElementById("btn-save").onclick = saveAllChanges;
+// Serialize writes to the project config. Only the latest choice may roll back
+// its control, and only to a value that actually made it to the server.
+function savePreference(key,value,previous,restore){
+  const project=S.projectName,epoch=projectEpoch;
+  if(!project||team.room()?.access==='view'||treeBusy){restore(previous);return}
+  const state=configPending.get(key)||{saved:previous,sequence:0};
+  configPending.set(key,state);
+  const ticket=++state.sequence;
+  configQueue=configQueue.then(async()=>{
+    try{
+      await api('PUT','/api/projects/'+enc(project)+'/config',{[key]:value},AbortSignal.timeout(15000));
+      state.saved=value;
+    }catch(e){
+      if(epoch!==projectEpoch||ticket!==state.sequence)return;
+      restore(state.saved);
+      showToast((currentLang==='zh'?'设置保存失败：':'Could not save setting: ')+e.message,'error');
+    }finally{
+      if(epoch===projectEpoch&&ticket===state.sequence)configPending.delete(key);
+    }
+  });
+}
 document.getElementById("main-file-select").onchange = (e) => {
-  if(team.room()?.access==='view'){e.target.value=S.mainFile;return}
-  S.mainFile = e.target.value;
+  const previous=S.mainFile;
+  S.mainFile=e.target.value;
   updateMode();
-  api("PUT", `/api/projects/${enc(S.projectName)}/config`, { main_file: S.mainFile });
+  savePreference('main_file',S.mainFile,previous,value=>{
+    S.mainFile=value;
+    _populateMainFileSelect();
+    document.dispatchEvent(new Event('compiler-preferences'));
+  });
 };
 document.getElementById("auto-compile-toggle").onchange = (e) => {
-  if(team.room()?.access==='view'){e.target.checked=S.autoCompile;return}
-  S.autoCompile = e.target.checked;
-  api("PUT", `/api/projects/${enc(S.projectName)}/config`, { auto_compile: S.autoCompile });
+  const previous=S.autoCompile;
+  S.autoCompile=e.target.checked;
+  savePreference('auto_compile',S.autoCompile,previous,value=>{
+    S.autoCompile=e.target.checked=value;
+    document.dispatchEvent(new Event('compiler-preferences'));
+  });
 };
 document.getElementById("btn-git-commit-selected").onclick = doCommit;
 document.getElementById("btn-git-push").onclick = doPush;
@@ -7884,6 +7925,10 @@ function enterDesk() {
   halt.type=auto.type='checkbox';
   const sizeMain=()=>{const main=by('main-file-select');main.title=main.value;main.style.setProperty('--name-width',main.value.length)};
   by('main-file-select').addEventListener('change',sizeMain,opts);
+  document.addEventListener('compiler-preferences',()=>{
+    sizeMain();
+    if(!viewerAccess())auto.checked=!!S.autoCompile;
+  },opts);
   document.addEventListener('compile-state',()=>{if(by('settings-popup').classList.contains('open'))syncPreferences.forEach(fn=>fn())},opts);
   syncPreferences.push(()=>{
     sizeMain();
@@ -7949,10 +7994,10 @@ function enterDesk() {
   syncPreferenceAccess();
   showPreferences('editor');
   by('btn-settings').addEventListener('click',()=>{showPreferences('editor');pages.get('editor').tab.focus()},opts);
-  by('engine-select').addEventListener('change',async e=>{
-    if(viewerAccess())return;
-    try{await api('PUT','/api/projects/'+enc(S.projectName)+'/config',{engine:e.target.value})}
-    catch(e){showToast(e.message,'error')}
+  by('engine-select').addEventListener('change',e=>{
+    const previous=selectedEngine;
+    selectedEngine=e.target.value;
+    savePreference('engine',selectedEngine,previous,value=>{selectedEngine=e.target.value=value});
   },opts);
   function compilerSettings(){by('btn-settings').click();showPreferences('compiler')}
   const hidden=create('div','legacy-controls',tools);

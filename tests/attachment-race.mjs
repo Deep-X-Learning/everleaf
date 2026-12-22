@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { contextMenu } from '../payload/fast/tinyleaf/static/js/ai-context.js';
+import { contextMenu, invalidateAttachments } from '../payload/fast/tinyleaf/static/js/ai-context.js';
 
 globalThis.document = {createElement:()=>({}), addEventListener(){}, removeEventListener(){}};
 const files = [], error = {};
@@ -30,3 +30,24 @@ assert.equal(files.length,4);
 assert.match(error.textContent,/4 images/);
 menu.dispose();
 assert.equal(menu.canSend(),false);
+
+// A draft reopened after a folder move must not read a replacement file.
+const state={projectName:'alpha'};
+const sources=[{paths:['tex/chapter.tex','main.tex'],label:'Sources'}];
+const reopen=()=>contextMenu({S:state,composer,files:sources,error,tr:en=>en,
+  make:()=>({replaceChildren(){}}),action:()=>({})});
+const first=reopen();
+first.dispose();
+invalidateAttachments('beta','tex');
+invalidateAttachments('alpha','te');
+const next=reopen();
+assert.equal(next.canSend(),true);
+invalidateAttachments('alpha','tex');
+assert.equal(next.canSend(),false);
+assert.match(error.textContent,/renamed or deleted/);
+assert.deepEqual(await next.prepare(new AbortController().signal),[]);
+next.dispose();
+sources.splice(0,1,{path:'tex/chapter.tex',label:'Replacement'});
+const replacement=reopen();
+assert.equal(replacement.canSend(),true);
+replacement.dispose();

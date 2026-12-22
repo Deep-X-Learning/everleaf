@@ -271,8 +271,59 @@ const [, , tmp, port] = process.argv;
     await page.fill('#inp-newfile','before.tex');
     await submit.click();
     await modal.waitFor({state:'hidden',timeout:6000});
+    {
+      const changes=[];
+      let active=0,peak=0;
+      await page.route('**/config',async route=>{
+        if(route.request().method()!=='PUT')return route.continue();
+        const change=route.request().postDataJSON();
+        changes.push(change);
+        peak=Math.max(peak,++active);
+        if(changes.length===1)await page.waitForTimeout(250);
+        active--;
+        const ok=change.engine==='lualatex'||change.engine==='latexmk';
+        await route.fulfill({status:ok?200:409,json:ok?change:{error:'test conflict'}});
+      });
+      const initial=await page.evaluate(()=>{
+        const main=document.getElementById('main-file-select');
+        const auto=document.getElementById('auto-compile-toggle');
+        const engine=document.getElementById('engine-select');
+        const before={main:main.value,auto:auto.checked,engine:engine.value};
+        for(const [select,value] of [[main,'before.tex'],[engine,'lualatex'],[engine,'xelatex']]){
+          select.value=value;
+          select.dispatchEvent(new Event('change'));
+        }
+        auto.click();
+        return before;
+      });
+      await page.waitForFunction(before=>document.getElementById('main-file-select').value===before.main&&
+        document.getElementById('auto-compile-toggle').checked===before.auto&&
+        document.getElementById('engine-select').value==='lualatex',initial,{timeout:5000});
+      assert.equal(peak,1);
+      assert.equal(changes.length,4);
+      const reset=page.waitForResponse(r=>r.url().endsWith('/config')&&r.request().method()==='PUT',{timeout:5000});
+      await page.locator('#engine-select').evaluate((el,value)=>{el.value=value;el.dispatchEvent(new Event('change'))},initial.engine);
+      await reset;
+      await page.unroute('**/config');
+      console.log('PASS compiler settings serialize writes and revert failed choices to the last saved value');
+    }
     await editor.focus();
     await page.keyboard.insertText('% keep this draft');
+    const sourceDownload=page.waitForEvent('download',{timeout:5000});
+    await fileRow('before.tex').evaluate(row=>{
+      row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+      const download=[...document.querySelectorAll('#context-menu button')].find(b=>b.textContent==='Download');
+      download.click();
+    });
+    const source=await sourceDownload;
+    assert.equal(source.suggestedFilename(),'before.tex');
+    assert.equal(fs.readFileSync(await source.path(),'utf8'),'% keep this draft');
+    console.log('PASS single-file download includes edits before autosave');
+    await editor.focus();
+    await page.locator('.desk-action.addNote').first().evaluate(b=>b.click());
+    const pendingNote=page.locator('.review-compose textarea');
+    await pendingNote.fill('Pending note');
+    await page.evaluate(()=>document.getElementById('tab-files').click());
     await fileRow('before.tex').click({button:'right'});
     await page.locator('#context-menu .context-menu-item').first().click();
     await page.fill('#inp-rename','after.tex');
@@ -294,12 +345,22 @@ const [, , tmp, port] = process.argv;
     assert.equal(moves,1);
     assert.equal(await fileRow('before.tex').count(),0);
     assert.match(await editor.innerText(),/keep this draft/);
+    await page.click('.team-comments');
+    assert.equal(await pendingNote.inputValue(),'Pending note');
+    await page.waitForFunction(()=>document.querySelector('.review-compose')?.ariaLabel?.startsWith('after.tex ·'),null,{timeout:4000});
+    await page.evaluate(()=>document.getElementById('tab-files').click());
     await fileRow('after.tex').click({button:'right'});
     await page.locator('#context-menu .danger').click();
     await submit.click();
     await modal.waitFor({state:'hidden',timeout:6000});
     assert.equal(await fileRow('after.tex').count(),0);
     assert.match(await editor.innerText(),/immediate export test/);
+    await page.click('.team-comments');
+    assert.equal(await pendingNote.inputValue(),'Pending note');
+    assert.equal(await page.locator('.review-compose button.positive').isDisabled(),true);
+    await page.locator('.review-compose button').first().click();
+    await page.evaluate(()=>document.getElementById('tab-files').click());
+    console.log('PASS review draft follows rename and stays recoverable after deletion');
     console.log('PASS delayed rename saves edits once and deletion returns to original tab');
     await page.evaluate(()=>document.getElementById('btn-new-folder').click());
     await page.fill('#inp-newfolder','test-folder');
@@ -493,7 +554,7 @@ const [, , tmp, port] = process.argv;
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=scope4');
+        const assistant=await import('/static/js/model-assistant.js?v=tree5');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -632,7 +693,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=scope4');
+      const {collaboration} = await import('/static/js/team.js?v=tree5');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -655,7 +716,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=scope4');
+      const {collaboration}=await import('/static/js/team.js?v=tree5');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

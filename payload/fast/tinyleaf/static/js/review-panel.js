@@ -53,13 +53,19 @@ export function selectionTools({team,S,tr,opts,startComment,startAI}){
  opts.signal.addEventListener('abort',()=>{cancelAnimationFrame(frame);bar.remove()});
 }
 const drafts=new Map(),writes=new Map();
+export function moveCommentDraft(project,root,destination){
+ const draft=drafts.get(project);
+ if(!draft||draft.removed||!(draft.file===root||draft.file.startsWith(root+'/')))return;
+ if(destination)draft.file=destination+draft.file.slice(root.length);
+ else draft.removed=true;
+}
 // The selection decoration is removed when leaving Review. Keep the draft
 // coordinates mapped through local edits and remote transactions regardless.
 // The server accepts 300 Unicode code points. Bound work even for Select All.
 const excerpt=text=>Array.from(text.slice(0,600)).slice(0,300).join('');
 export function mapCommentDraft(project,file,update){
  const anchor=drafts.get(project);
- if(!anchor||anchor.file!==file||anchor.from==null||anchor.to>update.startState.doc.length)return;
+ if(!anchor||anchor.removed||anchor.file!==file||anchor.from==null||anchor.to>update.startState.doc.length)return;
  const old=update.startState.doc;
  // A reopened file may no longer contain the original selection.
  if(!old.sliceString(anchor.from,Math.min(anchor.to,anchor.from+600)).startsWith(anchor.quote))return;
@@ -106,7 +112,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    marked=null;
   }
   function align(){
-   const view=S.activeTab===anchor.file?S.editorView:null;
+   const view=!anchor.removed&&S.activeTab===anchor.file?S.editorView:null;
    if(marked!==view)detach();
    const bounds=area.getBoundingClientRect();
    let y=4;
@@ -142,6 +148,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   }
   d.addEventListener('close',cleanup,opts);
   schedule();
+  if(anchor.removed)make(composer,'small',tr('File deleted. Copy your draft before starting a new comment.','文件已删除，请先复制草稿再新建评论。'));
   const input=make(composer,'textarea');
   input.rows=2;input.maxLength=1500;input.placeholder=tr('Comment or @ mention someone','评论或 @ 提及他人');input.value=anchor.body;
   input.setAttribute('aria-label',input.placeholder);
@@ -149,7 +156,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   function clear(){cleanup();if(drafts.get(project)===anchor)drafts.delete(project);composer.replaceChildren();composer.hidden=true;render()}
   const cancel=action(controls,tr('Cancel','取消'),clear);
   const submit=action(controls,tr('Comment','评论'),async()=>{
-   if(!writable()||!input.value.trim()||S.projectName!==project)return;
+   if(anchor.removed||!writable()||!input.value.trim()||S.projectName!==project)return;
    input.disabled=cancel.disabled=true;
    try{
     if(room())await flush(anchor.file);else await save();
@@ -168,7 +175,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   input.oninput=()=>{
    input.style.height='46px';
    if(input.value)input.style.height=Math.max(46,Math.min(160,input.scrollHeight+2))+'px';
-   anchor.body=input.value;submit.disabled=!input.value.trim()};
+   anchor.body=input.value;submit.disabled=!!anchor.removed||!input.value.trim()};
   input.oninput();
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit.click()}};
   input.focus();

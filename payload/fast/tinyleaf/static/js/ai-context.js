@@ -1,5 +1,22 @@
 import {listSources,readSource} from './ai-apply.js?v=syncblank1';
 
+// Drafts survive sidebar switches. A path can later refer to a different file.
+const generations=new Map(), attached=new WeakMap();
+export function invalidateAttachments(project,root){
+ for(const path of generations.get(project)?.keys()||[]){
+  if(path===root||path.startsWith(root+'/'))generations.get(project).delete(path);
+ }
+}
+function trackAttachment(project,file){
+ if(attached.has(file)||(!file.path&&!file.paths))return;
+ if(!generations.has(project))generations.set(project,new Map());
+ const paths=generations.get(project);
+ const tokens=(file.paths||[file.path]).map(path=>{
+  if(!paths.has(path))paths.set(path,Symbol());
+  return [path,paths.get(path)];
+ });
+ attached.set(file,name=>name===project&&tokens.every(([path,id])=>paths.get(path)===id));
+}
 const limit=48000;
 export function contextMenu({S,tr,make,action,composer,attach,files,error,imageAttachment,destination="ModelScope"}){
  const chips=make(composer,'div','','ai-files');
@@ -7,15 +24,21 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
  menu.hidden=true;
  let reading=0,disposed=false;
  const locked=()=>disposed||composer.classList.contains('ai-running');
+ function current(){
+  if(files.every(file=>!attached.has(file)||attached.get(file)(S.projectName)))return true;
+  error.textContent=tr('An attached source was renamed or deleted. Remove it and attach the current file.','附件中的源文件已重命名或删除，请移除该附件后重新选择。');
+  return false;
+ }
  function canSend(){
   if(reading)error.textContent=tr('Still reading attachments. Please wait and send again.','附件正在读取，请稍后再发送。');
-  if(locked()||reading)return false;
+  if(locked()||reading||!current())return false;
   menu.hidden=true;
   return true;
  }
  function draw(){
   chips.replaceChildren();
   for(const file of files){
+   if(file.path||file.paths)trackAttachment(S.projectName,file);
    const chip=action(chips,file.label+'  ×',()=>{if(!locked()&&files.includes(file)){files.splice(files.indexOf(file),1);draw()}});
    if(file.thumb){
     const preview=document.createElement('img');preview.src=file.thumb;preview.alt='';chip.prepend(preview);
@@ -88,6 +111,7 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
  document.addEventListener('pointerdown',outside,true);
  composer.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){menu.hidden=true;e.stopPropagation();attach.focus()}});
  async function prepare(signal){
+  if(!current())return [];
   const items=[],seen=new Set();
   for(const file of files){
    if(file.image)continue;
@@ -132,7 +156,7 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
   if(!batches.length)throw Error(tr('No text to attach.','附件没有文本。'));
   signal.throwIfAborted();
   if(!await everConfirm(tr('Send these texts to '+destination+'? ','将以下文本发送至'+destination+'？ ')+items.length+tr(' items, ',' 项，')+batches.length+tr(' separate request(s). Changes require review.',' 次独立请求。修改需逐条确认。')+'\n'+items.map(i=>i.label||i.path).join('\n').slice(0,650),tr('Send text','发送文本'),{signal}))return [];
-  return batches;
+  return current()?batches:[];
  }
  return {open,prepare,draw,add,upload,canSend,dispose:()=>{disposed=true;document.removeEventListener('pointerdown',outside,true)}};
 }
