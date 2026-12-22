@@ -795,6 +795,34 @@ const [, , tmp, port] = process.argv;
     assert.match(posted.quote,/anchor-change/);
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
+    const movedComment=await page.evaluate(async()=>{
+      const {collaboration}=await import('/static/js/team.js?v=scope13');
+      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=scope13');
+      const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
+      let resume,posted=false;
+      const team=collaboration({S,language:()=> 'en',WidgetType:class {},
+        StateEffect:{define:()=>({})},StateField:{define:()=>({})},
+        save:()=>new Promise(resolve=>{resume=resolve}),
+        api:async(_,url,request)=>{
+          if(request.action==='comment')posted=true;
+          return {notes:[]};
+        }});
+      team.comments({file:'old.tex',line:1,from:0,to:4,text:'test'});
+      const panel=document.querySelector('#sidebar .team-panel:last-child');
+      const input=panel.querySelector('.review-compose textarea');
+      input.value='Keep my comment';
+      input.dispatchEvent(new Event('input'));
+      const sending=panel.querySelector('.review-compose button.positive').onclick();
+      moveCommentDraft(S.projectName,'old.tex','new.tex');
+      resume();
+      await sending;
+      const retained=input.isConnected&&!input.disabled&&input.value==='Keep my comment';
+      team.closePanel();
+      S.projectName='';
+      return {posted,retained};
+    });
+    assert.deepEqual(movedComment,{posted:false,retained:true});
+    console.log('PASS moving a file during save keeps the comment draft without posting to a different path');
     let pollsInFlight = 0, peakPolls = 0;
     await page.route('**/account/teams/manage', async route => {
       if (!route.request().postDataJSON().action) {
@@ -867,7 +895,7 @@ const [, , tmp, port] = process.argv;
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=tree5');
+        const assistant=await import('/static/js/model-assistant.js?v=scope13');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -1073,7 +1101,7 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=share11');
+      const {collaboration}=await import('/static/js/team.js?v=scope13');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1155,7 +1183,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=share11');
+      const {collaboration} = await import('/static/js/team.js?v=scope13');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1178,7 +1206,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=share11');
+      const {collaboration}=await import('/static/js/team.js?v=scope13');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1207,7 +1235,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=share11');
+      const {collaboration}=await import('/static/js/team.js?v=scope13');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

@@ -6,10 +6,10 @@ import {promptPicker} from './agent-prompt.js?v=modal1';
 import {agentPanel,agentHeader} from './agent-panel.js?v=long2';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
 import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=receipt7';
-import {runHarness} from './harness.js?v=syncblank1';
+import {runHarness} from './harness.js?v=scope13';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
-import {contextMenu} from './ai-context.js?v=tree5';
+import {contextMenu} from './ai-context.js?v=scope13';
 import {renderEdits,listSources,appliedSnapshot,readSource} from './ai-apply.js?v=syncblank1';
 import {workspaceFetch} from './workspace-request.js?v=1';
 

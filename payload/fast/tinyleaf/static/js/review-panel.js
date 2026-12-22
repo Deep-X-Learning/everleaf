@@ -159,10 +159,16 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
    if(anchor.removed||!writable()||!input.value.trim()||S.projectName!==project)return;
    input.disabled=cancel.disabled=true;
    try{
-    if(room())await flush(anchor.file);else await save();
+    const file=anchor.file;
+    if(room())await flush(file);else await save();
     if(!d.isConnected||S.projectName!==project)return;
     const sent=input.value;
-    anchor.delivery=writeNote(project,()=>manage({action:'comment',file:anchor.file,line:anchor.line,quote:anchor.quote,body:sent.trim()}));
+    anchor.delivery=writeNote(project,()=>{
+     // An earlier review action can keep this comment queued across a file change.
+     if(anchor.removed||anchor.file!==file||!writable()||S.projectName!==project)
+      throw Error(tr('File or access changed. Check your draft before sending.','文件或权限已变化，请检查草稿后再发送。'));
+     return manage({action:'comment',file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+    });
     const data=await anchor.delivery;
     if(anchor.body!==sent)return;
     if(!d.isConnected){

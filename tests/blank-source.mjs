@@ -50,3 +50,19 @@ for (const id of ['claude', 'codex']) {
   });
 }
 console.log('PASS blank sources vs new files, stale snapshots and direct replies');
+
+for(const id of ['claude','codex']){
+  S.mainFile='excluded.tex';
+  S.activeTab='paper.tex';
+  globalThis.fetch=async(_,options)=>{
+    const packet=JSON.parse(options.body);
+    assert.deepEqual(Object.keys(packet.files),['paper.tex']);
+    const context=JSON.parse(packet.prompt.split('\n').at(-1));
+    assert.equal(context.active,'paper.tex');
+    assert.ok(!Object.hasOwn(context,'main'));
+    assert.ok(!packet.prompt.includes('excluded.tex'));
+    return Response.json({type:'done',content:'Done',changes:{},removed:[]});
+  };
+  await runHarness({id,S,paths:['paper.tex'],signal:new AbortController().signal,
+    tr:x=>x,authorize:async()=>{},report:()=>{S.activeTab='excluded.tex'}});
+}

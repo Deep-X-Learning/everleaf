@@ -24,8 +24,8 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
  menu.hidden=true;
  let reading=0,disposed=false;
  const locked=()=>disposed||composer.classList.contains('ai-running');
- function current(){
-  if(files.every(file=>!attached.has(file)||attached.get(file)(S.projectName)))return true;
+ function current(items=files){
+  if(items.every(file=>!attached.has(file)||attached.get(file)(S.projectName)))return true;
   error.textContent=tr('An attached source was renamed or deleted. Remove it and attach the current file.','附件中的源文件已重命名或删除，请移除该附件后重新选择。');
   return false;
  }
@@ -84,15 +84,27 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
   if(!menu.hidden){menu.hidden=true;return}
   menu.replaceChildren();menu.hidden=false;
   const path=S.activeTab,state=S.editorView?.state,range=state?.selection.main;
-  const sel=option(tr('Selected text','所选文本'),()=>{
-   const label=path+': '+state.doc.lineAt(range.from).number+'–'+state.doc.lineAt(range.to-1).number;
-   add({path,label,snapshot:state.doc.toString(),text:state.sliceDoc(range.from,range.to)});
-  },'ai-selection');
-  sel.disabled=!range||range.empty;
   const paths=listSources();
+  // Keep the identities shown in this menu, even if a filename is reused.
+  const offered={paths};
+  trackAttachment(S.projectName,offered);
+  function select(file){
+   if(!current([offered])){menu.hidden=true;return}
+   add(file);
+  }
+  const sel=option(tr('Selected text','所选文本'),()=>{
+   const live=S.editorView?.state;
+   if(path!==S.activeTab||path!==S.currentFile||live?.doc!==state.doc||!range.eq(live.selection.main)){
+    error.textContent=tr('Selection changed. Select the text again.','选区已变化，请重新选择文本。');
+    menu.hidden=true;return;
+   }
+   const label=path+': '+state.doc.lineAt(range.from).number+'–'+state.doc.lineAt(range.to-1).number;
+   select({path,label,snapshot:state.doc.toString(),text:state.sliceDoc(range.from,range.to)});
+  },'ai-selection');
+  sel.disabled=!range||range.empty||path!==S.currentFile||!paths.includes(path);
   if(paths.includes(S.activeTab)){
    const path=S.activeTab;
-   option(tr('Current file','当前文件'),()=>add({path,label:path}),'ai-current');
+   option(tr('Current file','当前文件'),()=>select({path,label:path}),'ai-current');
   }
   option(tr('Project file…','项目文件…'),()=>{
    menu.replaceChildren();
@@ -100,11 +112,11 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
    const results=make(menu,'div');
    filter.oninput=()=>{
     results.replaceChildren();
-    for(const path of paths)if(path.toLowerCase().includes(filter.value.toLowerCase()))action(results,path,()=>add({path,label:path}));
+    for(const path of paths)if(path.toLowerCase().includes(filter.value.toLowerCase()))action(results,path,()=>select({path,label:path}));
    };
    filter.oninput();filter.focus();
   },'ai-project-file');
-  if(paths.length)option(tr('All project sources','全部项目源码')+' ('+paths.length+')',()=>add({paths,label:tr('Project sources','项目源码')+' ('+paths.length+')'}),'ai-all');
+  if(paths.length)option(tr('All project sources','全部项目源码')+' ('+paths.length+')',()=>select({paths,label:tr('Project sources','项目源码')+' ('+paths.length+')'}),'ai-all');
   option(imageAttachment?tr('Upload files or images…','上传文件或图片…'):tr('Upload text files…','上传文本文件…'),()=>{input.value='';input.click();menu.hidden=true},'ai-upload');
  }
  function outside(e){if(!menu.contains(e.target)&&!attach.contains(e.target))menu.hidden=true}
@@ -123,10 +135,19 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
     items.push({path,text:await readSource(path)});
    }
   }
-  const batches=[];
+  if(!current())return [];
+  const batches=[],snapshots=new Map();
   let size=0;
   for(const item of items){
    if(typeof item.text!=='string')throw Error(tr('Cannot read ','无法读取 ')+item.path);
+   if(item.path){
+    const source=item.snapshot??item.text;
+    if(snapshots.has(item.path)&&snapshots.get(item.path)!==source){
+     error.textContent=tr('Attachments use different versions of this file. Reattach it: ','附件来自同一文件的不同版本，请重新添加：')+item.path;
+     return [];
+    }
+    snapshots.set(item.path,source);
+   }
    if(item.path&&item.text===''){
     if(!batches.length)batches.push([]);
     batches.at(-1).push({path:item.path,name:item.label||item.path,text:''});
@@ -146,8 +167,7 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
   for(const batch of batches){
    batch.sources=new Map();
    for(const part of batch)if(part.path){
-    const file=items.find(f=>f.path===part.path);
-    batch.sources.set(part.path,file.snapshot??file.text);
+    batch.sources.set(part.path,snapshots.get(part.path));
    }
   }
   const images=files.filter(f=>f.image);
