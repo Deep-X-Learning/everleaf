@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Save pending edits before renaming or deleting files and prevent duplicate file operations on slow connections.
+- Check folder conflicts before uploading a batch and report when a successful write needs a file list refresh.
+
 - Serialize local saves per editor and reuse pending writes when closing a tab.
 - Keep newer collaboration roles when sync responses arrive out of order and interrupt saves if the editor was replaced.
 - Snapshot queued AI conversations and retry failed saves before applying proposed changes.

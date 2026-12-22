@@ -1981,7 +1981,7 @@ let disposeFiles;
 function addFiles(dir,upload=false){
   if(!treeWritable())return;
   const tr=(en,zh)=>currentLang==='zh'?zh:en;
-  const name=S.projectName;
+  const name=S.projectName,epoch=projectEpoch;
   disposeFiles=fileDialog({tr,upload,dir,showModal,closeModal,api,isArtifact,
     async projects(){
       const [local,rooms]=await Promise.all([api('GET','/api/projects'),team.list()]);
@@ -1991,20 +1991,38 @@ function addFiles(dir,upload=false){
         .map(p=>({name:p.name,title:p.title||dashboard.titleFor(p.name)}));
     },
     async send(entries,signal,open){
-      if(signal.aborted||S.projectName!==name||!treeWritable())throw Error(tr('Project changed','项目已切换'));
+      const current=()=>epoch===projectEpoch&&S.projectName===name;
+      const check=()=>{
+        if(signal.aborted||!current()||!treeWritable())throw Error(tr('Project or access changed.','项目或权限已变更。'));
+      };
+      check();
       await refreshFiles();
+      check();
       const batch=entries.map(({file,path,uploaded})=>({file,uploaded,path:dir?dir+'/'+path:path}));
-      const paths=new Set(S.files);
+      const paths=new Set(S.files),folders=new Set();
+      function collectFolders(nodes){
+        for(const node of nodes)if(node.type==='dir'){
+          folders.add(node.path);
+          collectFolders(node.children||[]);
+        }
+      }
+      collectFolders(S.fileTree);
       for(const {file,path} of batch){
         if(path.split('/').some(part=>!part||part.startsWith('.')||part.includes('\\')))
           throw Error(tr('Invalid path','无效路径')+' · '+path);
         if(file.size>25*1024*1024)throw Error(tr('File exceeds 25 MiB','文件超过 25 MiB')+' · '+path);
-        if(paths.has(path))throw Error(tr('File already exists','同名文件已存在')+' · '+path);
+        if(paths.has(path)||folders.has(path))throw Error(tr('File or folder already exists','同名文件或文件夹已存在')+' · '+path);
+        for(let i=path.indexOf('/');i>=0;i=path.indexOf('/',i+1)){
+          const folder=path.slice(0,i);
+          if(paths.has(folder))throw Error(tr('A file blocks this folder','同名文件阻止创建文件夹')+' · '+folder);
+          folders.add(folder);
+        }
         paths.add(path);
       }
       let completed=0;
       try{
         for(const {file,path,uploaded} of batch){
+          check();
           const result=await workspaceFetch('/api/projects/'+enc(name)+'/new-asset/'+path.split('/').map(enc).join('/'),{
             method:'POST',body:file,signal,redirect:'error',headers:{'Content-Type':'application/octet-stream'}
           });
@@ -2013,14 +2031,20 @@ function addFiles(dir,upload=false){
           uploaded?.();
           completed++;
         }
-      }finally{
-        if(completed&&name===S.projectName){
-          expandedDirs.add(dir);await refreshFiles();
-        }
+      }catch(err){
+        if(completed&&current())await refreshFiles().catch(()=>{});
+        throw err;
       }
-      if(signal.aborted||S.projectName!==name)return;
-      if(open)await openFile(batch[0].path);
-      else showToast(t('uploaded').replace('{n}',completed),'success');
+      if(!current())return;
+      try{
+        if(dir)expandedDirs.add(dir);
+        await refreshFiles();
+        if(signal.aborted||!current())return;
+        if(open)await openFile(batch[0].path);
+        else showToast(t('uploaded').replace('{n}',completed),'success');
+      }catch{
+        if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');
+      }
     }
   });
 }
@@ -2129,13 +2153,16 @@ function fileContextMenu(e, node) {
 function treeDescendants(node,paths){
   return [...paths].filter(path=>path===node.path||path.startsWith(node.path+'/'));
 }
-async function retireTreePaths(node,newPath){
-  const active=S.activeTab;
-  const paths=treeDescendants(node,S.tabs);
+async function retireTreePaths(node,newPath,current){
+  const active=S.activeTab, paths=treeDescendants(node,S.tabs);
+  // Invalidate reads that were started before the mutation.
+  fileNavigation++;
+  for(const path of treeDescendants(node,pendingReads.keys()))pendingReads.delete(path);
   for(const path of paths){
+    if(!current())return;
+    if(S.modified.has(path))throw Error('Document changed');
     clearTimeout(S.autoSaveTimers.get(path));
     S.autoSaveTimers.delete(path);
-    S.modified.delete(path);
     await closeTab(path);
   }
   for(const path of treeDescendants(node,expandedDirs)){
@@ -2145,14 +2172,84 @@ async function retireTreePaths(node,newPath){
   saveExpandedDirs();
   selectedTreeFolder=node.type==='dir'&&newPath?newPath:null;
   await refreshFiles();
+  if(!current())return;
   if(newPath){
-    for(const path of paths)await openFile(newPath+path.slice(node.path.length));
-    if(active)switchTab(paths.includes(active)?newPath+active.slice(node.path.length):active);
+    const moved=path=>newPath+path.slice(node.path.length);
+    for(const path of paths){
+      if(!current())return;
+      await openFile(moved(path));
+    }
+    if(current()&&active)switchTab(paths.includes(active)?moved(active):active);
   }
+  if(current())setStatus(newPath?t('renamed')+': '+newPath:t('deleted')+': '+node.name,'success');
+}
+
+let treeBusy=false;
+function treeAction(node,operation){
+  const epoch=projectEpoch, project=S.projectName;
+  const current=()=>epoch===projectEpoch&&project===S.projectName;
+  return async value=>{
+    if(treeBusy||!current()||!treeWritable()||(node&&team.room()))return;
+    const overlay=document.getElementById('modal-overlay');
+    const editor=document.getElementById('editor-container');
+    const modal=overlay.querySelector('.modal');
+    const wasInert=editor.inert;
+    const button=modal.querySelector('.primary'),label=button.textContent;
+    button.textContent=label+'…';
+    button.disabled=true;
+    treeBusy=true;
+    editor.inert=modal.inert=true;
+    overlay.setAttribute('aria-busy','true');
+    let committed=false;
+    try{
+      if(node){
+        // Finish pending writes before moving/removing the path they target.
+        for(const path of treeDescendants(node,S.modified)){
+          if(!current())return;
+          await saveCurrentFile(true,path);
+        }
+        if(!current()||team.room()||!treeWritable())return;
+        if(treeDescendants(node,S.modified).length)
+          throw Error(currentLang==='zh'?'仍有未保存的更改，请重试':'Unsaved changes remain. Please retry.');
+      }
+      const result=await operation('/api/projects/'+enc(project),AbortSignal.timeout(30000),value);
+      committed=true;
+      if(!current())return;
+      if(result.main_file)S.mainFile=result.main_file;
+      if(node){
+        await retireTreePaths(node,result.new_path,current);
+      }else{
+        const parent=result.path.split('/').slice(0,-1).join('/');
+        if(parent)expandedDirs.add(parent);
+        if(result.createdFile){
+          await refreshFiles();
+          if(current())await openFile(result.path);
+          return;
+        }
+        expandedDirs.add(result.path);
+        selectedTreeFolder=result.path;
+        saveExpandedDirs();
+        await refreshFiles();
+      }
+    }catch(err){
+      if(current())showToast(committed?(currentLang==='zh'?'服务器已完成操作，请刷新文件列表。':'Change saved on the server. Reload to refresh the file list.'):err.message,'error');
+    }finally{
+      treeBusy=false;
+      button.disabled=false;
+      button.textContent=label;
+      overlay.removeAttribute('aria-busy');
+      modal.inert=false;editor.inert=wasInert;
+      if(committed&&current())closeModal();
+    }
+  };
 }
 
 function showRenameModal(node) {
   const oldName = node.name;
+  const rename=treeAction(node,(root,signal,newName)=>{
+    const newPath=node.path.slice(0,-oldName.length)+newName;
+    return api('POST',root+'/rename',{old_path:node.path,new_path:newPath},signal);
+  });
   showModal(t("rename_title"), `<input id="inp-rename" autofocus>`, [
     { label: t("cancel"), action: closeModal },
     { label: t("rename"), primary: true, action: async () => {
@@ -2162,41 +2259,19 @@ function showRenameModal(node) {
         showToast(currentLang==='zh'?'无效名称':'Invalid name','error');
         return;
       }
-      const parentDir = node.path.includes("/") ? node.path.substring(0, node.path.lastIndexOf("/")) : "";
-      const newPath = parentDir ? parentDir + "/" + newName : newName;
-      try {
-        for(const path of treeDescendants(node,S.modified))await saveCurrentFile(false,path);
-        const result = await api("POST", `/api/projects/${enc(S.projectName)}/rename`, { old_path: node.path, new_path: newPath });
-        if(result.main_file) S.mainFile=result.main_file;
-        closeModal();
-        setStatus(`${t("renamed")}: ${newName}`, "success");
-        await retireTreePaths(node,newPath);
-      } catch (err) {
-        showToast(err.message,"error");
-      }
+      await rename(newName);
     }},
   ]);
-  setTimeout(() => {
-    const inp = document.getElementById("inp-rename");
-    if (inp) { inp.value = oldName; inp.focus(); inp.select(); }
-  }, 50);
+  const inp=document.getElementById('inp-rename');
+  inp.value=oldName;inp.focus();inp.select();
 }
 
 function confirmDelete(node) {
   const msg = t("confirm_delete").replace("{name}", node.name);
   showModal(t("delete"), `<p style="margin-bottom:14px">${escapeHtml(msg)}</p>`, [
     { label: t("cancel"), action: closeModal },
-    { label: t("delete"), primary: true, action: async () => {
-      try {
-        const result = await api("DELETE", `/api/projects/${enc(S.projectName)}/files/${enc(node.path)}`);
-        if(result.main_file) S.mainFile=result.main_file;
-        closeModal();
-        setStatus(`${t("deleted")}: ${node.name}`, "success");
-        await retireTreePaths(node);
-      } catch (err) {
-        showToast(err.message,"error");
-      }
-    }},
+    { label: t("delete"), primary: true, action: treeAction(node,(root,signal)=>
+      api('DELETE',root+'/files/'+enc(node.path),null,signal)) },
   ]);
 }
 
@@ -2209,24 +2284,29 @@ function downloadFile(filePath) {
 
 function showNewFileInDirModal(dirPath) {
   if(document.body.classList.contains('desk'))return addFiles(dirPath);
+  const tr=(en,zh)=>currentLang==='zh'?zh:en;
+  const createFile=treeAction(null,async(root,signal)=>{
+    const fname=document.getElementById('inp-newfile').value.trim();
+    if(fname.split('/').some(part=>!part||part.startsWith('.')||part.includes('\\')))
+      throw Error(tr('Invalid file name','无效文件名'));
+    const path=dirPath?dirPath+'/'+fname:fname;
+    const response=await workspaceFetch(root+'/new-asset/'+path.split('/').map(enc).join('/'),{
+      method:'POST',signal,body:new Blob(),headers:{'Content-Type':'application/octet-stream'},redirect:'error'
+    });
+    if(!response.ok)throw Error(response.status===409?tr('File already exists','同名文件已存在'):tr('Could not create file','创建文件失败'));
+    return {createdFile:true,path};
+  });
   showModal(t("new_file_title"), `<input id="inp-newfile" placeholder="${t("filename")}" autofocus>`, [
     { label: t("cancel"), action: closeModal },
-    { label: t("create"), primary: true, action: async () => {
-      const fname = document.getElementById("inp-newfile").value.trim();
-      if (!fname) return;
-      const fullPath = dirPath ? dirPath + "/" + fname : fname;
-      await api("PUT", `/api/projects/${enc(S.projectName)}/files/${enc(fullPath)}`, { content: "" });
-      closeModal();
-      expandedDirs.add(dirPath);
-      await refreshFiles();
-      await openFile(fullPath);
-    }},
+    { label: t("create"), primary: true, action: createFile },
   ]);
   setTimeout(() => document.getElementById("inp-newfile")?.focus(), 50);
 }
 
 function showNewFolderInDirModal(dirPath) {
   if(!treeWritable())return;
+  const createFolder=treeAction(null,(root,signal,name)=>
+    api('POST',root+'/mkdir',{path:dirPath?dirPath+'/'+name:name},signal));
   showModal(t("new_folder_title"), `<input id="inp-newfolder" placeholder="${t("foldername")}" autofocus>`, [
     { label: t("cancel"), action: closeModal },
     { label: t("create"), primary: true, action: async () => {
@@ -2236,18 +2316,7 @@ function showNewFolderInDirModal(dirPath) {
         showToast(currentLang==='zh'?'无效文件夹名称':'Invalid folder name','error');
         return;
       }
-      const fullPath = dirPath ? dirPath + "/" + fname : fname;
-      try {
-        await api("POST", `/api/projects/${enc(S.projectName)}/mkdir`, { path: fullPath });
-        closeModal();
-        expandedDirs.add(dirPath);
-        expandedDirs.add(fullPath);
-        selectedTreeFolder=fullPath;
-        saveExpandedDirs();
-        await refreshFiles();
-      } catch (err) {
-        showToast(err.message,"error");
-      }
+      await createFolder(fname);
     }},
   ]);
   setTimeout(() => document.getElementById("inp-newfolder")?.focus(), 50);
@@ -2567,6 +2636,7 @@ async function navigateDir(containerId, path) {
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
 function leaveProject(){
+  closeContextMenu();closeModal();
   projectEpoch++;
   clearTimeout(S.autoCompileTimer);
   clearTimeout(_symbolRefreshTimer);
@@ -2584,11 +2654,12 @@ function leaveProject(){
   }
 }
 async function openProject(name) {
+  if(treeBusy)return;
   const request=++navigationRequest;
   // About to close every tab: save any dirty ones first, whether this is a
   // project switch or a reopen of the same project from the list.
   if(S.projectName)await saveDirtyTabs();
-  if(request!==navigationRequest)return;
+  if(treeBusy||request!==navigationRequest)return;
   leaveProject();
   const epoch=projectEpoch;
   fileNavigation++;
@@ -5902,7 +5973,7 @@ function showModal(title, bodyHtml, buttons) {
   overlay.onclick = (e) => { if (e.target === overlay) closeModal(); };
 }
 
-function closeModal() { disposeFiles?.();disposeFiles=null;document.getElementById("modal-overlay").style.display = "none"; }
+function closeModal() { if(treeBusy)return;disposeFiles?.();disposeFiles=null;document.getElementById("modal-overlay").style.display = "none"; }
 
 // ══════════════════════════════════════════
 // Keyboard Shortcuts
@@ -6875,12 +6946,13 @@ function setupKeybindings() {
 // Wire up buttons
 // ══════════════════════════════════════════
 async function goHome() {
+  if(treeBusy)return;
   if (S.mode === "single") return dashboard.home();
   if (S.mode !== "multi") return;
   const request=++navigationRequest;
   try { await saveDirtyTabs(); }
   catch(err){showToast(err.message,"error");return}
-  if(request!==navigationRequest)return;
+  if(treeBusy||request!==navigationRequest)return;
   leaveProject();
   fileNavigation++;
   pendingReads.clear();
