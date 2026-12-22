@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep unsaved AI replies and file selections in the current tab across sidebar switches when the server revision is unchanged. Retry saving without rerunning the model.
+- Verify lost AI save acknowledgements against the authorized project, chat, revision and transcript.
+- Allow composing the next collaborator message during delivery. Preserve both drafts on an interrupted send and prompt users to check delivery before resending.
+
 - Select the matched text when opening a search result in the editor or guest viewer, including matches deep in long lines.
 - Clear stale history previews and restore controls when switching filters. Retry failed version lists and file previews without leaving history.
 - Show an empty initial revision without requesting a nonexistent file.

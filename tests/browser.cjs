@@ -594,6 +594,30 @@ const [, , tmp, port] = process.argv;
     assert.equal(await compose.inputValue(),'');
     assert.equal(deliveries,1);
     await page.unroute('**/account/teams/manage');
+    {
+      let fail;
+      const failure=new Promise(resolve=>{fail=resolve});
+      await page.route('**/account/teams/manage',async route=>{
+        if(route.request().postDataJSON().action!=='chat')return route.continue();
+        await failure;
+        return route.abort();
+      });
+      await compose.fill('Unconfirmed');
+      await compose.press('Enter');
+      assert.equal(await compose.inputValue(),'');
+      await compose.fill('Next draft');
+      await page.evaluate(()=>document.getElementById('tab-files').click());
+      fail();
+      await page.click('.team-chat-btn');
+      await page.locator('.team-error').filter({hasText:'Delivery unconfirmed'}).waitFor({timeout:5000});
+      assert.equal(await compose.inputValue(),'Next draft');
+      await page.click('.chat-restore');
+      assert.equal(await compose.inputValue(),'Unconfirmed');
+      await page.click('.chat-restore');
+      assert.equal(await compose.inputValue(),'Next draft');
+      await page.unroute('**/account/teams/manage');
+      console.log('PASS interrupted collaborator chat preserves both drafts across a sidebar switch');
+    }
     console.log('PASS reopening chat waits for delivery and clears the sent draft');
     {
       await page.click('.rail-assistant');
@@ -689,6 +713,41 @@ const [, , tmp, port] = process.argv;
     assert.equal(await aiInput.inputValue(),'Keep this draft');
     console.log('PASS AI panel waits for pending save on reopen and retains unsent text');
     await page.unroute('**/account/extension-chats');
+    {
+      // A failed scope save must not silently grant every source on reopen.
+      let body={messages:[{role:'user',content:'Saved version 2'}]},attempts=0,reads=0;
+      await page.route('**/account/extension-chats',async route=>{
+        const req=route.request().postDataJSON();
+        if(req.op==='save'){
+          attempts++;
+          if(attempts===1)return route.abort();
+          body=req.body;revision++;
+          // Simulate a committed write whose acknowledgement never arrived.
+          return route.abort();
+        }
+        reads++;
+        return route.fulfill({json:{projectId:'example',active:'demo',rows:[{chat:'demo',version:revision}],body}});
+      });
+      await page.locator('.chat-options').evaluate(options=>{
+        options.querySelector('.chat-paths').previousElementSibling.querySelector('input').click();
+      });
+      const retry=page.locator('.retry-chat-save');
+      await retry.waitFor({timeout:5000});
+      await openClaude();
+      await retry.waitFor({timeout:5000});
+      assert.equal(await aiInput.inputValue(),'Keep this draft');
+      assert.equal(await page.locator('.chat-paths input:checked').count(),0);
+      assert.ok(await page.locator('.chat-paths input').count());
+      assert.equal(attempts,1);
+      await retry.click();
+      await page.locator('.chat-saved[data-state=ok]').waitFor({state:'attached',timeout:5000});
+      assert.deepEqual(body.paths,[]);
+      assert.equal(await retry.isVisible(),false);
+      assert.equal(attempts,2);
+      assert.equal(reads,3);
+      await page.unroute('**/account/extension-chats');
+      console.log('PASS failed AI scope save survives reopen and a lost acknowledgement is verified without a duplicate write');
+    }
     let finishDelete, deleted=false, prematureLoad=false, failDelete=true;
     const deleting=new Promise(resolve=>{finishDelete=resolve});
     await page.route('**/account/extension-chats',async route=>{
@@ -742,7 +801,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=tree5');
+      const {collaboration} = await import('/static/js/team.js?v=receipt7');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -765,7 +824,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=tree5');
+      const {collaboration}=await import('/static/js/team.js?v=receipt7');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

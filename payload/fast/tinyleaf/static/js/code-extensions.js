@@ -5,7 +5,7 @@ import {workbench} from './agent-workbench.js?v=map3';
 import {promptPicker} from './agent-prompt.js?v=modal1';
 import {agentPanel,agentHeader} from './agent-panel.js?v=long2';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
-import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=align1';
+import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=receipt7';
 import {runHarness} from './harness.js?v=syncblank1';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
@@ -18,7 +18,7 @@ export const catalog=[
  {id:'codex',name:'Codex',icon:'>_',pkg:'@openai/codex',login:'codex login',docs:'https://developers.openai.com/codex/cli/'},
  {id:'claude',name:'Claude Code',icon:'✳',pkg:'@anthropic-ai/claude-code',login:'claude auth login',docs:'https://code.claude.com/docs/en/setup'}
 ];
-const drafts=new Map(),pendingChats=new Map();
+const drafts=new Map(),pendingChats=new Map(),unsaved=new Map();
 const endpoint='http://127.0.0.1:43187/v1';
 
 export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,back,allowed,activate,openFileAtLine,refreshFiles}){
@@ -33,7 +33,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
   const provider=webProvider(id),modeKey=key+'.mode';
   const useWeb=()=>localStorage.getItem(modeKey)?localStorage.getItem(modeKey)==='web':!sessionStorage.getItem(key);
   function clearChats(){
-   for(const cache of [drafts])for(const k of cache.keys())if(JSON.parse(k)[0]===key)cache.delete(k);
+   for(const cache of [drafts,unsaved])for(const k of cache.keys())if(JSON.parse(k)[0]===key)cache.delete(k);
   }
   const row=make(body,'section','','code-extension '+id);
   make(row,'span',ext.icon,'code-logo').ariaHidden='true';
@@ -347,14 +347,24 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    catch(e){error.textContent=e.message;action(p,tr('Retry','重试'),()=>open(false,web,selectedChat));return}
    if(!valid())return;
    const {rows,active,projectId}=archive;
-   const chat=active||crypto.randomUUID();
+   // Volatile recovery only after the server has authorized this exact project.
+   const recoveryKey=JSON.stringify([key,projectId,mode,active||'new']);
+   let recovery=unsaved.get(recoveryKey);
+   const serverVersion=rows.find(r=>r.chat===active)?.version||0;
+   if(recovery&&recovery.version!==serverVersion){
+    unsaved.delete(recoveryKey);
+    recovery=null;
+    error.textContent=tr('Chat changed elsewhere. Loaded the saved version.','会话已在其他页面更改，已加载服务器版本。');
+   }
+   const chat=active||recovery?.chat||crypto.randomUUID();
    if(requested&&!active)error.textContent=tr('Conversation unavailable. Started a new chat.','会话已不可用，已打开新对话。');
    if(active||requested!==null)sessionStorage.setItem(activeKey,active||'');
    const draftKey=()=>JSON.stringify([key,projectId,mode,version?chat:'new']);
-   let version=rows.find(r=>r.chat===chat)?.version||0;
+   let version=serverVersion;
    const draft=drafts.get(draftKey())||{model:archive.body?.model};
    // Until the first exchange there is no server row to restore context from.
-   const state=archive.body||draft.settings;
+   const state=recovery?structuredClone(recovery.snapshot):archive.body||draft.settings;
+   if(recovery)draft.model=state.model;
    let discardDraft=false;
    const messages=state?.messages||[];
    const canCompact=web&&id==='claude';
@@ -389,7 +399,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     d.inert=true;
     const deletion=store('delete',{chat,projectId,version}).then(()=>{
      if(sessionStorage.getItem(activeKey)===chat)sessionStorage.removeItem(activeKey);
-     deleted=true;drafts.delete(draftKey());
+     deleted=true;drafts.delete(draftKey());unsaved.delete(draftKey());
     });
     // Keep the original rejection for the action's error message, but allow
     // a reopened sidebar to reload the intact conversation after a failed delete.
@@ -441,7 +451,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     panel?.refreshSessions();
    }
    list();
-   let queue=Promise.resolve(),saveFailed=false;
+   let queue=Promise.resolve(),saveFailed=!!recovery;
    async function checkDecision(){
     await queue;
     if(saveFailed&&valid())await persist();
@@ -458,9 +468,18 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     }
    }
    const saved=make(p,'small',version?tr('Saved · private to you','已保存 · 仅自己可见'):tr('Chats saved to your account','对话将保存至你的账号'),'chat-saved');
+   let retrySave;
+   const saveWarning=tr('Not saved. This copy is only in this tab.','未保存，当前副本仅保留在此标签页。');
+   let saveError='';
+   function failed(message){
+    saveFailed=true;saved.textContent=tr('Not saved','未保存');
+    retrySave.hidden=false;
+    error.textContent=saveError=message;
+   }
    function persist(){
     if(deleting||!messages.length)return;
     saved.textContent=tr('Saving…','保存中…');
+    if(retrySave)retrySave.hidden=true;
     const saving=[...receipts];
     const payload={...preferences,...controls?.values,model:modelInput.value,runtime:runtime.value,turns:turns.value,paths:restricted,checkpoint:turns.value==="auto"?checkpoint:undefined,
      messages:messages.map(({sources,...m})=>({...m,sources:m.edits?.length?[...sources].filter(([path])=>m.edits.some(edit=>edit.path===path)):undefined}))};
@@ -468,7 +487,10 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     const snapshot=structuredClone(payload);
     queue=queue.then(async()=>{
      const res=await store('save',{projectId,chat,version,body:snapshot});
+     unsaved.delete(draftKey());
      saveFailed=false;
+     if(error.textContent===saveError)error.textContent='';
+     if(!version)drafts.delete(draftKey());
      version=res.version;
      let row=rows.find(r=>r.chat===chat);
      if(!row){row={chat};rows.unshift(row)}
@@ -477,7 +499,11 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      if(pendingChats.get(activeKey)===writing&&localStorage.getItem(key)!==null)sessionStorage.setItem(activeKey,chat);
      saved.textContent=tr('Saved · private to you','已保存 · 仅自己可见');
      if(!input.disabled)list();
-    }).catch(e=>{saveFailed=true;saved.textContent=tr('Not saved','未保存');error.textContent=e.message});
+    }).catch(e=>{
+     if(localStorage.getItem(key)!==null)unsaved.set(draftKey(),{chat,version,snapshot});
+     if(queue===writing)failed(e.message+' '+saveWarning);
+     else saveFailed=true;
+    });
     const writing=queue;
     pendingChats.set(activeKey,writing);
     writing.then(()=>{if(pendingChats.get(activeKey)===writing)pendingChats.delete(activeKey)});
@@ -801,7 +827,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    const clear=action(tools,tr('New chat','新对话'),async()=>{
     if(!await readyToSwitch())return;
     // Existing conversations keep their own unsent text and attachments on close.
-    if(!version){discardDraft=true;drafts.delete(draftKey())}
+    if(!version){discardDraft=true;drafts.delete(draftKey());unsaved.delete(draftKey())}
     await open(false,web,'');
    });
    const stop=action(tools,tr('Stop','停止'),cancel);stop.hidden=true;
@@ -970,9 +996,20 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      const old={...preferences},before=version;
      Object.assign(preferences,fields);
      await persist();
-     if(version===before){Object.assign(preferences,old);list();return false}
+     if(version===before){
+      Object.assign(preferences,old);
+      const failedWrite=unsaved.get(draftKey());
+      if(failedWrite)Object.assign(failedWrite.snapshot,old);
+      list();return false;
+     }
      return true;
     }}});
+   retrySave=action(saved.parentElement,tr('Retry save','重试保存'),async()=>{
+    await queue;
+    if(valid()&&saveFailed&&!pending&&!deleting)await persist();
+   },'agent-route retry-chat-save');
+   retrySave.hidden=true;
+   if(recovery)failed(saveWarning);
    // Show the range, never transmit it automatically. Capture only on click.
    function selectedRange(){
     const state=S.editorView?.state,range=state?.selection.main,path=S.activeTab;

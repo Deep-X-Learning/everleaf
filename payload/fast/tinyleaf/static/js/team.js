@@ -379,7 +379,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   }
   return async opts=>{
    check();
-   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts},opts.action?undefined:AbortSignal.timeout(15000));
+   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts},opts.action==='chat'?AbortSignal.timeout(30000):opts.action?undefined:AbortSignal.timeout(15000));
    check();
    return data;
   };
@@ -597,7 +597,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  function comments(selection){
   reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage:projectManager(),room,save,flush,openFile,openFileAtLine},selection);
  }
- const drafts=new Map(),deliveries=new Map();
+ const drafts=new Map(),deliveries=new Map(),heldDrafts=new Map(),unconfirmed=new Set();
  async function chat(){
   const manage=projectManager();
   const {body,d,error}=panel(tr('Collaborator chat','协作者聊天'),'chat');
@@ -613,6 +613,19 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   const log=make(body,'div','','team-chat');
   log.setAttribute('role','log');
   const form=make(body,'div','','chat-compose');
+  const warning=tr('Delivery unconfirmed. Check the chat before resending.','未确认送达，请先检查聊天记录再决定是否重发。');
+  if(unconfirmed.has(project))error.textContent=warning;
+  const status=make(form,'small');
+  status.setAttribute('role','status');
+  const restore=action(form,tr('Restore previous draft','恢复上一条草稿'),()=>{
+   const held=heldDrafts.get(project);
+   if(!held?.length||busy)return;
+   const previous=held.pop();
+   if(msg.value)held.unshift(msg.value);
+   if(!held.length)heldDrafts.delete(project);
+   msg.value=previous;
+   resize();msg.focus();
+  },'chat-restore');
   const msg=make(form,'textarea');
   msg.placeholder=tr('Send a message to your collaborators...','给协作者发送消息…');
   msg.setAttribute('aria-label',msg.placeholder);
@@ -649,21 +662,38 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    if(msg.value)drafts.set(project,msg.value);else drafts.delete(project);
    msg.style.height='auto';msg.style.height=Math.min(180,Math.max(67,msg.scrollHeight+2))+'px';
    send.hidden=!msg.value.trim();
+   restore.hidden=!heldDrafts.has(project)||busy;
   }
   const send=action(form,'↑',async()=>{
    if(!d.isConnected||project!==S.projectName||busy||!msg.value.trim())return;
-   const text=msg.value;busy=true;
+   const text=msg.value;
+   busy=true;unconfirmed.delete(project);
+   msg.value='';resize();msg.focus();
+   status.textContent=tr('Sending…','发送中…');
+   // A new draft can be entered while the previous message is in transit.
+   // Settle its recovery state before another panel reads the composer.
+   const delivery=manage({action:'chat',body:text}).catch(()=>{
+    unconfirmed.add(project);
+    if(drafts.has(project)){
+     if(!heldDrafts.has(project))heldDrafts.set(project,[]);
+     heldDrafts.get(project).push(text);
+    }else drafts.set(project,text);
+    throw Error(warning);
+   });
+   deliveries.set(project,delivery);
    try{
-    const delivery=manage({action:'chat',body:text});
-    deliveries.set(project,delivery);
     const data=await delivery;
-    if(drafts.get(project)===text)drafts.delete(project);
     if(!d.isConnected)return;
     show(data);
-    if(msg.value===text){msg.value='';resize()}
     log.scrollTop=log.scrollHeight;
-    if(d.isConnected)msg.focus();
-   }finally{deliveries.delete(project);busy=false}
+   }finally{
+    deliveries.delete(project);busy=false;
+    if(d.isConnected){
+     status.textContent='';
+     msg.value=drafts.get(project)||'';
+     resize();
+    }
+   }
   },'positive');
   send.title=tr('Send (Enter). Shift+Enter for a new line','回车发送，Shift+回车换行');
   send.setAttribute('aria-label',tr('Send','发送'));

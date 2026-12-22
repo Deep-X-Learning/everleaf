@@ -1490,8 +1490,8 @@ import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
 import {invalidateAttachments} from './ai-context.js?v=tree5';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=tree5';
-import {collaboration} from './team.js?v=tree5';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=tree5';
+import {collaboration} from './team.js?v=receipt7';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=receipt7';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=audit2';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
