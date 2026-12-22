@@ -415,7 +415,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   }
   return async opts=>{
    check();
-   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts},opts.action==='chat'?AbortSignal.timeout(30000):opts.action?undefined:AbortSignal.timeout(15000));
+   const data=await api('POST','/account/teams/manage',{name:room()?.name||project,direct:!room(),...opts},AbortSignal.timeout(opts.action?30000:15000));
    check();
    return data;
   };
@@ -435,24 +435,27 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   const closeButton=action(footer,tr('Close','关闭'),()=>d.close(),'share-close');
   const controls=make(footer,'div','','share-controls');
   footer.prepend(controls);
+  const dismiss=d.querySelector('.team-bar button');
+  d.oncancel=e=>{if(d.hasAttribute('aria-busy'))e.preventDefault()};
   let clearFeedback;
   d.addEventListener('close',()=>clearTimeout(clearFeedback));
   async function updateAccess(run){
-   if(d.hasAttribute('aria-busy'))return;
+   if(!d.open||d.hasAttribute('aria-busy'))return;
    clearTimeout(clearFeedback);
    controls.querySelector('.share-copied')?.replaceChildren();
    error.textContent='';
    d.setAttribute('aria-busy','true');
-   body.inert=controls.inert=closeButton.disabled=true;
+   body.inert=controls.inert=dismiss.disabled=closeButton.disabled=true;
    closeButton.setAttribute('aria-label',tr('Saving access','正在保存权限'));
    try{await run()}
    finally{
     d.removeAttribute('aria-busy');
-    body.inert=controls.inert=closeButton.disabled=false;
+    body.inert=controls.inert=dismiss.disabled=closeButton.disabled=false;
     closeButton.removeAttribute('aria-label');
    }
   }
-  function draw(data,updatedAccess=false){
+  function draw(data,updatedAccess=false,invited=false){
+   const draftLine=!invited&&body.querySelector('.invite-line');
    clearTimeout(clearFeedback);
    body.replaceChildren();controls.replaceChildren();
    const owner=data.access==='owner',enabled=!!data.linkAccess;
@@ -473,25 +476,27 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
     const label=make(body,'label',tr('Enter emails separated by commas','输入邮箱，多个邮箱用英文逗号分隔'));
     const line=make(body,'div','','team-line invite-line');
     const email=make(line,'input');email.type='email';email.multiple=true;email.required=true;email.id='team-email';label.htmlFor=email.id;
-    const level=options(line,'edit');
-    level.hidden=true;
-    const invite=action(line,tr('Invite','邀请'),async()=>{
-     email.required=true;if(!email.reportValidity())return;
+    if(draftLine)email.value=draftLine.querySelector('input').value;
+    const level=options(line,draftLine?draftLine.querySelector('select').value:'edit');
+    const invite=action(line,tr('Invite','邀请'),()=>{
+     if(!email.reportValidity())return;
      const first=!room(),project=S.projectName;
-     if(first)await save();
-     if(!d.open||project!==S.projectName)return;
-     const title=document.getElementById('project-name').textContent.trim()||project;
-     const updated=await manage({action:'invite',email:email.value,access:level.value,title});
-     if(!d.open||project!==S.projectName)return;
-     if(first){
-      if(S.modified.size)throw Error(tr('Shared. Save your draft before reloading.','已分享，请先保留草稿再刷新。'));
-      location.replace(location.pathname+'?invite=1');
-      return;
-     }
-     draw(updated);
+     const request={action:'invite',email:email.value,access:level.value,title:name};
+     return updateAccess(async()=>{
+      if(first)await save();
+      if(!d.open||project!==S.projectName)return;
+      const updated=await manage(request);
+      if(!d.open||project!==S.projectName)return;
+      if(first){
+       if(S.modified.size)throw Error(tr('Shared. Save your draft before reloading.','已分享，请先保留草稿再刷新。'));
+       location.replace(location.pathname+'?invite=1');
+       return;
+      }
+      draw(updated,true,true);
+     });
     },'positive');
-    invite.disabled=true;
     email.oninput=()=>{invite.disabled=!email.validity.valid;level.hidden=!email.value};
+    email.oninput();
     email.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)invite.click()};
    }
    if(!enabled&&owner){

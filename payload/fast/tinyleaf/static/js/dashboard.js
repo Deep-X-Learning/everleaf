@@ -1,3 +1,4 @@
+import {responseOrder} from './request-order.js?v=1';
 import {workspaceFetch,bindWorkspace} from './workspace-request.js?v=1';
 import {entries} from './references-panel.js?v=side3';
 import {preferences as localStorage,flushPreferences,refreshPreferences,setProjectState} from './account-store.js?v=revoke1';
@@ -69,9 +70,13 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     return (meta||read()).items[name]?.alias||team?.rooms.get(name)?.title||name;
   }
   const title=p=>titleFor(p.name);
-  let ids=new Map();
+  const issueUrls=responseOrder();
+  let ids=new Map(),navigation=0;
   async function refreshUrls(){
-    if(accountRoot.workspace)ids=new Map(Object.entries(await api('GET','/account/project-urls')));
+    if(!accountRoot.workspace)return;
+    const accept=issueUrls();
+    const data=await api('GET','/account/project-urls',null,AbortSignal.timeout(15000));
+    if(accept())ids=new Map(Object.entries(data));
   }
   function url(name){
     const id=ids.get(name);
@@ -81,13 +86,15 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     for(const [name,value] of ids)if(value===id)return name;
   }
   async function enter(name){
+    const intent=++navigation;
     const shared=/^team-[a-f0-9]{32}$/.test(name);
     if(accountRoot.workspace&&(!ids.has(name)||shared)){
-      try{await refreshUrls()}catch(e){showError(e);return}
+      try{await refreshUrls()}catch(e){if(intent===navigation)showError(e);return}
+      if(intent!==navigation)return;
     }
     if(accountRoot.workspace&&shared&&!ids.has(name)){
       await refreshRows(++seq);
-      showError(Error(t('Project unavailable.','无法访问该项目。')));
+      if(intent===navigation)showError(Error(t('Project unavailable.','无法访问该项目。')));
       return;
     }
     if(name===current()){
@@ -95,6 +102,7 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     }else location.assign(url(name));
   }
   function hide(){
+    ++navigation;
     ++seq;
     if(!root.open)return;
     if(accountRoot.workspace&&/^team-[a-f0-9]{32}$/.test(current())&&!team?.room()){
@@ -230,19 +238,29 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     d.oncancel=e=>{if(input.disabled)e.preventDefault()};
     d.onclose=()=>d.remove();
     d.onkeydown=e=>e.stopPropagation();
+    let copiedName;
     form.onsubmit=async e=>{
       e.preventDefault();
-      const name=input.value.trim();
+      const name=copiedName||input.value.trim();
       if(!name||input.disabled)return;
       close.disabled=cancel.disabled=input.disabled=submit.disabled=true;
+      error.textContent='';
       try{
-        await save();
-        await copySource(source,name);
+        if(!copiedName){
+          await save();
+          await copySource(source,name);
+          copiedName=name;
+        }
         await flushPreferences();
-        enter(name);
+        await refreshUrls();
+        location.assign(url(name));
       }catch(err){
-        error.textContent=err.message;
+        error.textContent=(copiedName?t('Copy created. Could not open it. ','副本已创建，暂时无法打开。 '):'')+err.message;
         close.disabled=cancel.disabled=input.disabled=submit.disabled=false;
+        if(copiedName){
+          input.readOnly=true;
+          submit.textContent=t('Open copy','打开副本');
+        }
       }
     };
     d.showModal();input.select();
@@ -881,7 +899,9 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
   async function refreshRows(ticket,refocus=false){
     try{
       const data=await api('GET','/api/projects');
+      if(ticket!==seq)return;
       await refreshUrls();
+      if(ticket!==seq)return;
       let teamError,teams;
       if(team){
         try{
@@ -901,7 +921,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
       displayedTeams=teams&&new Map(teams.map(item=>[item.name,item]));
       rows=data;draw();
       if(teamError)showError(teamError);
-    }catch(e){showError(e)}
+    }catch(e){if(ticket===seq)showError(e)}
   }
   // A collaborator may leave the projects list open while an owner revokes access.
   if(accountRoot.workspace&&accountRoot.role==='owner'){

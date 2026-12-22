@@ -1011,9 +1011,90 @@ const [, , tmp, port] = process.argv;
     console.log('PASS new AI drafts retain file restrictions, empty selections and history depth');
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
+    const sharing=await page.evaluate(async()=>{
+      const {collaboration}=await import('/static/js/team.js?v=share11');
+      const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
+      const requests=[];
+      let rejectInvite;
+      const team=collaboration({S,language:()=> 'en',WidgetType:class {},
+        StateEffect:{define:()=>({})},StateField:{define:()=>({})},
+        api:async(_,url,request)=>{
+          if(request.action==='invite'){
+            requests.push([request.email,request.access]);
+            if(requests.length===1)return new Promise((_,reject)=>{rejectInvite=reject});
+          }
+          return {access:'owner',owner:'owner@example.org',
+            members:[{email:'member@example.org',id:2,access:request.action?'review':'edit'}]};
+        }});
+      team.rooms.set(S.projectName,{access:'owner',name:S.projectName});
+      await team.share();
+      const d=document.querySelector('.team-share[open]');
+      const field=selector=>d.querySelector(selector);
+      const input=field('#team-email');
+      input.value='new@example.org';
+      input.dispatchEvent(new Event('input'));
+      field('.invite-line select').value='view';
+      const role=field('.team-line:not(.invite-line) select');
+      role.value='review';
+      await role.onchange();
+      const invite=field('.invite-line button');
+      const ready=!invite.disabled&&!field('.invite-line select').hidden;
+      const sending=invite.onclick();
+      const locked=field('.team-body').inert&&field('.team-bar button').disabled&&
+        !d.dispatchEvent(new Event('cancel',{cancelable:true}));
+      await invite.onclick();
+      rejectInvite(Error('Retry invitation'));
+      await sending;
+      const retryable=!invite.disabled&&!field('.team-body').inert&&field('.team-error').textContent==='Retry invitation';
+      await invite.onclick();
+      const cleared=!field('#team-email').value&&field('.invite-line button').disabled;
+      d.close();
+      S.projectName='';
+      return {ready,locked,retryable,cleared,requests};
+    });
+    assert.deepEqual(sharing,{ready:true,locked:true,retryable:true,cleared:true,
+      requests:[['new@example.org','view'],['new@example.org','view']]});
+    console.log('PASS invitation drafts survive role changes, reject duplicate sends and retry safely');
+    let copies=0;
+    await page.route('**/api/projects/copy-test/export',route=>route.fulfill({body:'sample'}));
+    await page.route('**/api/projects/test-copy/import-zip',route=>{
+      copies++;
+      return route.fulfill({json:{name:'test-copy'}});
+    });
+    const latestUrl=await page.evaluate(async()=>{
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=share11');
+      const pending=[];
+      let failedLookups=0;
+      const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},
+        api:()=>{if(pending.length===2){failedLookups++;throw Error('Lookup failed')}return new Promise(resolve=>pending.push(resolve))}});
+      const old=desk.refreshUrls(),fresh=desk.refreshUrls();
+      pending[1]({test:'new'});
+      await fresh;
+      pending[0]({test:'old'});
+      await old;
+      desk.copyCurrent();
+      const dialog=document.querySelector('.project-copy[open]');
+      const input=dialog.querySelector('input');
+      input.value='test-copy';
+      for(let attempt=0;attempt<2;attempt++){
+        await dialog.querySelector('form').onsubmit(new Event('submit'));
+        const open=dialog.querySelector('.positive');
+        if(failedLookups!==attempt+1||!input.readOnly||open.disabled||open.textContent!=='Open copy'||dialog.querySelector('.team-bar button').disabled)
+          throw Error('Copy not recoverable');
+      }
+      dialog.close();
+      document.querySelectorAll('#projects-home')[1].remove();
+      return desk.url('test');
+    });
+    await page.unroute('**/api/projects/copy-test/export');
+    await page.unroute('**/api/projects/test-copy/import-zip');
+    assert.equal(copies,1);
+    console.log('PASS retrying a failed project link lookup does not create another copy');
+    assert.equal(latestUrl,'/project/new');
+    console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=history9');
+      const {collaboration} = await import('/static/js/team.js?v=share11');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1036,7 +1117,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=history9');
+      const {collaboration}=await import('/static/js/team.js?v=share11');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1065,7 +1146,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=history9');
+      const {collaboration}=await import('/static/js/team.js?v=share11');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

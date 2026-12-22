@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve invitation drafts during permission changes, serialize sharing updates and ignore outdated project links during navigation.
+- Let users reopen a newly created project copy after a failed link lookup without repeating the import.
 - Honor stops during compile startup, keep browser PDF previews tied to the loaded document and ignore stale viewer auto-compile polls.
 - Detect conflicting version labels, request fresh file contents on reload, and clear collaborator cursors when switching to asset tabs.
 - Limit Git commits to selected paths even when other files were staged earlier. Handle literal filenames, Unicode and both sides of renames.

@@ -1484,13 +1484,13 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=export5';
+import {projectDashboard} from './dashboard.js?v=share11';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib8';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
 import {invalidateAttachments} from './ai-context.js?v=tree5';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=tree5';
-import {collaboration} from './team.js?v=history9';
+import {collaboration} from './team.js?v=share11';
 import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=saveguard8';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
