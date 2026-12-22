@@ -1,3 +1,4 @@
+import {outputZip} from './compile-output.js?v=outputs3';
 import {responseOrder} from './request-order.js?v=1';
 import {workspaceFetch,bindWorkspace} from './workspace-request.js?v=1';
 import {entries} from './references-panel.js?v=side3';
@@ -132,9 +133,9 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     d.oncancel=e=>{if(busy)e.preventDefault()};
     form.onsubmit=async e=>{
       e.preventDefault();validate();if(submit.disabled)return;
-      busy=true;submit.disabled=cancel.disabled=dismiss.disabled=true;
+      busy=body.inert=foot.inert=submit.disabled=cancel.disabled=dismiss.disabled=true;
       submit.textContent=t('Working…','处理中…');error.textContent='';
-      try{await run();d.close()}catch(err){error.textContent=err.message;busy=cancel.disabled=dismiss.disabled=false;submit.textContent=ok;validate()}
+      try{await run();d.close()}catch(err){error.textContent=err.message;busy=body.inert=foot.inert=cancel.disabled=dismiss.disabled=false;submit.textContent=body.retryLabel||ok;validate()}
     };
     d.onclose=()=>d.remove();
     requestAnimationFrame(()=>{if(root.open&&d.isConnected){d.showModal();body.querySelector('input:not([hidden])')?.focus()}});
@@ -143,6 +144,13 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
   function field(parent,text,value=''){
     const label=el(parent,'label','',text);
     const input=el(label,'input');input.value=value;input.required=true;input.maxLength=120;return input;
+  }
+  // After the server confirms creation, retries must never submit the project again.
+  async function openCreated(name,dialog){
+    await flushPreferences();
+    if(!dialog.open)return;
+    await refreshUrls();
+    if(dialog.open)location.assign(url(name));
   }
   function uploadProject(){
     const d=el(root,'dialog','home-modal zip-modal');
@@ -164,12 +172,24 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     const message=el(status,'div');
     const error=el(body,'div','home-error');error.setAttribute('role','alert');
     btn(el(d,'footer'),t('Cancel','取消'),()=>d.close(),'secondary');
-    let request;
+    let request,imported;
+    const retry=btn(body,t('Open project','打开项目'),finish,'primary');
+    retry.hidden=true;
+    async function finish(){
+      if(retry.disabled)return;
+      retry.disabled=true;error.textContent='';
+      try{await openCreated(imported,d)}
+      catch(e){
+        status.hidden=true;
+        error.textContent=t('Project imported. Could not open it. ','项目已导入，暂时无法打开。 ')+e.message;
+        retry.hidden=retry.disabled=false;retry.focus();
+      }
+    }
     function fail(text){
       request=null;select.hidden=false;status.hidden=true;error.textContent=text;browse.focus();
     }
     function upload(files){
-      if(request||!files.length)return;
+      if(!d.open||request||imported||!files.length)return;
       const file=files[0];
       if(files.length!==1||!/[.]zip$/i.test(file.name)||!file.size)return fail(t('Select one non-empty .zip file.','请选择一个非空的 .zip 文件。'));
       const base=file.name.slice(0,-4).trim();
@@ -191,12 +211,11 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
         if(xhr.status!==200||xhr.response?.name!==name){
           return fail(xhr.status===413?t('Project too large.','项目过大。'):xhr.response?.error||t('Could not import the ZIP file.','无法导入该 ZIP 文件。'));
         }
-        request=null;
+        request=null;imported=name;
         if(meta.tags.some(tag=>tag.id===category)){
           update(name,{[category]:true});localStorage.setItem(storage,JSON.stringify(meta));
         }
-        try{await flushPreferences()}catch(e){return fail(e.message)}
-        d.close();enter(name);
+        await finish();
       };
       xhr.send(file);
     }
@@ -208,16 +227,21 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
       if(zone.contains(e.target))upload(e.dataTransfer.files);
     };
     d.onclose=()=>{
-      request?.abort();d.remove();menu.hidden=true;create.setAttribute('aria-expanded','false');create.focus();
+      request?.abort();d.remove();
+      if(root.open&&(imported||request))refreshRows(++seq,true);
+      menu.hidden=true;create.setAttribute('aria-expanded','false');create.focus();
     };
     d.showModal();
   }
+  async function importProject(name,file){
+    const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/import-zip',{method:'POST',body:file});
+    const data=await res.json();
+    if(!res.ok||data.name!==name)throw Error(data.error||t('Could not import project','无法导入项目'));
+  }
   async function copySource(sourceName,name){
-          const source=await workspaceFetch('/api/projects/'+encodeURIComponent(sourceName)+'/export');
-          if(!source.ok)throw Error(t('Could not copy project','无法复制项目'));
-          const file=await source.blob();
-          const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/import-zip',{method:'POST',body:file});
-          if(!res.ok)throw Error((await res.json()).error||res.statusText);
+    const source=await workspaceFetch('/api/projects/'+encodeURIComponent(sourceName)+'/export');
+    if(!source.ok)throw Error(t('Could not copy project','无法复制项目'));
+    await importProject(name,await source.blob());
   }
   function copyCurrent(){
     const source=current();
@@ -251,9 +275,7 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
           await copySource(source,name);
           copiedName=name;
         }
-        await flushPreferences();
-        await refreshUrls();
-        location.assign(url(name));
+        await openCreated(copiedName,d);
       }catch(err){
         error.textContent=(copiedName?t('Copy created. Could not open it. ','副本已创建，暂时无法打开。 '):'')+err.message;
         close.disabled=cancel.disabled=input.disabled=submit.disabled=false;
@@ -268,8 +290,10 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
   function createProject(kind,p){
     menu.hidden=true;create.setAttribute("aria-expanded","false");
     const rename=kind==='rename',copy=kind==='copy';
+    let created;
     const body=modal(rename?t('Rename project','重命名项目'):copy?t('Copy project','复制项目'):t('New project','新建项目'),
       rename?t('Rename','重命名'):copy?t('Copy','复制'):t('Create','创建'),async()=>{
+        if(created)return openCreated(created,body.closest('dialog'));
         const name=input.value.trim();
         if(!name||rows.some(r=>(title(r)===name||r.name===name)&&(!rename||r!==p)))throw Error(t('Choose a unique project name','请输入唯一的项目名称'));
         if(rename){
@@ -280,10 +304,8 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
         }
         if(copy){
           await copySource(p.name,name);
-        }else{
-          await api('POST','/api/projects',{name});
-          if(kind==='example'){
-            const content=String.raw`\documentclass{article}
+        }else if(kind==='example'){
+          const content=String.raw`\documentclass{article}
 \usepackage{amsmath}
 \title{An Example Project}
 \author{Your Name}
@@ -296,16 +318,24 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
 \end{equation}
 \end{document}
 `;
-            await api('PUT','/api/projects/'+encodeURIComponent(name)+'/files/main.tex',{content});
-          }
-        }
+          await importProject(name,outputZip([['main.tex',new TextEncoder().encode(content)]]));
+        }else await api('POST','/api/projects',{name});
+        created=name;
+        input.readOnly=true;
+        body.retryLabel=t('Open project','打开项目');
+        for(const [,box] of projectTags)box.disabled=true;
         for(const [tag,box] of projectTags)if(box.isConnected)update(name,{[tag.id]:true});
         if(projectTags.length)localStorage.setItem(storage,JSON.stringify(meta));
-        await flushPreferences();enter(name);
+        try{await openCreated(created,body.closest('dialog'))}
+        catch(e){throw Error(t('Project created. Could not open it. ','项目已创建，暂时无法打开。 ')+e.message)}
       });
+    body.closest('dialog').addEventListener('close',()=>{
+      if(created&&root.open)refreshRows(++seq,true);
+    });
     const input=field(body,rename?t('New name','新名称'):t('Project name','项目名称'),copy?title(p)+' (Copy)':rename?title(p):'');
     const projectTags=[];
-    if(rename)body.invalid=()=>input.value.trim()===title(p);
+    const initialTitle=rename&&title(p);
+    if(rename)body.invalid=()=>input.value.trim()===initialTitle;
     if(rename)el(body,'small','',t('Changes the displayed name only.','仅修改主页显示名称，保留原目录。'));
     else{
       const initial=meta.tags.filter(tag=>tag.id===category||(copy&&info(p.name)[tag.id]));
@@ -321,12 +351,14 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     }
   }
   function newTag(names=[],existing=null){
+    let edited=existing;
+    const original=existing&&{...existing};
     const body=modal(existing?t('Edit tag','编辑标签'):t('Create new tag','创建新标签'),existing?t('Save','保存'):t('Create','创建'),()=>{
       const name=input.value.trim();
-      if(!name||meta.tags.some(tag=>tag!==existing&&tag.name===name))throw Error(t('Tag name already in use','此标签名称已被使用'));
-      const id=existing?.id||'tag-'+Date.now();
-      if(existing)Object.assign(existing,{name,color:color.value});
-      else meta.tags.push({id,name,color:color.value});
+      if(!name||meta.tags.some(tag=>tag!==edited&&tag.name===name))throw Error(t('Tag name already in use','此标签名称已被使用'));
+      const id=edited?.id||'tag-'+Date.now();
+      if(edited)Object.assign(edited,{name,color:color.value});
+      else meta.tags.push(edited={id,name,color:color.value});
       for(const n of names)update(n,{[id]:true});
       return commit();
     });
@@ -412,9 +444,9 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     body.invalid=()=>{
       const name=input.value.trim();
       message.textContent=name.length>50?t('Tag name cannot exceed 50 characters','标签名不能超过 50 个字符'):
-        meta.tags.some(tag=>tag!==existing&&tag.name===name)?t('Tag name already in use','此标签名称已被使用'):'';
+        meta.tags.some(tag=>tag!==edited&&tag.name===name)?t('Tag name already in use','此标签名称已被使用'):'';
       input.setAttribute('aria-invalid',String(!!message.textContent));
-      return message.textContent||!!(existing&&existing.name===name&&existing.color.toLowerCase()===color.value);
+      return message.textContent||!!(original&&original.name===name&&original.color.toLowerCase()===color.value);
     };
     if(existing){
       const foot=body.closest('form').querySelector('footer');

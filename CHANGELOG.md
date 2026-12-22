@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Create examples with their template in one import. Retry opening created projects without repeating uploads, and allow retrying failed tag saves.
 - Preserve invitation drafts during permission changes, serialize sharing updates and ignore outdated project links during navigation.
 - Let users reopen a newly created project copy after a failed link lookup without repeating the import.
 - Honor stops during compile startup, keep browser PDF previews tied to the loaded document and ignore stale viewer auto-compile polls.

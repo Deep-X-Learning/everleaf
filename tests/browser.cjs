@@ -76,7 +76,68 @@ const [, , tmp, port] = process.argv;
     await badge.waitFor({ state: 'detached' });
     console.log('PASS registration indicator on owner name and approvals menu, cleared after approval');
     await page.evaluate(()=>localStorage.setItem('tinyleaf-expanded-dirs','corrupt legacy value'));
-    await page.locator('.project-title-line a').first().click();
+    {
+      const modal=page.locator('.home-modal[open]');
+      const submit=modal.locator('footer .primary');
+      const failure=route=>route.fulfill({status:503,json:{error:'Unavailable'}});
+      await page.locator('.tags-label button').click();
+      await modal.locator('input[required]').fill('Retry tag');
+      await page.route('**/account/preferences',failure);
+      await submit.click();
+      await modal.locator('.home-error').filter({hasText:'Could not sync'}).waitFor();
+      await page.unroute('**/account/preferences',failure);
+      await submit.click();
+      await page.locator('.tag-line').filter({hasText:'Retry tag'}).waitFor();
+      assert.equal(await page.locator('.tag-line').filter({hasText:'Retry tag'}).count(),1);
+      console.log('PASS failed tag save allows a retry without a duplicate tag');
+
+      let imports=0;
+      await page.route('**/api/projects/ExampleRetry/import-zip',route=>{imports++;return route.continue()});
+      await page.route('**/account/project-urls',failure);
+      await page.locator('.new-project').click();
+      await page.getByText('Example project',{exact:true}).click();
+      await modal.locator('input[required]').fill('ExampleRetry');
+      await submit.click();
+      await modal.locator('.home-error').filter({hasText:'Project created'}).waitFor();
+      assert.equal(await submit.innerText(),'Open project');
+      await submit.click();
+      await modal.locator('.home-error').filter({hasText:'Unavailable'}).waitFor();
+      assert.equal(imports,1);
+      const example=await page.evaluate(async()=>{
+        const {workspaceFetch}=await import('/static/js/workspace-request.js?v=1');
+        return (await workspaceFetch('/api/projects/ExampleRetry/files/main.tex')).json();
+      });
+      assert.match(example.content,/An Example Project/);
+      await page.unroute('**/account/project-urls',failure);
+      await modal.locator('footer .secondary').click();
+      await page.locator('.project-title-line a').filter({hasText:'ExampleRetry'}).waitFor();
+      console.log('PASS example template is imported atomically and retry only looks up the link');
+
+      let zipUploads=0;
+      await page.route('**/api/projects/ZipRetry/import-zip',route=>{
+        zipUploads++;
+        return route.fulfill({json:{name:'ZipRetry'}});
+      });
+      await page.route('**/account/project-urls',failure);
+      await page.locator('.new-project').click();
+      await page.getByText('Existing project (.zip)',{exact:true}).click();
+      await modal.locator('input[type=file]').setInputFiles({name:'ZipRetry.zip',mimeType:'application/zip',buffer:Buffer.from('test')});
+      const retry=modal.getByRole('button',{name:'Open project'});
+      await retry.waitFor();
+      let release;
+      const hold=new Promise(resolve=>{release=resolve});
+      await page.unroute('**/account/project-urls',failure);
+      await page.route('**/account/project-urls',async route=>{await hold;await failure(route)},{times:1});
+      const lookup=page.waitForRequest('**/account/project-urls');
+      await retry.click();
+      await lookup;
+      assert.ok(await retry.isDisabled());
+      await modal.locator('footer .secondary').click();
+      release();
+      assert.equal(zipUploads,1);
+      console.log('PASS ZIP retry does not upload twice and can be dismissed during lookup');
+    }
+    await page.locator('.project-title-line a').filter({hasText:'Welcome'}).first().click();
     await page.locator('.cm-content').first().waitFor();
     assert.ok(await page.evaluate(()=>Object.keys(localStorage).some(key=>{
       if(!key.startsWith('tinyleaf-tree:'))return false;
@@ -1062,7 +1123,7 @@ const [, , tmp, port] = process.argv;
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=share11');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=create12');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},

@@ -1484,7 +1484,7 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=share11';
+import {projectDashboard} from './dashboard.js?v=create12';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib8';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=tree5';
