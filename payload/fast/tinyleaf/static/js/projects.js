@@ -1491,7 +1491,7 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review26';
 import {collaboration} from './team.js?v=review26';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats16';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats17';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -3262,6 +3262,7 @@ async function closeTab(path) {
   // Pick a new active tab
   if (S.activeTab === path) {
     if (S.tabs.length === 0) {
+      fileNavigation++; // Closing the last tab also supersedes pending jumps.
       S.activeTab = null;document.dispatchEvent(new Event('review-file'));
       const breadcrumb = document.getElementById("breadcrumb-path");
       if (breadcrumb) { breadcrumb.textContent = "—"; breadcrumb.title = ""; }
@@ -3829,8 +3830,13 @@ async function compile(scratch=false) {
   startCompileUI();
   try {
     // An optimistic main file or engine can still roll back during a save.
-    if(S.modified.size)await saveDirtyTabs();
-    while(configPending.size&&!job.cancel&&epoch===projectEpoch)await configQueue;
+    // Edits can arrive while a preference is pending, and a new setting
+    // can be selected during a save. Submit only after both have settled.
+    do {
+      while(configPending.size&&!job.cancel&&epoch===projectEpoch)await configQueue;
+      if(job.cancel||epoch!==projectEpoch)break;
+      if(S.modified.size)await saveDirtyTabs();
+    } while(configPending.size&&!job.cancel&&epoch===projectEpoch);
     if(epoch!==projectEpoch)return;
     if(job.cancel){
       S.compiling=false;document.dispatchEvent(new Event('compile-state'));

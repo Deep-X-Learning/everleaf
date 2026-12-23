@@ -27,7 +27,23 @@ def units(text):
 def slice16(raw,start,end):
     return raw[start*2:end*2].decode('utf-16-le')
 
+def adjacent_edits(edits):
+    # A single CodeMirror transaction can contain touching changes. Treat
+    # them as one revision before calculating ranges against the old text.
+    start,end,text=edits[0]
+    parts=[text]
+    for a,b,text in edits[1:]:
+        if a!=end:
+            yield start,end,''.join(parts)
+            start=a
+            parts=[]
+        end=b
+        parts.append(text)
+    yield start,end,''.join(parts)
+
 def revise(rows,edits,before,after,author,track):
+    if track and len(edits)>1:
+        edits=list(adjacent_edits(edits))
     # Walk backwards so every change uses the original batch coordinates.
     raw=before.encode('utf-16-le')
     now=int(time.time())

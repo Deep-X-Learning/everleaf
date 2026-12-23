@@ -36,3 +36,26 @@ assert.ok(recent[0].content.length+recent[1].content.length<=48000);
 assert.doesNotMatch(JSON.stringify(recent),/private/);
 assert.doesNotThrow(()=>encodeURIComponent(recent[1].content));
 assert.deepEqual(context(longTurn,0),[]);
+
+const deletion={projectId:request.projectId,chat:request.chat,version:3};
+globalThis.fetch=async (_url,opts)=>{
+  const {op,chat}=JSON.parse(opts.body);
+  calls.push(op);
+  if(op==='delete')throw Error('Lost deletion receipt');
+  assert.equal(chat,'');
+  return Response.json(snapshot);
+};
+snapshot={projectId:request.projectId,rows:[{chat:'other'}]};
+assert.deepEqual(await save('delete',deletion),{});
+for(snapshot of [receipt,{projectId:'other',rows:[]},{projectId:request.projectId,rows:[{}]},{}]){
+  await assert.rejects(save('delete',deletion),/Lost deletion receipt/);
+}
+assert.deepEqual(calls.slice(-10),Array(5).fill(['delete','load']).flat());
+let checks=0;
+globalThis.fetch=async (_url,opts)=>{
+  if(JSON.parse(opts.body).op==='delete')return new Response(null,{status:409});
+  checks++;
+  return Response.json({projectId:request.projectId,rows:[]});
+};
+await assert.rejects(save('delete',deletion),/Chat changed/);
+assert.equal(checks,0);

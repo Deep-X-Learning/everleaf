@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Combine adjacent tracked edits before computing suggestion ranges so reviewers can save and reject them reliably.
+- Save edits made while compiler preferences are pending before starting a build. Ignore pending file jumps when the last tab closes.
+- Verify lost AI chat deletion receipts against the current project's session list without repeating the deletion.
 - Locate source lines in the PDF using SyncTeX text runs and ignore inverse lookups superseded by tab switches.
 - Reuse the full PDF when a manual project has no cached draft. Preserve the one-time build on import.
 - Keep fixed-length AI history in whole turns and preserve the conclusion of oversized answers.

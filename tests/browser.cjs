@@ -220,6 +220,32 @@ Another line in the right column.
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.equal(await toggle.isChecked(),true);
       console.log('PASS edits save without automatic builds by default and explicit opt-in survives reload');
+      // A user can still edit while a compiler setting is being saved.
+      const sequence=[];
+      await page.route('**/AutoPaper/config',async route=>{
+        if(route.request().method()!=='PUT')return route.continue();
+        await page.waitForTimeout(250);
+        await route.fulfill({json:route.request().postDataJSON()});
+      });
+      const observe=request=>{
+        if(request.url().endsWith('/AutoPaper/sync')&&request.postDataJSON()?.changes)sequence.push('save');
+        if(request.url().endsWith('/AutoPaper/compile'))sequence.push('compile');
+      };
+      page.on('request',observe);
+      const submitted=page.waitForRequest('**/AutoPaper/compile',{timeout:8000});
+      await page.evaluate(async()=>{
+        const {EditorView}=await import('/vendor/cm-view.js');
+        const view=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content'));
+        document.getElementById('auto-compile-toggle').click();
+        document.getElementById('btn-compile').click();
+        view.dispatch({changes:{from:0,insert:'% edited during preferences save\n'}});
+      });
+      await submitted;
+      page.off('request',observe);
+      assert.deepEqual(sequence,['save','compile']);
+      await page.locator('#btn-compile.compiling').waitFor({state:'detached',timeout:30000});
+      await page.unroute('**/AutoPaper/config');
+      console.log('PASS edits during pending compiler preferences are saved before submission');
       await page.goto(base+'/#projects');
       console.log('PASS ZIP import builds the detected source once and reload reuses its PDF');
     }

@@ -1,0 +1,33 @@
+"""Check tracked change ranges against CodeMirror UTF-16 batch positions."""
+from tinyleaf import tracking
+from tinyleaf.live import apply
+
+for edits in (
+    [[1, 2, 'B'], [2, 3, 'C']],
+    [[1, 2, 'B'], [2, 2, 'X']],
+    [[1, 2, ''], [2, 3, 'X']],
+    [[0, 0, '📝'], [0, 1, 'A'], [1, 3, '📚'], [4, 5, 'E']],
+):
+    original = 'abcde'
+    updated = apply(original, edits)
+    rows = tracking.revise([], edits, original, updated, 'Reviewer', True)
+    assert len(rows) == (2 if len(edits) == 4 else 1)
+    decision = {'action': 'reject', 'ids': [r['id'] for r in rows]}
+    remaining, undo = tracking.decide(rows, decision)
+    assert not remaining and apply(updated, undo) == original
+print('PASS adjacent tracked changes and Unicode batches restore original text on rejection')
+
+# A second reviewer edits an earlier insertion with two adjacent replacements.
+# Rejecting the combined suggestion must restore the original, not a draft.
+original = 'abcde'
+first = [[1, 3, '📝XY']]
+second = [[3, 4, '文'], [4, 5, '字']]
+draft = apply(original, first)
+rows = tracking.revise([], first, original, draft, 'Alice', True)
+updated = apply(draft, second)
+rows = tracking.revise(rows, second, draft, updated, 'Bob', True)
+assert updated == 'a📝文字de'
+assert len(rows) == 1 and rows[0]['old'] == 'bc'
+_, undo = tracking.decide(rows, {'action': 'reject', 'ids': [rows[0]['id']]})
+assert apply(updated, undo) == original
+print('PASS adjacent changes inside another reviewer’s insertion preserve the original')

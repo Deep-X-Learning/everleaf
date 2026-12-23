@@ -7,12 +7,27 @@ export function chatStore(project,plugin,mode,tr){
   const res=await workspaceFetch('/account/extension-chats',{method:'POST',redirect:'error',
    signal:AbortSignal.timeout(30000),
    headers:{'Content-Type':'application/json'},body:JSON.stringify({op,project,plugin,mode,...fields})});
-  if(res.status===409)throw Error(tr('Chat changed in another tab. Reopen the panel to resolve changes.','其他页面已更改会话，请重新打开侧栏处理冲突。'));
-  if(res.status===413)throw Error(tr('Chat storage full. Delete old chats or start a shorter chat.','会话存储已满，请删除旧会话或开始较短的新会话。'));
-  if(!res.ok)throw Error(tr('Chat storage unavailable. Check access.','会话存储不可用，请检查项目权限。'));
+  const failure=message=>Object.assign(Error(message),{status:res.status});
+  if(res.status===409)throw failure(tr('Chat changed in another tab. Reopen the panel to resolve changes.','其他页面已更改会话，请重新打开侧栏处理冲突。'));
+  if(res.status===413)throw failure(tr('Chat storage full. Delete old chats or start a shorter chat.','会话存储已满，请删除旧会话或开始较短的新会话。'));
+  if(!res.ok)throw failure(tr('Chat storage unavailable. Check access.','会话存储不可用，请检查项目权限。'));
   return res.json();
  }
  return async (op,fields)=>{
+  if(op==='delete'){
+   try{return await call(op,fields)}
+   catch(error){
+    // A definitive rejection must retain the local draft, even if another
+    // tab deleted the server copy in the meantime.
+    if(error.status>=400&&error.status<500)throw error;
+    // A lost acknowledgement must not cause a second delete. Verify only
+    // against the authorized project's session list, without loading a chat.
+    const latest=await call('load',{chat:''}).catch(()=>null);
+    if(fields.projectId && latest?.projectId===fields.projectId &&
+       Array.isArray(latest.rows) && latest.rows.every(row=>typeof row?.chat==='string'&&row.chat!==fields.chat))return {};
+    throw error;
+   }
+  }
   if(op!=='save')return call(op,fields);
   const {chat,version,projectId,body}=fields;
   try{
