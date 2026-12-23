@@ -1,4 +1,4 @@
-import {preferences as store} from './account-store.js?v=revoke1';
+import {preferences as store} from './account-store.js?v=revoke2';
 
 export function equationPreview(S,opts,enabled){
  const box=document.createElement('div');box.className='live-math';box.hidden=true;

@@ -71,18 +71,36 @@ export function sourcePosition(doc,line,text){
   line=Math.max(1,Math.min(line,doc.lines))
   const pos=doc.line(line).from
   if(!text||text.length<3||text.length>200)return pos
-  const start=doc.line(Math.max(1,line-3)).from
+  const first=Math.max(1,line-3)
+  const start=doc.line(first).from
   const end=doc.line(Math.min(doc.lines,line+3)).to
-  const nearby=doc.sliceString(start,end),match=nearby.indexOf(text)
-  if(match>=0&&match===nearby.lastIndexOf(text))return start+match
-  // PDF text runs can end with a discretionary hyphen or use ligatures.
-  const words=text.normalize('NFKC').match(/[\p{L}\p{N}]+/gu)||[]
+  const nearby=doc.sliceString(start,end).normalize('NFKC')
+  const needle=text.normalize('NFKC')
+  const lineAt=index=>doc.line(first+nearby.slice(0,index).split('\n').length-1)
+  const match=nearby.indexOf(needle)
+  if(match>=0){
+    if(match!==nearby.lastIndexOf(needle))return pos
+    const target=lineAt(match)
+    const column=match-nearby.lastIndexOf('\n',match-1)-1
+    if(target.text===target.text.normalize('NFKC'))return target.from+column
+    // PDF ligatures can expand and combining marks can contract. Map the
+    // normalized column back to a grapheme start in the original source.
+    if(!Intl.Segmenter)return target.from
+    let offset=0
+    for(const {segment,index} of new Intl.Segmenter().segment(target.text)){
+      offset+=segment.normalize('NFKC').length
+      if(offset>column)return target.from+index
+    }
+    return target.to
+  }
+  // PDF text runs can end with a discretionary hyphen.
+  const words=needle.match(/[\p{L}\p{N}\p{M}]+/gu)||[]
   if(words.length<3)return pos
   const matches=new Set()
   for(let i=0;i<=words.length-3;i++){
     const phrase=words.slice(i,i+3).join(' ')
     const found=nearby.indexOf(phrase)
-    if(found>=0 && found===nearby.lastIndexOf(phrase))matches.add(doc.lineAt(start+found).from)
+    if(found>=0 && found===nearby.lastIndexOf(phrase))matches.add(lineAt(found).from)
   }
   return matches.size===1?[...matches][0]:pos
 }

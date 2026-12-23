@@ -1,4 +1,4 @@
-import {sessionMenu} from './agent-sessions.js?v=chats15';
+import {sessionMenu} from './agent-sessions.js?v=chats16';
 const icons={
  slash:'M4 3h16v18H4zM9 17l6-10',context:'M4 4l5 1m-3 6L3 14m10-8l2-4M10 10l11 4-5 2-2 5z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
  back:'M5 12h14M11 5l-7 7 7 7',

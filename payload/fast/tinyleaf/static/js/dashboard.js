@@ -2,7 +2,7 @@ import {outputZip} from './compile-output.js?v=outputs3';
 import {responseOrder} from './request-order.js?v=1';
 import {workspaceFetch,bindWorkspace} from './workspace-request.js?v=1';
 import {entries} from './references-panel.js?v=bib20';
-import {preferences as localStorage,flushPreferences,refreshPreferences,setProjectState} from './account-store.js?v=revoke1';
+import {preferences as localStorage,flushPreferences,refreshPreferences,setProjectState} from './account-store.js?v=revoke2';
 const accountRoot=document.documentElement.dataset;
 export async function projectFile(name,pdf,message){
   const path=pdf?'/output/'+pdf.split('/').map(encodeURIComponent).join('/'):'/export';

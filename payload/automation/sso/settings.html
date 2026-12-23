@@ -168,7 +168,7 @@ tbody .text-link{margin-top:4px;text-align:left}
 <td><div id="institution"></div><small id="position"></small>
 <button class="text-link" id="edit-affiliation" aria-expanded="false" aria-controls="affiliation" disabled data-cn="添加机构和身份">Add institution and role</button></td>
 <td><div class="email-actions"><button type="button" class="primary-lock" disabled aria-label="Primary email cannot be removed"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5 6h14v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM3 3h6l1-2h4l1 2h6v2H3zM9 9v10h2V9zm4 0v10h2V9z"/></svg></button></div></td></tr></tbody>
-<tfoot><tr><td colspan="3"><button type="button" id="add-email" class="text-link" data-cn="添加其他邮箱">Add another email</button></td></tr></tfoot>
+<tfoot><tr><td colspan="3"><button type="button" id="add-email" disabled class="text-link" data-cn="添加其他邮箱">Add another email</button></td></tr></tfoot>
 </table>
 <form id="address" hidden>
 <div id="entry">
@@ -232,6 +232,8 @@ const zh=pref('tinyleaf-lang')==='zh',t=(en,cn)=>zh?cn:en;
 if(zh){
  document.documentElement.lang='zh-CN';
  document.querySelectorAll('[data-cn]').forEach(el=>el.textContent=el.dataset.cn);
+ $('th[aria-label]').setAttribute('aria-label','操作');
+ $('.primary-lock').setAttribute('aria-label','无法移除主邮箱');
  document.title='账户设置 · Everleaf';
 }
 const theme=pref('home-theme')||'light';
@@ -239,12 +241,32 @@ document.body.classList.toggle('dark',theme==='dark'||(theme==='system'&&matchMe
 $('#role').textContent=role==='owner'?t('Administrator','管理员'):t('Member','普通用户');
 const profile=$('#profile'),change=$('#change'),others=$('#others');
 function status(el,msg,failed=false){el.classList.toggle('failed',failed);el.textContent=msg}
+function accountError(message){
+ const translations=[
+  ['验证码不正确。','Incorrect confirmation code. Please try again.'],
+  ['请在上次发送 60 秒后重试。','Please wait 60 seconds between requests.'],
+  ['验证码已失效，请重新发送。','This code has expired. Request a new one.'],
+  ['无法添加该邮箱。','Unable to add this email address.'],
+  ['发送失败，请稍后重试。','Could not send the confirmation code. Please try again later.'],
+  ['操作过于频繁，请稍后重试。','Too many requests. Please try again later.'],
+  ['请输入不同的有效邮箱。','Enter a different valid email address.'],
+  ['请输入 6 位验证码。','Enter the 6-digit confirmation code.'],
+  ['请输入 8 位验证码。','Enter the 8-digit confirmation code.'],
+  ['请刷新页面。','Please reload the page.'],
+  ['账号信息已变更，请刷新页面后重试。','Account information changed. Reload the page and try again.'],
+  ['机构信息无效。','Invalid affiliation'],
+  ['邮箱无效。','Invalid email'],
+  ['姓名无效。','Invalid name']
+ ];
+ const match=translations.find(pair=>pair.includes(message));
+ return match?match[zh?0:1]:message;
+}
 async function request(path,data){
  const headers={'X-Account-Context':'__ACCOUNT_CONTEXT__'};
  const res=await fetch(path,data?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(data)}:{headers,cache:'no-store'});
  if(res.status===401)throw Error(t('Please sign in again.','请重新登录。'));
  const result=await res.json();
- if(!res.ok)throw Error(result.error||t('Request failed.','请求失败。'));
+ if(!res.ok)throw Error(accountError(result.error)||t('Request failed.','请求失败。'));
  return result;
 }
 function sessions(data){
@@ -272,32 +294,33 @@ function showAffiliation(data){
  $('#position').textContent=[saved.position,saved.department].filter(Boolean).join(zh?'，':', ');
  edit.textContent=Object.values(saved).some(Boolean)?t('Change role and department','修改身份和院系'):t('Add institution and role','添加机构和身份');
  edit.classList.toggle('empty-affiliation',!Object.values(saved).some(Boolean));
- edit.disabled=false;
+ edit.disabled=addEmail.disabled=false;
 }
 function editing(open,email=primaryEmail,values=saved){
  if(waiting)return;
  if(open){closeEmail();editingEmail=email;$('#editing-email').textContent=email}
 
  affiliation.hidden=!open;
- edit.setAttribute('aria-expanded',String(open));
+ edit.setAttribute('aria-expanded',String(open&&email===primaryEmail));
  affiliation.querySelector('output').textContent='';
  if(open){
   for(const k of ['institution','position','department'])affiliation.elements[k].value=values[k]||'';
   affiliation.elements.institution.focus();
  }else edit.focus();
 }
-edit.onclick=()=>editing(affiliation.hidden);
+edit.onclick=()=>editing(affiliation.hidden||editingEmail!==primaryEmail);
 $('#cancel-affiliation').onclick=()=>editing(false);
 affiliation.onkeydown=e=>{if(e.key==='Escape')editing(false)};
 affiliation.onsubmit=async e=>{
  e.preventDefault();
- const submit=affiliation.querySelector('[type=submit]');
- submit.disabled=true;
+ if(waiting)return;
+ const section=affiliation.closest('section');
+ waiting=section.inert=true;
  try{
   showAffiliation(await request('/account/affiliation',{email:editingEmail,...Object.fromEntries(new FormData(affiliation))}));
-  editing(false);
- }catch(err){status(affiliation.querySelector('output'),err.message,true)}
- finally{submit.disabled=false}
+ }catch(err){status(affiliation.querySelector('output'),err.message,true);return}
+ finally{waiting=section.inert=false}
+ editing(false);
 };
 const address=$('#address'),addEmail=$('#add-email'),codes=$('#codes'),send=$('#address [type=submit]'),resend=$('#resend');
 const addr=address.elements.email,primaryEmail=$('#primary-email').textContent;
@@ -316,13 +339,15 @@ function renderEmails(list){
   button(actions,actionText,'outline make-primary',()=>openEmail('primary',item.email));
   const remove=button(actions,'','remove-email',async()=>{
    if(!await everConfirm(t('Remove this email address?','移除此邮箱？')+' '+item.email,t('Remove email','移除邮箱'),{danger:true}))return;
-   remove.disabled=true;
+   if(waiting)return;
+   const section=address.closest('section');
+   waiting=section.inert=true;
    try{
     const result=await request('/account/emails',{operation:'remove',email:item.email});
-    if(editingEmail===item.email)editing(false);
-    if(addr.value===item.email)closeEmail();
     renderEmails(result.emails);
-   }catch(e){failure(e)}finally{remove.disabled=false}
+   }catch(e){failure(e);return}finally{waiting=section.inert=false}
+   if(!affiliation.hidden&&editingEmail===item.email)editing(false);
+   if(addr.value===item.email)closeEmail();
   });
   remove.setAttribute('aria-label',t('Remove ','移除 ')+item.email);
   remove.append($('.primary-lock svg').cloneNode(true));
@@ -384,14 +409,14 @@ async function verifyAddress(confirming){
  }
  if(confirming){payload.code=address.elements.code.value;payload.approval=address.elements.approval.value}
  const out=$('#address output');
- waiting=send.disabled=resend.disabled=addr.readOnly=true;
+ waiting=$('table').inert=send.disabled=resend.disabled=addr.readOnly=true;
  $('#cancel-email').disabled=true;
  status(out,t('Please wait…','请稍候…'));
  try{
   const response=await request('/account/emails',payload);
   if(confirming){
    if(operation==='primary'){location.reload();return}
-   renderEmails(response.emails);closeEmail();addEmail.focus();
+   renderEmails(response.emails);closeEmail();
    // Older servers verify the address separately from its affiliation.
    const added=response.emails.find(item=>item.email===payload.email.toLowerCase());
    if(added && (payload.institution||payload.position||payload.department)
@@ -418,30 +443,29 @@ async function verifyAddress(confirming){
    address.elements.code.focus();
   }
  }catch(e){
-  const messages={
-   '验证码不正确。':'Incorrect confirmation code. Please try again.',
-   '请在上次发送 60 秒后重试。':'Please wait 60 seconds between requests.',
-   '验证码已失效，请重新发送。':'This code has expired. Request a new one.',
-   '无法添加该邮箱。':'Unable to add this email address.'
-  };
-  status(out,zh?e.message:messages[e.message]||e.message,true);
+  status(out,e.message,true);
   if(confirming)address.elements.code.select();
  }
- finally{waiting=send.disabled=resend.disabled=false;$('#cancel-email').disabled=false;addr.readOnly=operation==='primary'||!codes.hidden;if(codes.hidden&&!address.hidden)validateEmail()}
+ finally{
+  waiting=$('table').inert=send.disabled=resend.disabled=false;
+  if(address.hidden&&affiliation.hidden)addEmail.focus();
+  $('#cancel-email').disabled=false;
+  addr.readOnly=operation==='primary'||!codes.hidden;
+  if(codes.hidden&&!address.hidden)validateEmail();
+ }
 }
 address.onsubmit=e=>{e.preventDefault();verifyAddress(!codes.hidden)};
 resend.onclick=()=>verifyAddress(false);
 function fill(data){
- showAffiliation(data);
  for(const k of ['first','last']){profile.elements[k].value=data[k];profile.elements[k].disabled=false}
- profile.querySelector('button').disabled=false;sessions(data);
+ profile.querySelector('button').disabled=false;
 }
 const failure=e=>status($('#error'),e.message,true);
-request('/account/profile').then(fill).catch(failure);
+request('/account/profile').then(data=>{fill(data);showAffiliation(data);sessions(data)}).catch(failure);
 profile.onsubmit=async e=>{
- e.preventDefault();const b=profile.querySelector('button'),out=profile.querySelector('output');b.disabled=true;
+ e.preventDefault();const b=profile.querySelector('button'),out=profile.querySelector('output');if(b.disabled)return;profile.inert=b.disabled=true;
  try{fill(await request('/account/profile',Object.fromEntries(new FormData(profile))));status(out,t('Account information updated.','账户信息已更新。'))}
- catch(e){status(out,e.message,true)}finally{b.disabled=false}
+ catch(e){status(out,e.message,true)}finally{profile.inert=b.disabled=false}
 };
 const [currentPw,newPw,confirmPw,changeButton]=change.elements;
 const pwStatus=change.querySelector('output');

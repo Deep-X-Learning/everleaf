@@ -1,3 +1,5 @@
+import {responseOrder} from './request-order.js?v=1';
+const issueRead=responseOrder();
 // Only account preferences cross devices. Tabs, open folders and compile caches stay local.
 const {workspace:account,role}=document.documentElement.dataset;
 const prefix=role==='approved'?'member-'+account+'-':'';
@@ -92,9 +94,9 @@ export async function setProjectState(names,state){
 export async function refreshPreferences(){
   if(!account)return;
   await flushPreferences();
-  const ticket=version;
+  const ticket=version,accept=issueRead();
   const rows=await request({read:true});
-  if(ticket===version)install(rows);
+  if(ticket===version&&accept())install(rows);
 }
 function write(k,v){
   if(!account||!synced(k)&&k!==library){mirror(k,v);return}

@@ -1,16 +1,17 @@
+import {searchPdfText} from './pdf-search.js?v=1';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
 import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview13'
 let viewerBuild
-import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
+import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync28'
 import {fileDialog} from './add-files.js?v=copy25';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
-import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke1';
+import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
 import {messages,artifacts,renderMessages,fillOutputs} from './compile-output.js?v=outputs3';
-import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke1';
+import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke2';
 const accountRoot=document.documentElement.dataset;
 import {workspaceFetch} from './workspace-request.js?v=1';
 // ══════════════════════════════════════════
@@ -1484,14 +1485,14 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=import23';
+import {projectDashboard} from './dashboard.js?v=import24';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft3';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft4';
 import {invalidateAttachments} from './ai-context.js?v=scope15';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
-import {collaboration} from './team.js?v=review28';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats20';
+import {collaboration} from './team.js?v=review29';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats21';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -4387,52 +4388,6 @@ async function extractPdfText() {
   if(doc===S.pdfDoc) S.pdfTextPages = pages;
 }
 
-// Search extracted text for query string (case-insensitive).
-// Returns an array of match objects with page, item index, and
-// character offset within the item string.
-function searchPdfText(query) {
-  if (!S.pdfTextPages || !query) return [];
-  const matches = [];
-  const q = query.toLowerCase();
-  const qLen = q.length;
-
-  for (const page of S.pdfTextPages) {
-    // Build a concatenated text for the page so we can find matches
-    // that span across text items. Track item boundaries.
-    const items = page.items.filter((it) => it.str.length > 0);
-    let fullText = "";
-    const itemBounds = []; // {start, end, itemIdx}
-    for (let idx = 0; idx < items.length; idx++) {
-      const start = fullText.length;
-      fullText += items[idx].str;
-      itemBounds.push({ start, end: fullText.length, itemIdx: idx });
-    }
-
-    const lowerText = fullText.toLowerCase();
-    let pos = 0, first = 0;
-    while ((pos = lowerText.indexOf(q, pos)) !== -1) {
-      // Find which items this match spans
-      const matchEnd = pos + qLen;
-      const spannedItems = [];
-      while (first < itemBounds.length && itemBounds[first].end <= pos) first++;
-      for (let i = first; i < itemBounds.length; i++) {
-        const bound = itemBounds[i];
-        if (bound.start >= matchEnd) break;
-        spannedItems.push({
-          item: items[bound.itemIdx],
-          itemIdx: bound.itemIdx,
-          // Character range within this item that is part of the match
-          charStart: Math.max(0, pos - bound.start),
-          charEnd: Math.min(bound.end - bound.start, matchEnd - bound.start),
-        });
-      }
-      matches.push({ pageNum: page.pageNum, pos, spannedItems });
-      pos++;
-    }
-  }
-  return matches;
-}
-
 // Calculate CSS position and size for a text match highlight on a canvas.
 // Uses pdf.js text item transforms to map PDF coordinates to canvas pixels.
 function calcHighlightRect(item, charStart, charEnd, scale, viewportHeight) {
@@ -4541,7 +4496,7 @@ function executePdfSearch(jump=true) {
   pdfSearchTimer=null;
   const query=pdfQuery();
   pdfSearchPending=!!query && jump && !S.pdfTextPages;
-  S.pdfSearchMatches = searchPdfText(query);
+  S.pdfSearchMatches = searchPdfText(S.pdfTextPages,query);
   S.pdfSearchIndex = S.pdfSearchMatches.length > 0 ? 0 : -1;
   renderPdfSearchHighlights();
   updatePdfSearchCount();

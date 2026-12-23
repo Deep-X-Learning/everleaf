@@ -3,7 +3,7 @@ import {timeline,icon} from './turn-view.js?v=memory1';
 import {promptView,rewindMenu,rewindCode,imageAttachment} from './prompt-view.js?v=saveguard8';
 import {workbench} from './agent-workbench.js?v=map3';
 import {promptPicker} from './agent-prompt.js?v=modal2';
-import {agentPanel,agentHeader} from './agent-panel.js?v=chats15';
+import {agentPanel,agentHeader} from './agent-panel.js?v=chats16';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
 import {chatStore,reviewDiff,askPermission,context,moveDraft} from './chat-history.js?v=chats18';
 import {runHarness} from './harness.js?v=scope13';
@@ -469,11 +469,11 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     if(result.projectId!==projectId)throw Error(tr('Reopen this project.','请重新打开项目。'));
     return result.rows;
    }
-   async function switchSession(local,target){
-    if(!await readyToSwitch())return;
+   async function switchSession(local,target,selected){
+    if(!await readyToSwitch()||!selected())return;
     if(local&&!sessionStorage.getItem(key))throw Error(tr('Connect Local CLI in Settings first.','请先在设置中连接本机 CLI。'));
     if(!local&&!(await provider.restore())?.token)throw Error(tr('Connect Web API in Settings first.','请先在设置中连接网页 API。'));
-    if(valid())open(false,!local,target);
+    if(valid()&&selected())open(false,!local,target);
    }
    function list(){
     picker.replaceChildren(new Option(preferences.customTitle||messages[0]?.content.slice(0,72)||tr('New chat','新对话'),chat));

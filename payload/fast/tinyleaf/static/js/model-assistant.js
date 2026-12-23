@@ -2,7 +2,7 @@ import {contextMenu,instructions,parseReply} from './ai-context.js?v=scope15';
 import {renderEdits} from './ai-apply.js?v=syncblank1';
 let files=[];
 import {available,readModel,saveModel,forgetModel,onForget} from './model-store.js?v=remember1';
-import {preferences as store} from './account-store.js?v=revoke1';
+import {preferences as store} from './account-store.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
 // Direct browser requests only. Never store tokens in preferences or project messages.
 const endpoint='https://api-inference.modelscope.cn/v1/chat/completions';

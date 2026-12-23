@@ -1380,7 +1380,7 @@ Another line in the right column.
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review28');
+      const {collaboration}=await import('/static/js/team.js?v=review29');
       const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review28');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
@@ -1506,7 +1506,7 @@ Another line in the right column.
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=draft3');
+        const assistant=await import('/static/js/model-assistant.js?v=draft4');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -1827,7 +1827,7 @@ Another line in the right column.
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review28');
+      const {collaboration}=await import('/static/js/team.js?v=review29');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1880,7 +1880,7 @@ Another line in the right column.
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=import23');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=import24');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},
@@ -1915,7 +1915,7 @@ Another line in the right column.
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=review28');
+      const {collaboration} = await import('/static/js/team.js?v=review29');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1938,7 +1938,7 @@ Another line in the right column.
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review28');
+      const {collaboration}=await import('/static/js/team.js?v=review29');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1967,7 +1967,7 @@ Another line in the right column.
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review28');
+      const {collaboration}=await import('/static/js/team.js?v=review29');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

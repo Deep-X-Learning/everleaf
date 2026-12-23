@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep PDF search highlights aligned after Unicode case changes and map ligatures and combining marks back to source positions.
+- Ignore late responses from superseded AI session switches, account preferences and profile updates.
+- Localize email errors and keep affiliation edits consistent when switching addresses.
+
 - Move posted comments with renamed files and folders. Keep deleted-file comments in the discussion without attaching them to a new file that reuses the path.
 - Report AI chat version conflicts before storage limits and reject invalid numeric values in saved chat metadata.
 - Preserve the latest GitHub backup status when changing a schedule while an unchanged backup completes.

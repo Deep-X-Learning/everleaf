@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {searchPdfText} from '../payload/fast/tinyleaf/static/js/pdf-search.js';
+const search=(query,...items)=>searchPdfText([{pageNum:1,items:items.map(str=>({str}))}],query);
+const [m]=search('HELLO','İ😀he','llo');
+assert.equal(m.pos,3);
+assert.deepEqual(m.spannedItems.map(i=>[i.itemIdx,i.charStart,i.charEnd]),[[0,3,5],[1,0,3]]);
+assert.deepEqual(search('aa','aAa').map(m=>m.pos),[0,1]);
+assert.deepEqual(search('😀😀','😀😀😀').map(m=>m.pos),[0,2]);
+assert.equal(search('.*[a]','xx.*[a]').length,1);
+assert.equal(search('','aaa').length,0);
+console.log('PASS PDF search uses original offsets for Unicode, overlapping and cross-item matches');

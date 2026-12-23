@@ -1,5 +1,5 @@
 import {activeFor,paragraph,proofread} from './ai-proofread.js?v=aiwrite1';
-import {preferences as store} from './account-store.js?v=revoke1';
+import {preferences as store} from './account-store.js?v=revoke2';
 import {checkWriting} from './writing.js?v=write2';
 // Ranges originate in the server's confirmed document. Map decorations through
 // pending CodeMirror transactions until a new confirmed snapshot arrives.

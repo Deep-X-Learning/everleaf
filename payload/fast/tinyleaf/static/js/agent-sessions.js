@@ -73,7 +73,14 @@ export function sessionMenu({p,make,tr,header,history,picker,selection,remove,me
    if(current&&remove.disabled&&row.chat===picker.value)continue;
    if(!row.title.toLowerCase().includes(q))continue;
    const b=button(row.archived?past:results,'',async()=>{
-    if(!current){await switchSession(local,row.chat);return}
+    if(!current){
+     // A save or credential lookup can outlive this choice.
+     const ticket=++serial;
+     const selected=()=>ticket===serial;
+     try{await switchSession(local,row.chat,selected)}
+     catch(e){if(selected())throw e}
+     return;
+    }
     hide();if(picker.value!==row.chat){picker.value=row.chat;await picker.onchange()}
    });
    make(b,'span',row.title);make(b,'small',age(row.changed));
