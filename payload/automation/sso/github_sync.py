@@ -255,28 +255,29 @@ async def handle(req,me):
             and re.fullmatch('github_pat_[A-Za-z0-9_]{1,240}',token) and cadence in ('daily','6h')
             and re.fullmatch('(?:[01][0-9]|2[0-3]):[0-5][0-9]',clock) and len(zone)<100):return reply({},400)
         ZoneInfo(zone)  # Also used to display six-hour schedules.
-        due=next_due(int(time.time()),cadence,clock,zone)
         async with client(token) as session:
             rid=await GitHub(session,repo).verify()
         same=old and old['repo_id']==rid
         branch=old['branch'] if same else 'everleaf-'+secrets.token_hex(8)
         row=dict(user_id=uid,pid=pid,project=name,repo_id=rid,branch=branch)
         head=old['head'] if same else ''
-        # Only a published snapshot can be the baseline for a new schedule.
-        if head:
-            digest,checked,result=old['digest'],old['checked'],old['result']
-        else:
-            if same and not old['digest'] and old['result']=='waiting':
-                return reply({},409)
-            due=int(time.time())
-            digest,checked,result='',0,'waiting'
         nonce=os.urandom(12)
         sealed=nonce+cipher().encrypt(nonce,token.encode(),binding(row))
         with closing(accounts.connect()) as db,db:
             db.execute('BEGIN IMMEDIATE')
             if resolve(db,uid,name)[0]!=pid:return reply({},403)
-            latest=db.execute('SELECT revision,head FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
-            if (tuple(latest) if latest else None)!=((old['revision'],old['head']) if old else None):return reply({},409)
+            latest=db.execute('SELECT revision,head,digest,checked,result FROM github_sync WHERE user_id=? AND pid=?',key).fetchone()
+            if (latest[:2] if latest else None)!=((old['revision'],old['head']) if old else None):return reply({},409)
+            # A check can finish during verification without changing the head.
+            # Read its outcome under the write lock and schedule from save time.
+            due=int(time.time())
+            if head:
+                digest,checked,result=latest['digest'],latest['checked'],latest['result']
+                due=next_due(due,cadence,clock,zone)
+            else:
+                if same and not latest['digest'] and latest['result']=='waiting':
+                    return reply({},409)
+                digest,checked,result='',0,'waiting'
             if old and not same:
                 db.execute('DELETE FROM github_pending WHERE branch=?',(old['branch'],))
             db.execute('INSERT OR REPLACE INTO github_sync VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',

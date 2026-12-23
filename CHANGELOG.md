@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Move posted comments with renamed files and folders. Keep deleted-file comments in the discussion without attaching them to a new file that reuses the path.
+- Report AI chat version conflicts before storage limits and reject invalid numeric values in saved chat metadata.
+- Preserve the latest GitHub backup status when changing a schedule while an unchanged backup completes.
+- Do not report an old, untouched PDF as output from a failed compilation.
+
 - Record the selected column for new comments so a repeated phrase on the same line opens at the right occurrence. Existing comments still use the recorded line.
 - Allow explicit re-selection of a renamed or replaced AI attachment without keeping the stale copy.
 - Bind dashboard PDF downloads to the active workspace and reject partial downloads.

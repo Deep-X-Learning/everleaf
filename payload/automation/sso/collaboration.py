@@ -58,6 +58,11 @@ def schema(db):
     if not any(row[1]=='source_column' for row in db.execute('PRAGMA table_info(team_notes)')):
         db.execute('ALTER TABLE team_notes ADD COLUMN source_column INTEGER')
 
+    # Keep the original file for delivery retries. An empty current path
+    # detaches a deleted source even if the name is later reused.
+    if not any(row[1]=='current_path' for row in db.execute('PRAGMA table_info(team_notes)')):
+        db.execute('ALTER TABLE team_notes ADD COLUMN current_path TEXT')
+
     # NULL keeps existing rows and older clients independent. Keeping the ID
     # on the message also follows a private discussion when it becomes shared.
     for table in ('team_chat','team_notes'):
@@ -83,6 +88,37 @@ def source_path(owner,project):
     if path!=main and (projects.store(cfg).is_symlink() or Path(cfg['config_dir']).is_symlink()):return None
     if path.is_dir() and not path.is_symlink():
         return path.resolve()
+
+def note_move(req,me):
+    """Capture the project identity before a private file mutation."""
+    if req.method=='POST' and (match:=re.fullmatch(r'/api/projects/([^/]+)/rename',req.path)):
+        try:
+            fields=req.json()
+            old,new=fields['old_path'].strip(),fields['new_path'].strip()
+        except (ValueError,KeyError,AttributeError,TypeError,RecursionError):
+            return None
+    elif req.method=='DELETE' and (match:=re.fullmatch(r'/api/projects/([^/]+)/files/(.+)',req.path)):
+        old,new=match[2],None
+    else:
+        return None
+    root=source_path(me,match[1])
+    if not root:return None
+    st=root.stat()
+    return (me['id'],match[1],st.st_dev,st.st_ino),old,new
+
+def move_notes(change):
+    identity,old,new=change
+    with closing(a.connect()) as db,db:
+        db.execute('BEGIN IMMEDIATE')
+        thread=db.execute('SELECT id FROM project_discussions WHERE owner=? AND project=? AND device=? AND inode=?',identity).fetchone()
+        if not thread:return
+        # Exact prefix matching treats underscores and percent signs literally.
+        db.execute("""UPDATE team_notes
+                      SET current_path=CASE WHEN ? IS NULL THEN ''
+                          ELSE ? || substr(coalesce(current_path,file),length(?)+1) END
+                      WHERE team=? AND (coalesce(current_path,file)=? OR
+                          substr(coalesce(current_path,file),1,length(?)+1)=? || '/')""",
+                   (new,new,old,-thread[0],old,old,old))
 
 def source_route(path,uid):
     match=re.fullmatch(r'/api/projects/([^/]+)(/.*)?',path)
@@ -110,7 +146,8 @@ def details(db,room,uid):
         WHERE m.team=? ORDER BY u.email""",(room['id'],))
     chats=db.execute("""SELECT c.id,c.stamp,c.body,u.email,u.display_name AS displayName FROM team_chat c JOIN collaborator_identity u ON u.id=c.user
         WHERE c.team=? ORDER BY c.id DESC LIMIT 100""",(room['id'],)).fetchall()
-    notes=db.execute('''SELECT n.id,n.stamp,n.file,n.line,n.source_column AS "column",n.quote,n.body,n.resolved,u.email,u.display_name AS displayName FROM team_notes n
+    notes=db.execute('''SELECT n.id,n.stamp,coalesce(nullif(n.current_path,''),n.file) AS file,
+        coalesce(n.current_path='',0) AS removed,n.line,n.source_column AS "column",n.quote,n.body,n.resolved,u.email,u.display_name AS displayName FROM team_notes n
         JOIN collaborator_identity u ON n.user=u.id WHERE n.team=? ORDER BY n.id DESC LIMIT 200''',(room['id'],))
     link=db.execute('SELECT token,access FROM team_links WHERE team=?',(room['id'],)).fetchone()
     sharing={'linkAccess':link['access'] if link else None}

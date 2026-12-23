@@ -2021,6 +2021,27 @@ Another line in the right column.
     assert.notEqual(ownerId, memberId);
     assert.equal((await member.get('/account/pending-registrations')).status(), 403);
     const manage = '/account/teams/manage';
+    for(const client of [owner,member]){
+      const project='/api/projects/Welcome';
+      const file='chapter_1/comment.tex';
+      assert.equal((await client.put(project+'/files/'+file,{data:{content:'foo foo'}})).status(),200);
+      const original={name:'Welcome',direct:true,action:'comment',file,line:1,column:4,quote:'foo',
+        deliveryId:require('node:crypto').randomUUID(),body:'Follow the file'};
+      const saved=await post(client,manage,original);
+      const id=saved.notes[0].id;
+      const location=async()=> (await post(client,manage,original)).notes.find(note=>note.id===id);
+      await post(client,project+'/rename',{old_path:file,new_path:'main.tex'},409);
+      assert.equal((await location()).file,file);
+      await post(client,project+'/rename',{old_path:'chapter_1',new_path:'chapter_2'});
+      assert.equal((await location()).file,'chapter_2/comment.tex');
+      await post(client,project+'/rename',{old_path:'chapter_2/comment.tex',new_path:'chapter_2/moved.tex'});
+      assert.equal((await location()).file,'chapter_2/moved.tex');
+      assert.equal((await client.delete(project+'/files/chapter_2')).status(),200);
+      assert.equal((await client.put(project+'/files/'+file,{data:{content:'new'}})).status(),200);
+      assert.ok((await location()).removed);
+      assert.equal((await client.delete(project+'/files/chapter_1')).status(),200);
+    }
+    console.log('PASS posted comments follow files and folders and stay detached after deletion for both account types');
     const { name, viewerToken, linkToken } = await post(owner, manage, {
       name: 'Welcome',
       direct: true,

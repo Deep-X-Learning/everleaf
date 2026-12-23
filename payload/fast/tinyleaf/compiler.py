@@ -6,6 +6,7 @@ Supports local latexmk and Docker-based compilation.
 import asyncio
 import os
 import signal
+import stat
 import time
 import uuid
 import tempfile
@@ -264,6 +265,16 @@ def _docker_run_prefix(project_dir, image):
     return prefix
 
 
+def _pdf_stamp(path):
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or not info.st_size:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 async def _run_compile(job: CompileJob):
     """Run the compilation as an async task.
 
@@ -361,6 +372,17 @@ async def _run_compile(job: CompileJob):
             docker_prefix = _docker_run_prefix(job.project_dir, job.docker_image)
             cmds = [docker_prefix + c for c in cmds]
 
+        base = os.path.splitext(job.main_file)[0]
+        pdf_name = base + ".pdf"
+        if job.engine == "body":
+            pdf_name = "build/tinyleaf/" + pdf_name
+        if variant:
+            pdf_name = "build/" + variant + "/" + base + ".pdf"
+        pdf_full = os.path.join(job.project_dir, pdf_name)
+
+        # A failed build may leave the previous PDF untouched. Only advertise
+        # partial output if this run actually updated the file.
+        previous_pdf = _pdf_stamp(pdf_full)
         last_rc = 0
         for cmd in cmds:
             if job.is_cancelled:
@@ -399,26 +421,19 @@ async def _run_compile(job: CompileJob):
             if last_rc != 0 and not is_bibtex:
                 break
 
-        base = os.path.splitext(job.main_file)[0]
-        pdf_name = base + ".pdf"
-        if job.engine == "body":
-            pdf_name = "build/tinyleaf/" + pdf_name
-        if variant:
-            pdf_name = "build/" + variant + "/" + base + ".pdf"
-            if temporary and last_rc == 0:
-                for ext in (".log", ".synctex.gz", ".pdf"):
-                    os.replace(os.path.join(temporary.name,base+ext),
-                               os.path.join(job.project_dir,"build",variant,base+ext))
-        pdf_full = os.path.join(job.project_dir, pdf_name)
-
-        if last_rc == 0 and os.path.exists(pdf_full):
+        if temporary and last_rc == 0:
+            for ext in (".log", ".synctex.gz", ".pdf"):
+                os.replace(os.path.join(temporary.name,base+ext),
+                           os.path.join(job.project_dir,"build",variant,base+ext))
+        current_pdf = _pdf_stamp(pdf_full)
+        if last_rc == 0 and current_pdf:
             job.finish("success", pdf_path=pdf_name)
         else:
             job.append_log(
                 f"Compilation failed (exit code {last_rc})",
                 level="error",
             )
-            if os.path.exists(pdf_full):
+            if not temporary and current_pdf and current_pdf != previous_pdf:
                 job.finish("error", pdf_path=pdf_name)
             else:
                 job.finish("error")

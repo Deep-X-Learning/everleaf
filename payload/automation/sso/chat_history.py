@@ -52,6 +52,10 @@ def handle(req,me,connect,base):
                 if not db.execute('DELETE FROM extension_chats'+match,args).rowcount:return reply({},409)
                 return reply({})
             if op!='save':return reply({},400)
+            # Report a conflicting tab before suggesting the user delete history
+            # to free space. BEGIN IMMEDIATE keeps this check valid until commit.
+            current=db.execute('SELECT version FROM extension_chats'+where+' AND chat=?',key+(chat,)).fetchone()
+            if version!=(current[0] if current else 0):return reply({},409)
             body=d['body']
             messages=body['messages']
             if not isinstance(messages,list) or not messages or not all(m['role'] in ('user','agent') and isinstance(m['content'],str) for m in messages):return reply({},400)
@@ -59,7 +63,7 @@ def handle(req,me,connect,base):
             if not isinstance(custom,str) or len(custom)>120 or type(body.get('archived',False))!=bool:
                 return reply({},400)
             title=custom.strip() or messages[0]['content'][:72]
-            data=json.dumps(body,ensure_ascii=False,separators=(',',':'))
+            data=json.dumps(body,allow_nan=False,ensure_ascii=False,separators=(',',':'))
             if len(data.encode())>8000000:return reply({},413)
             values=(time.time_ns(),title,data)
             total=db.execute('SELECT sum(length(CAST(body AS BLOB))) FROM extension_chats WHERE user_id=? AND NOT (project=? AND plugin=? AND mode=? AND chat=?)',key+(chat,)).fetchone()[0] or 0

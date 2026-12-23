@@ -96,8 +96,20 @@ with TemporaryDirectory() as tmp:
         assert saved['head'] == 'commit1' and saved['result'] == 'uploaded'
         assert set(publish.call_args.args[2]) == {'main.tex', 'chapter/one.tex'}
         sync.wake.clear()
-        request('enable', saved['revision'], cadence='daily')
+        # The worker may finish a check while GitHub verifies the new schedule.
+        boundary = sync.next_due(int(time.time()), 'daily', '10:00', 'UTC')
+        async def verify_during_check():
+            clock.return_value = boundary + 1
+            await sync.run(saved)
+            return 123
+
+        verify.side_effect = verify_during_check
+        with patch.object(sync.time, 'time', return_value=boundary - 1) as clock:
+            request('enable', saved['revision'], cadence='daily')
+        verify.side_effect = None
         updated = job()
+        assert updated['result'] == 'unchanged' and updated['checked'] == boundary + 1
+        assert updated['due'] == boundary + 86400
         assert updated['head'] == saved['head'] and updated['digest'] == saved['digest']
         assert updated['due'] > time.time() and not sync.wake.is_set()
         with patch.object(sync, 'client') as client:

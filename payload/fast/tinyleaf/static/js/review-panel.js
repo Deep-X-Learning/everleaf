@@ -237,7 +237,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   archive.setAttribute('aria-pressed',String(resolved));
   label(archive,resolved?tr('Show open comments','显示未解决评论'):tr('Show resolved comments','显示已解决评论'));
   current.setAttribute('aria-selected',String(!overview));all.setAttribute('aria-selected',String(overview));
-  const shown=notes.filter(n=>!!n.resolved===resolved&&(overview||n.file===file));
+  const shown=notes.filter(n=>!!n.resolved===resolved&&(overview||(!n.removed&&n.file===file)));
   if(!overview)shown.sort((a,b)=>a.line-b.line||a.id-b.id);
   const suggestions=resolved?0:tracks.render(log,overview,file,navigation.signal);
   if(!suggestions&&!shown.length){
@@ -249,7 +249,8 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   for(const n of shown){
    const item=make(log,'article','','review-card');
    const top=make(item,'div','','review-actions');
-   action(top,n.file+' · '+n.line,()=>locate(n));
+   if(n.removed)make(top,'span',n.file+tr(' · File deleted',' · 文件已删除'));
+   else action(top,n.file+' · '+n.line,()=>locate(n));
    if(writable())action(top,resolved?tr('Reopen','重新打开'):tr('Resolve','解决'),async()=>{
     const data=await writeNote(project,()=>manage({action:n.resolved?'reopen':'resolve',id:n.id}));
     if(!d.isConnected)return;

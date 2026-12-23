@@ -224,6 +224,12 @@ def page(text):
 def redirect(url):
     return Response(body='',status_code=303,headers={'Location':url})
 
+@server.app.after_request
+def finish_note_move(req,response):
+    change=getattr(req.state,'note_move',None)
+    if change and response.status_code==200:
+        collaboration.move_notes(change)
+
 async def handle(req,token):
     path=req.path
     project_page=re.fullmatch(r"/project/([a-f0-9]{24})/?",path)
@@ -412,6 +418,13 @@ async def handle(req,token):
         req.body=json.dumps(data,ensure_ascii=True).encode()
     if not path.startswith('/api/'):return failed('Not found',404)
     if path.startswith('/api/auth/'):return failed('请使用本站登录')
+    change=collaboration.note_move(req,me)
     if role=='approved':
-        return await workspaces.forward(BASE,me['id'],req)
+        # Forwarded requests return directly from the access hook, so the
+        # normal after-request hook does not run for a member workspace.
+        result=await workspaces.forward(BASE,me['id'],req)
+        if change and result.status_code==200:
+            collaboration.move_notes(change)
+        return result
+    if change:req.state.note_move=change
     return None
