@@ -2660,7 +2660,9 @@ function leaveProject(){
   // Dispose sidebar requests and save drafts while the old project is still active.
   team.closePanel();
   cancelProjectSearch();
-  gitLogRequest++;
+  gitLogRequest++;worktreeRequest++;
+  document.getElementById('git-branch-dropdown').style.display='none';
+  document.getElementById('git-worktree-list').replaceChildren();
   document.getElementById("git-log-list").replaceChildren();
   if(document.getElementById("diff-pane").classList.contains("open"))closeDiffPane();
   closeContextMenu();closeModal();
@@ -3541,8 +3543,9 @@ async function checkFileChanges() {
     const current = S.currentFile,original=S.editors.get(current);
     const info = await api("GET",
       `/api/projects/${enc(S.projectName)}/check/${enc(current)}`);
-    if (!original || original!==S.editors.get(current) || current !== S.currentFile || info.exists === false) return;
-    if (S.fileMtime && info.mtime > S.fileMtime) {
+    if (!original || original!==S.editors.get(current) || current !== S.currentFile) return;
+    // An externally deleted tab must not prevent the tree from detecting new files.
+    if (info.exists !== false && S.fileMtime && info.mtime > S.fileMtime) {
       if (S.modified.has(S.currentFile)) {
         showReloadPrompt();
       } else {
@@ -3557,7 +3560,6 @@ async function checkFileChanges() {
   // Refresh file tree for new/deleted files
   try {
     await refreshFiles();
-    renderFileTree();
   } catch {}
 }
 
@@ -5378,15 +5380,14 @@ function _renderDiffText(diffText, container) {
   table.appendChild(tbody);
 
   const hunkRe = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-  let oldLine = 0, newLine = 0;
+  let oldLine = 0, newLine = 0, inHunk = false;
   let hasContent = false;
 
   for (const rawLine of diffText.split("\n")) {
-    // Skip diff file headers (--- a/... +++ b/...)
-    if (rawLine.startsWith("--- ") || rawLine.startsWith("+++ ")) continue;
-    if (rawLine.startsWith("diff --git") || rawLine.startsWith("index ")) continue;
-    if (rawLine.startsWith("new file mode") || rawLine.startsWith("deleted file mode")) continue;
-
+    // Inside a hunk, "--- " and "+++ " can be literal source changes.
+    if(!rawLine)continue;
+    if(rawLine.startsWith("diff --git "))inHunk=false;
+    if(!inHunk&&/^(?:--- |\+\+\+ |index )/.test(rawLine))continue;
     const tr = document.createElement("tr");
     const tdOld = document.createElement("td");
     tdOld.className = "diff-ln";
@@ -5397,11 +5398,17 @@ function _renderDiffText(diffText, container) {
 
     const hunkMatch = rawLine.match(hunkRe);
     if (hunkMatch) {
+      inHunk=true;
       oldLine = parseInt(hunkMatch[1], 10);
       newLine = parseInt(hunkMatch[2], 10);
       tr.className = "diff-row-hunk";
       tdOld.textContent = "";
       tdNew.textContent = "";
+      tdCode.textContent = rawLine;
+      hasContent = true;
+    } else if (!inHunk || rawLine.startsWith("\\")) {
+      // Metadata (including binary diffs and renames) has no source line numbers.
+      tr.className = rawLine.startsWith("diff --git ") ? "diff-row-hunk" : "diff-row-ctx";
       tdCode.textContent = rawLine;
       hasContent = true;
     } else if (rawLine.startsWith("+")) {
@@ -5499,7 +5506,7 @@ async function showGitDiff(filePath, activeEl) {
 
 async function doCommit() {
   const epoch=projectEpoch,project=S.projectName;
-  if(committingEpoch===epoch||team.room()||!S.gitEnabled)return;
+  if(treeBusy||committingEpoch===epoch||team.room()||!S.gitEnabled)return;
   // Only change rows carry a path; the artifact-group checkbox has none.
   const checkboxes = document.querySelectorAll("#git-files .git-file input[type=checkbox]");
   const selectedFiles = [...checkboxes]
@@ -5589,7 +5596,9 @@ async function showBranchDropdown() {
   dd.style.display = "block";
   list.innerHTML = `<div style="padding:8px 12px;font-size:12px;color:var(--text-dim)">${t("loading")}</div>`;
 
+  const epoch=projectEpoch;
   const branches = await loadBranches();
+  if(epoch!==projectEpoch||dd.style.display==="none")return;
   list.innerHTML = "";
 
   // Local branches
@@ -5627,7 +5636,7 @@ async function showBranchDropdown() {
         del.onclick = (e) => { e.stopPropagation(); deleteBranch(b); };
         item.appendChild(del);
 
-        item.onclick = () => switchBranch(b);
+        item.onclick = () => switchBranch(b,epoch);
       }
       list.appendChild(item);
     }
@@ -5651,7 +5660,7 @@ async function showBranchDropdown() {
       // Extract local name from remote ref (e.g., "origin/feature" → "feature")
       const localName = b.includes("/") ? b.substring(b.indexOf("/") + 1) : b;
       item.style.cursor = "pointer";
-      item.onclick = () => switchBranch(localName);
+      item.onclick = () => switchBranch(localName,epoch);
       list.appendChild(item);
     }
   }
@@ -5671,39 +5680,63 @@ async function showBranchDropdown() {
   setTimeout(() => document.addEventListener("click", closer), 0);
 }
 
-async function switchBranch(branch) {
+async function switchBranch(branch,epoch) {
   document.getElementById("git-branch-dropdown").style.display = "none";
-
-  // Check for dirty state
-  const st = await api("GET", `/api/projects/${enc(S.projectName)}/git/status`);
-  if (st.files && st.files.length > 0) {
-    showDirtyDialog(branch);
-    return;
-  }
-
-  await doSwitchBranch(branch);
-}
-
-async function doSwitchBranch(branch, force = false) {
-  setStatus(t("switching"));
+  if(epoch!==projectEpoch||treeBusy||team.room())return;
   try {
-    const result = await api("POST", `/api/projects/${enc(S.projectName)}/git/branches/switch`, { branch, force });
-    if (result.success) {
-      setStatus(`${t("branch_switched")} ${branch}`, "success");
-      await refreshFiles();
-      await refreshGit();
-      if (S.currentFile) {
-        openFile(S.currentFile);
-      }
-    } else {
-      setStatus(result.message, "error");
+    await saveDirtyTabs();
+    if(epoch!==projectEpoch)return;
+    const st=await api("GET",`/api/projects/${enc(S.projectName)}/git/status?include_artifacts=1`,null,AbortSignal.timeout(15000));
+    if(epoch!==projectEpoch||team.room())return;
+    if(st.files?.length)return showDirtyDialog(branch,epoch);
+    await changeCheckout(epoch,'branches/switch',{branch});
+  }catch(e){if(epoch===projectEpoch)setStatus(e.message,'error')}
+}
+
+// A checkout replaces the entire working tree, including background tabs.
+// Keep drafts until success and never reuse editor buffers from the old tree.
+async function changeCheckout(epoch,operation,body,{stash=false,discard=false}={}){
+  if(epoch!==projectEpoch||treeBusy||team.room()||committingEpoch===epoch)return;
+  const project=S.projectName,app=document.getElementById('app');
+  const base='/api/projects/'+enc(project)+'/git/';
+  const dirty=[...S.modified].filter(file=>S.autoSaveTimers.has(file));
+  const signal=AbortSignal.timeout(60000);
+  let changed=false,destination=project;
+  treeBusy=app.inert=true;
+  try{
+    if(discard){
+      for(const file of dirty)clearTimeout(S.autoSaveTimers.get(file));
+    }else if(S.modified.size){
+      setStatus(t('unsaved_changes'),'warning');return;
     }
-  } catch (e) {
-    setStatus(e.message, "error");
+    if(stash){
+      setStatus(t('stashing'));
+      const result=await api('POST',base+'stash',null,signal);
+      if(!result.success)throw Error(result.message);
+      changed=true;
+    }
+    if(epoch!==projectEpoch||team.room())return;
+    setStatus(t(operation==='worktrees/switch'?'worktree_switching':'switching'));
+    const result=await api('POST',base+operation,body,signal);
+    if(!result.success)throw Error(result.message);
+    if(epoch!==projectEpoch)return;
+    changed=true;
+    if(operation==='worktrees/switch')destination=(result.path||body.path).split('/').filter(Boolean).at(-1);
+    if(discard)S.modified.clear();
+  }catch(e){
+    if(epoch===projectEpoch)setStatus(e.message,'error');
+  }finally{
+    treeBusy=app.inert=false;
+    if(epoch===projectEpoch){
+      if(discard&&!changed)for(const file of dirty)if(S.modified.has(file))scheduleAutoSave(file);
+      if(changed&&!S.modified.size){
+        try{await openProject(destination)}catch(e){showToast(e.message,'error')}
+      }
+    }
   }
 }
 
-function showDirtyDialog(targetBranch) {
+function showDirtyDialog(targetBranch,epoch) {
   const { dialog, close } = openDialog();
   dialog.innerHTML = `
     <h3>${t("dirty_working_tree")}</h3>
@@ -5719,22 +5752,17 @@ function showDirtyDialog(targetBranch) {
 
   document.getElementById("dirty-discard").onclick = async () => {
     close();
-    await doSwitchBranch(targetBranch, true);
+    await changeCheckout(epoch,'branches/switch',{branch:targetBranch,force:true});
   };
 
   document.getElementById("dirty-stash").onclick = async () => {
     close();
-    setStatus(t("stashing"));
-    try {
-      await api("POST", `/api/projects/${enc(S.projectName)}/git/stash`);
-      await doSwitchBranch(targetBranch);
-    } catch (e) {
-      setStatus(e.message, "error");
-    }
+    await changeCheckout(epoch,'branches/switch',{branch:targetBranch},{stash:true});
   };
 }
 
 async function createBranchDialog() {
+  const epoch=projectEpoch;
   document.getElementById("git-branch-dropdown").style.display = "none";
 
   const { dialog, close } = openDialog();
@@ -5762,18 +5790,9 @@ async function createBranchDialog() {
     if (!name) return;
     const startPoint = document.getElementById("new-branch-start").value.trim() || undefined;
     close();
-    try {
-      const result = await api("POST", `/api/projects/${enc(S.projectName)}/git/branches`, { name, start_point: startPoint });
-      if (result.success) {
-        setStatus(`${t("branch_created")}: ${name}`, "success");
-        await refreshFiles();
-        await refreshGit();
-      } else {
-        setStatus(result.message, "error");
-      }
-    } catch (e) {
-      setStatus(e.message, "error");
-    }
+    if(epoch!==projectEpoch)return;
+    try{await saveDirtyTabs()}catch(e){setStatus(e.message,'error');return}
+    await changeCheckout(epoch,'branches',{name,start_point:startPoint});
   };
 
   // Allow Enter to submit
@@ -5783,7 +5802,9 @@ async function createBranchDialog() {
 }
 
 async function deleteBranch(name) {
+  const epoch=projectEpoch;
   if (!await everConfirm(t("confirm_delete_branch").replace("{name}", name),(currentLang==='zh'?'删除分支':'Delete branch'),{danger:true})) return;
+  if(epoch!==projectEpoch||team.room())return;
   try {
     const result = await api("DELETE", `/api/projects/${enc(S.projectName)}/git/branches/${enc(name)}`);
     if (result.success) {
@@ -5801,12 +5822,15 @@ async function deleteBranch(name) {
 
 // ── Worktree management ──
 
+let worktreeRequest=0;
 async function refreshWorktrees() {
+  const ticket=++worktreeRequest,epoch=projectEpoch;
   const list = document.getElementById("git-worktree-list");
   list.innerHTML = `<div style="padding:8px 12px;font-size:12px;color:var(--text-dim)">${t("loading")}</div>`;
 
   try {
     const worktrees = await api("GET", `/api/projects/${enc(S.projectName)}/git/worktrees`);
+    if(ticket!==worktreeRequest||epoch!==projectEpoch)return;
     list.innerHTML = "";
 
     if (worktrees.length <= 1) {
@@ -5851,7 +5875,7 @@ async function refreshWorktrees() {
 
       item.appendChild(info);
 
-      item.onclick = () => switchWorktree(wt.path);
+      item.onclick = () => {if(epoch===projectEpoch)switchWorktree(wt.path)};
 
       if (!wt.is_main) {
         const actions = document.createElement("div");
@@ -5867,11 +5891,14 @@ async function refreshWorktrees() {
       list.appendChild(item);
     }
   } catch {
+    if(ticket!==worktreeRequest||epoch!==projectEpoch)return;
     list.innerHTML = `<div class="git-worktree-empty">${t("no_worktrees")}</div>`;
   }
 }
 
 async function switchWorktree(path) {
+  const epoch=projectEpoch;
+  let discard=false;
   // Check for unsaved editor changes before switching
   if (S.modified && S.modified.size > 0) {
     const action = await new Promise((resolve) => {
@@ -5907,27 +5934,13 @@ async function switchWorktree(path) {
       dialog.appendChild(btns);
     });
     if (action === "cancel") return;
-    if (action === "save") await saveDirtyTabs();
-    if (action === "discard") S.modified.clear();
-  }
-
-  setStatus(t("worktree_switching"));
-  try {
-    const result = await api("POST", `/api/projects/${enc(S.projectName)}/git/worktrees/switch`, { path });
-    if (result.success) {
-      setStatus(t("worktree_switching"), "success");
-      // Reload everything — files, editor, git status
-      await refreshFiles();
-      await refreshGit();
-      if (S.currentFile) {
-        openFile(S.currentFile);
-      }
-    } else {
-      setStatus(result.message || "Switch failed", "error");
+    if(epoch!==projectEpoch)return;
+    if(action==='save'){
+      try{await saveDirtyTabs()}catch(e){setStatus(e.message,'error');return}
     }
-  } catch (e) {
-    setStatus(e.message, "error");
+    discard=action==='discard';
   }
+  await changeCheckout(epoch,'worktrees/switch',{path},{discard});
 }
 
 async function addWorktreeDialog() {
@@ -6046,9 +6059,11 @@ async function removeWorktree(path, branchName) {
 }
 
 async function openAsWorktree(branch) {
+  const epoch=projectEpoch;
   setStatus(t("loading"));
   try {
     const result = await api("POST", `/api/projects/${enc(S.projectName)}/git/worktrees`, { branch });
+    if(epoch!==projectEpoch)return;
     if (result.success) {
       setStatus(`${t("worktree_created")}: ${branch}`, "success");
       await switchWorktree(result.path);
@@ -8516,7 +8531,7 @@ function enterDesk() {
       popup.style.right='16px';popup.querySelector('button').focus();
     }
     timeline.addEventListener('pointerdown',e=>{if(!popup.contains(e.target))popup.hidden=true});
-    let restoring=false,refreshing=0;
+    let restoring=false,refreshing=0,loadingDetail=0,latestId;
     timeline.oncancel=e=>{if(restoring)e.preventDefault();else if(!popup.hidden){e.preventDefault();popup.hidden=true}};
     rows.onscroll=()=>popup.hidden=true;
     let current,detail,labelsOnly=false,limit=80,signature='',refreshId=0,detailId=0,interval,follow=true;
@@ -8527,7 +8542,7 @@ function enterDesk() {
       preview.textContent=tr('Loading…','加载中…');
     }
     function filter(labels){
-      clearVersion();rows.replaceChildren();live.hidden=true;
+      loadingDetail=0;clearVersion();rows.replaceChildren();live.hidden=true;
       popup.hidden=true;mode.value='diff';labelsOnly=labels;current=null;detail=null;detailId++;restore.disabled=true;follow=true;signature='';limit=80;refreshVersions();
     }
     function selectVersion(entry){
@@ -8542,7 +8557,7 @@ function enterDesk() {
       const ticket=++detailId;
       // The initial snapshot can be empty, e.g. before the first source is added.
       if(!path&&!current.changed.length){
-        clearVersion();
+        loadingDetail=0;clearVersion();
         preview.textContent=tr('No files in this version.','此版本没有文件。');
         return;
       }
@@ -8551,6 +8566,7 @@ function enterDesk() {
         preview.textContent=tr('Loading…','加载中…');
         stats.replaceChildren();caption.textContent='';
       }
+      loadingDetail=ticket;
       detail=null;files.value=path;
       const query=new URLSearchParams({latest:mode.value==='latest'?'1':'0'});
       if(path)query.set('file',path);
@@ -8572,7 +8588,7 @@ function enterDesk() {
         files.value=path;
         preview.textContent=e.message+' ';
         action(preview,'','Retry','重试',()=>showVersion(path));
-      }
+      }finally{if(loadingDetail===ticket)loadingDetail=0}
     }
 
     async function restoreVersion(){
@@ -8661,6 +8677,8 @@ function enterDesk() {
         const next=JSON.stringify(data);
         if(signature===next)return;
         signature=next;
+        const sameLatest=latestId===data.latest[0];
+        latestId=data.latest[0];
         popup.hidden=true;const scroll=rows.scrollTop;
         rows.replaceChildren();
         if(!data.versions.length){
@@ -8691,10 +8709,12 @@ function enterDesk() {
           tag.title=tr('More actions','更多操作');tag.setAttribute('aria-label',tag.title);
         }
         if(data.more)action(rows,'load-older','Load older versions','加载更早版本',()=>{limit+=80;refreshVersions()});
-        const keep=!follow&&data.versions.find(v=>v.id===current?.id);
+        // A label edit only changes the sidebar. Keep the preview and reading position.
+        const keep=(!follow||sameLatest)&&data.versions.find(v=>v.id===current?.id);
         if(keep){
           current=keep;rows.querySelector('[data-version="'+keep.id+'"]').classList.add('current');
-          showVersion(files.value);rows.scrollTop=scroll;
+          if(!sameLatest||(!detail&&!loadingDetail))showVersion(files.value);
+          rows.scrollTop=scroll;
         }else{follow=true;selectVersion(data.versions[0]);rows.scrollTop=0}
       }catch(e){
         if(ticket===refreshId&&timeline.open){
@@ -8716,10 +8736,12 @@ function enterDesk() {
       if(timeline.open||opts.signal.aborted||epoch!==projectEpoch)return;
       projectName.textContent=projectTitle.textContent;popup.hidden=true;
       timeline.showModal();timeline.setAttribute('aria-label',tr('Version history','版本历史'));
-      mode.value='diff';filter(false);interval=setInterval(()=>{if(!refreshing&&!restoring&&!document.hidden)refreshVersions()},2000);
+      clearInterval(interval);
+      mode.value='diff';filter(false);
+      interval=setInterval(()=>{if(!refreshing&&!loadingDetail&&!restoring&&!document.hidden)refreshVersions()},2000);
     }
-    function stopHistory(){clearInterval(interval);detailId++;refreshId++}
-    timeline.onclose=stopHistory;
+    function stopHistory(){clearInterval(interval);loadingDetail=refreshing=0;detailId++;refreshId++}
+    timeline.onclose=()=>{if(!timeline.open)stopHistory()};
     timeline.onkeydown=e=>e.stopPropagation();
     opts.signal.addEventListener('abort',stopHistory);
     return history;

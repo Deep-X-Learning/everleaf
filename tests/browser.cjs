@@ -618,6 +618,19 @@ const [, , tmp, port] = process.argv;
       await clickHidden('#btn-diff-refresh');
       await refreshed;
       assert.deepEqual(calls,['aaa','bbb','bbb']);
+      await page.route('**/git/diff?commit=bbb',route=>route.fulfill({body:[
+        'diff --git a/main.tex b/main.tex','--- a/main.tex','+++ b/main.tex',
+        '@@ -8,2 +8,2 @@','--- old','\\ No newline at end of file','+++ new',' next',
+        'diff --git a/fig.png b/fig.png','Binary files a/fig.png and b/fig.png differ',''
+      ].join('\n')}));
+      await clickHidden('#btn-diff-refresh');
+      const diff=page.locator('#diff-content');
+      await diff.locator('.diff-code').filter({hasText:'Binary files'}).waitFor({state:'attached',timeout:4000});
+      assert.deepEqual(await diff.locator('.diff-row-del td').allTextContents(),['8','','--- old']);
+      assert.deepEqual(await diff.locator('.diff-row-add td').allTextContents(),['','8','+++ new']);
+      assert.deepEqual(await diff.locator('tr').filter({hasText:'next'}).locator('td').allTextContents(),['9','9',' next']);
+      await page.unroute('**/git/diff?commit=bbb');
+      console.log('PASS Git diff preserves header-like content, line numbers and binary file information');
       await clickHidden('#btn-diff-close');
       await clickHidden('#git-tab-changes');
       await page.unroute('**/git/log');
@@ -661,6 +674,43 @@ const [, , tmp, port] = process.argv;
       await message.evaluate(el=>el.value='');
       await page.unroute('**/git/commit');
       await page.unroute(status);
+      let switches=0;
+      await page.route('**/git/branches',route=>route.fulfill({json:{current:'main',local:['main','test'],remote:[]}}));
+      await page.route(status,route=>route.fulfill({json:{git:true,files:[{path:'main.tex'}]}}));
+      await page.route('**/git/stash',route=>route.fulfill({json:{success:false,message:'Stash failed'}}));
+      await page.route('**/git/branches/switch',route=>{switches++;return route.fulfill({json:{success:false}})});
+      await clickHidden('#git-branch-btn');
+      await clickHidden('.git-branch-item:not(.current)');
+      await page.locator('#dirty-stash').evaluate(b=>b.onclick());
+      assert.equal(switches,0);
+      assert.ok(await page.locator('#app').evaluate(app=>!app.inert));
+      for(const suffix of ['branches','stash','branches/switch'])await page.unroute('**/git/'+suffix);
+      console.log('PASS Git stash failure leaves the branch and editor intact');
+      await page.unroute(status);
+      await page.route('**/git/worktrees',route=>route.fulfill({json:[
+        {branch:'main',is_main:true,path:'one',head:'111'}, {branch:'draft',is_main:false,path:'two',head:'222'}
+      ]}));
+      await page.route('**/git/worktrees/switch',route=>route.fulfill({json:{success:false,message:'Cannot switch'}}));
+      await clickHidden('#git-tab-versions');
+      await page.locator('.git-worktree-item:not(.current)').waitFor({state:'attached'});
+      const before=await editor.innerText();
+      await editor.focus();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.insertText('% keep draft ');
+      const switched=page.waitForResponse('**/git/worktrees/switch',{timeout:4000});
+      await clickHidden('.git-worktree-item:not(.current)');
+      await clickHidden('.git-dialog-buttons button:nth-child(2)');
+      await (await switched).finished();
+      await page.waitForFunction(()=>!document.querySelector('#app').inert);
+      assert.equal(await page.locator('#editor-tabs .editor-tab.active.dirty').count(),1);
+      assert.match(await editor.innerText(),/keep draft/);
+      await editor.focus();
+      await page.keyboard.press('Control+z');
+      assert.equal(await editor.innerText(),before);
+      await page.unroute('**/git/worktrees');
+      await page.unroute('**/git/worktrees/switch');
+      await clickHidden('#git-tab-changes');
+      console.log('PASS rejected worktree switch retains unsaved text, dirty marker and undo history');
       console.log('PASS Git refresh keeps exclusions and delayed commit preserves next draft');
     }
     let versionPolls=0;
@@ -732,6 +782,22 @@ const [, , tmp, port] = process.argv;
       assert.equal(await page.locator('.version-window .restore').isVisible(),false);
       await page.unroute('**/versions?*');
       await page.unroute('**/versions/*?*');
+      let loads=0,labels=0;
+      await page.route('**/versions?*',route=>route.fulfill({json:{
+        latest:[8,1700000000],versions:[{id:8,time:1700000000,label:'Revision '+(++labels),changed:['main.tex']}],more:false
+      }}));
+      await page.route('**/versions/*?*',async route=>{
+        loads++;
+        await page.waitForTimeout(2250);
+        await route.fulfill({json:{path:'main.tex',paths:['main.tex'],current:true,text:'Slow preview',diff:[]}});
+      });
+      await page.locator('.version-tabs button').last().click();
+      await page.locator('.version-preview .vline').filter({hasText:'Slow preview'}).waitFor({timeout:5000});
+      await page.locator('.version-row .tag').filter({hasText:'Revision 2'}).waitFor({timeout:5000});
+      assert.equal(loads,1);
+      await page.unroute('**/versions?*');
+      await page.unroute('**/versions/*?*');
+      console.log('PASS slow history preview survives polling and label updates without reloading');
       console.log('PASS empty initial history does not request a nonexistent file');
     }
     await page.locator('.version-window .back').click();
