@@ -1535,6 +1535,19 @@ Another line in the right column.
         };
         window.restoreFetch=()=>{window.fetch=original;delete window.restoreFetch};
       });
+      await page.evaluate(async()=>{
+        const first=window.everConfirm('First','Continue');
+        if(await window.everConfirm('Overlap','Continue'))throw Error('Overlap approved');
+        document.querySelector('.ever-confirm .confirm-cancel').click();
+        // Reopen in the same task, before the browser dispatches 'close'.
+        const second=window.everConfirm('Second','Continue');
+        const active=document.querySelector('.ever-confirm[open]');
+        if(!active||active.querySelector('#ever-confirm-message').textContent!=='Second')
+          throw Error('Dismissed modal blocked the next action');
+        active.querySelector('.confirm-accept').click();
+        if(await first||!await second)throw Error('Modal decision went to the wrong caller');
+      });
+      console.log('PASS dismissed confirmation does not block an immediate follow-up');
       const prompt=page.locator('.assistant .ai-composer textarea');
       await prompt.fill('Test retry');
       await prompt.press('Enter');

@@ -1,6 +1,10 @@
 // A single modal protects against overlapping requests and accidental approvals.
 window.everConfirm = function everConfirm(message, action, {danger=false,title=action,signal}={}) {
-  if(signal?.aborted || document.querySelector('dialog.ever-confirm'))return Promise.resolve(false);
+  const previous=document.querySelector('dialog.ever-confirm');
+  if(signal?.aborted || previous?.open)return Promise.resolve(false);
+  // close() clears open immediately but dispatches close on a later task.
+  // Detach the old IDs now. Its own listener still resolves the prior request.
+  previous?.remove();
   const zh=document.documentElement.lang.startsWith('zh');
   const dialog=document.createElement('dialog');
   dialog.className='ever-confirm';
