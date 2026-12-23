@@ -54,6 +54,14 @@ def schema(db):
     CREATE INDEX IF NOT EXISTS chat_idx ON team_chat(team,id);
     """)
 
+    # NULL keeps existing rows and older clients independent. Keeping the ID
+    # on the message also follows a private discussion when it becomes shared.
+    for table in ('team_chat','team_notes'):
+        if not any(row[1]=='delivery_id' for row in db.execute('PRAGMA table_info('+table+')')):
+            db.execute('ALTER TABLE '+table+' ADD COLUMN delivery_id TEXT')
+        db.execute('CREATE UNIQUE INDEX IF NOT EXISTS '+table+'_delivery ON '+table+
+                   '(team,user,delivery_id) WHERE delivery_id IS NOT NULL')
+
     db.execute("""CREATE TABLE IF NOT EXISTS shared_sources(
         team INTEGER PRIMARY KEY,owner INTEGER NOT NULL,project TEXT NOT NULL,
         device INTEGER NOT NULL,inode INTEGER NOT NULL,UNIQUE(owner,project))""")
@@ -213,6 +221,10 @@ async def handle(req,me):
             found=[private] if private else rooms(db,uid,data['name'])
             if not found:return a.failed('Project access denied')
             room=found[0];tid=room['id']
+            delivery=data.get('deliveryId')
+            if action in ('comment','chat') and delivery is not None:
+                if not isinstance(delivery,str) or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',delivery):
+                    return a.failed('Invalid delivery ID',400)
             if action in ('comment','resolve','reopen'):
                 if room['access']=='view':return a.failed('Read only')
                 if action=='comment':
@@ -221,8 +233,15 @@ async def handle(req,me):
                             and all(part not in ('','.','..') for part in file.split('/')) and isinstance(quote,str) and len(quote)<=300
                             and valid_message(body,1500)):
                         return a.failed('Invalid comment',400)
-                    db.execute('INSERT INTO team_notes(team,user,stamp,file,line,quote,body) VALUES(?,?,?,?,?,?,?)',
-                        (tid,uid,int(time.time()),file,line,quote,body.strip()))
+                    # The write transaction serializes concurrent retries. Never
+                    # change an existing comment or reset its resolved state.
+                    prior=delivery and db.execute('SELECT file,line,quote,body FROM team_notes WHERE team=? AND user=? AND delivery_id=?',
+                                                 (tid,uid,delivery)).fetchone()
+                    if prior:
+                        if tuple(prior)!=(file,line,quote,body.strip()):return a.failed('Comment changed',409)
+                    else:
+                        db.execute('INSERT INTO team_notes(team,user,stamp,file,line,quote,body,delivery_id) VALUES(?,?,?,?,?,?,?,?)',
+                            (tid,uid,int(time.time()),file,line,quote,body.strip(),delivery))
                 elif type(data.get('id')) is int and 0<data['id']<2**63:
                     resolved=int(action=='resolve')
                     if not db.execute('UPDATE team_notes SET resolved=? WHERE id=? AND team=? AND resolved<>?',
@@ -234,7 +253,13 @@ async def handle(req,me):
                 body=data.get('body')
                 if not valid_message(body,2000):
                     return a.failed('Invalid message',400)
-                db.execute('INSERT INTO team_chat(team,user,stamp,body) VALUES(?,?,?,?)',(tid,uid,int(time.time()),body.strip()))
+                prior=delivery and db.execute('SELECT body FROM team_chat WHERE team=? AND user=? AND delivery_id=?',
+                                             (tid,uid,delivery)).fetchone()
+                if prior:
+                    if prior[0]!=body.strip():return a.failed('Message changed',409)
+                else:
+                    db.execute('INSERT INTO team_chat(team,user,stamp,body,delivery_id) VALUES(?,?,?,?,?)',
+                               (tid,uid,int(time.time()),body.strip(),delivery))
             elif action:
                 if room['access']!='owner':return a.failed('Only the owner can change access')
                 if action=='link':

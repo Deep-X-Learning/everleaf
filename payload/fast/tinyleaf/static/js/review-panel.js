@@ -167,7 +167,10 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
      // An earlier review action can keep this comment queued across a file change.
      if(anchor.removed||anchor.file!==file||!writable()||S.projectName!==project)
       throw Error(tr('File or access changed. Check your draft before sending.','文件或权限已变化，请检查草稿后再发送。'));
-     return manage({action:'comment',file,line:anchor.line,quote:anchor.quote,body:sent.trim()});
+     const payload={action:'comment',file,line:anchor.line,quote:anchor.quote,body:sent.trim()};
+     const signature=JSON.stringify(payload);
+     if(anchor.attempt?.signature!==signature)anchor.attempt={signature,id:crypto.randomUUID()};
+     return manage({...payload,deliveryId:anchor.attempt.id});
     });
     const data=await anchor.delivery;
     if(anchor.body!==sent)return;

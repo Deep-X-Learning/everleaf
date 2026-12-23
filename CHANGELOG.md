@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Prevent duplicate collaborator messages and review comments when retrying after a lost response. Independent sends with identical text remain separate.
 - Recover conflicting AI conversations as separate chats, preserve draft attachments and file selections, and keep session controls responsive during model discovery.
 - Preserve history previews during polling, display Git file boundaries and literal diff content, and protect editor state when switching branches or worktrees.
 - Keep excluded filenames out of runtime metadata, reject stale or mixed-version AI attachments and retain comment drafts if a file moves while saving.

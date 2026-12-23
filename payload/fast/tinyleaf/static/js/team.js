@@ -1,5 +1,5 @@
 import {responseOrder} from './request-order.js?v=1';
-import {reviewPanel,mapCommentDraft} from './review-panel.js?v=scope13';
+import {reviewPanel,mapCommentDraft} from './review-panel.js?v=delivery16';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=modal1";
 export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){
@@ -662,15 +662,15 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    const held=heldDrafts.get(project);
    if(!held?.length||busy)return;
    const previous=held.pop();
-   if(msg.value)held.unshift(msg.value);
+   if(msg.value)held.unshift(drafts.get(project));
    if(!held.length)heldDrafts.delete(project);
-   msg.value=previous;
+   drafts.set(project,previous);msg.value=previous.text;
    resize();msg.focus();
   },'chat-restore');
   const msg=make(form,'textarea');
   msg.placeholder=tr('Send a message to your collaborators...','给协作者发送消息…');
   msg.setAttribute('aria-label',msg.placeholder);
-  msg.maxLength=2000;msg.rows=2;msg.value=drafts.get(project)||'';
+  msg.maxLength=2000;msg.rows=2;msg.value=drafts.get(project)?.text||'';
   let last=-1,authors='',busy=false;
   function show(data){
    const id=data.messages.at(-1)?.id||0;
@@ -700,25 +700,30 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    log.scrollTop=atEnd?log.scrollHeight:previousTop;
   }
   function resize(){
-   if(msg.value)drafts.set(project,msg.value);else drafts.delete(project);
+   const draft=drafts.get(project);
+   if(!msg.value)drafts.delete(project);
+   else if(draft?.text!==msg.value)drafts.set(project,{text:msg.value});
    msg.style.height='auto';msg.style.height=Math.min(180,Math.max(67,msg.scrollHeight+2))+'px';
    send.hidden=!msg.value.trim();
    restore.hidden=!heldDrafts.has(project)||busy;
   }
   const send=action(form,'↑',async()=>{
    if(!d.isConnected||project!==S.projectName||busy||!msg.value.trim())return;
+   const draft=drafts.get(project);
    const text=msg.value;
+   const deliveryId=draft?.text===text&&draft.deliveryId||crypto.randomUUID();
+   const retry={text,deliveryId};
    busy=true;unconfirmed.delete(project);
    msg.value='';resize();msg.focus();
    status.textContent=tr('Sending…','发送中…');
    // A new draft can be entered while the previous message is in transit.
    // Settle its recovery state before another panel reads the composer.
-   const delivery=manage({action:'chat',body:text}).catch(()=>{
+   const delivery=manage({action:'chat',body:text,deliveryId}).catch(()=>{
     unconfirmed.add(project);
     if(drafts.has(project)){
      if(!heldDrafts.has(project))heldDrafts.set(project,[]);
-     heldDrafts.get(project).push(text);
-    }else drafts.set(project,text);
+     heldDrafts.get(project).push(retry);
+    }else drafts.set(project,retry);
     throw Error(warning);
    });
    deliveries.set(project,delivery);
@@ -731,7 +736,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
     deliveries.delete(project);busy=false;
     if(d.isConnected){
      status.textContent='';
-     msg.value=drafts.get(project)||'';
+     msg.value=drafts.get(project)?.text||'';
      resize();
     }
    }

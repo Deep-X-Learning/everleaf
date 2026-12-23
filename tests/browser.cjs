@@ -848,22 +848,27 @@ const [, , tmp, port] = process.argv;
     const highlight=editor.locator('.review-anchor');
     await highlight.first().waitFor({timeout:4000});
     assert.match((await highlight.allTextContents()).join(''),/anchor-change/);
-    let posted;
+    let posted,firstNote;
     await page.route('**/account/teams/manage',route=>{
       const body=route.request().postDataJSON();
       if(body.action!=='comment')return route.continue();
+      if(!firstNote){firstNote=body;return route.abort()}
       posted=body;
       return route.fulfill({json:{notes:[]}});
     });
     await page.locator('.review-compose button.positive').click();
+    await page.locator('.team-error:not(:empty)').waitFor({timeout:5000});
+    await page.locator('.review-compose button.positive').click();
     await commentDraft.waitFor({state:'detached',timeout:6000});
+    assert.ok(firstNote.deliveryId);
+    assert.equal(posted.deliveryId,firstNote.deliveryId);
     assert.equal(posted.line,2);
     assert.match(posted.quote,/anchor-change/);
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=scope13');
-      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=scope13');
+      const {collaboration}=await import('/static/js/team.js?v=delivery16');
+      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=delivery16');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
       const team=collaboration({S,language:()=> 'en',WidgetType:class {},
@@ -906,6 +911,33 @@ const [, , tmp, port] = process.argv;
     await page.locator('.team-chat .chat-entry').first().waitFor({ timeout: 5000 });
     console.log('PASS slow chat polls do not overlap and message delivery resumes');
     await page.unroute('**/account/teams/manage');
+    {
+      // Deliver to the real disposable server but drop the first response.
+      let lost=false;
+      await page.route('**/account/teams/manage',async route=>{
+        if(lost||route.request().postDataJSON().action!=='chat')return route.continue();
+        lost=true;
+        assert.equal((await route.fetch()).status(),200);
+        return route.abort();
+      });
+      const input=page.locator('.chat-compose textarea');
+      await input.fill('Retry once');
+      await input.press('Enter');
+      await page.locator('.team-error').filter({hasText:'Delivery unconfirmed'}).waitFor({timeout:5000});
+      assert.equal(await input.inputValue(),'Retry once');
+      const sendAgain=async()=>{
+        const reply=page.waitForResponse(r=>r.url().endsWith('/teams/manage')&&r.request().postDataJSON().action==='chat',{timeout:5000});
+        await input.press('Enter');
+        return (await (await reply).json()).messages.filter(m=>m.body==='Retry once').length;
+      };
+      assert.equal(await sendAgain(),1);
+      await page.locator('.chat-compose [role=status]:empty').waitFor({state:'attached'});
+      await input.fill('Retry once');
+      assert.equal(await sendAgain(),2);
+      await page.locator('.chat-compose [role=status]:empty').waitFor({state:'attached'});
+      await page.unroute('**/account/teams/manage');
+      console.log('PASS a lost chat response can be retried once without suppressing a new identical message');
+    }
     let releaseChat,deliveries=0;
     const delayedChat=new Promise(resolve=>{releaseChat=resolve});
     await page.route('**/account/teams/manage',async route=>{
@@ -1210,7 +1242,7 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=scope13');
+      const {collaboration}=await import('/static/js/team.js?v=delivery16');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1292,7 +1324,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=scope13');
+      const {collaboration} = await import('/static/js/team.js?v=delivery16');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1315,7 +1347,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=scope13');
+      const {collaboration}=await import('/static/js/team.js?v=delivery16');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1344,7 +1376,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=scope13');
+      const {collaboration}=await import('/static/js/team.js?v=delivery16');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];
@@ -1496,10 +1528,19 @@ const [, , tmp, port] = process.argv;
     assert.equal(restored.content, initial.content);
     await setRole('edit');
     await role('edit');
-    const note = { name, action: 'comment', file: 'main.tex', line: 1, quote: '', body: 'Check text' };
+    const note = { name, action: 'comment', deliveryId:require('node:crypto').randomUUID(), file: 'main.tex', line: 1, quote: '', body: 'Check text' };
     const { notes } = await post(member, manage, note);
     const resolve = { name, action: 'resolve', id: notes[0].id };
     await post(owner, manage, resolve);
+    const retried=await post(member,manage,note);
+    assert.equal(retried.notes.length,notes.length);
+    assert.equal(retried.notes[0].id,resolve.id);
+    assert.ok(retried.notes[0].resolved);
+    await post(member,manage,{...note,body:'Changed'},409);
+    await post(member,manage,{...note,deliveryId:[]},400);
+    const independent=await post(owner,manage,note);
+    assert.notEqual(independent.notes[0].id,resolve.id);
+    console.log('PASS comment retries preserve resolution and are scoped to the author');
     await post(member, manage, resolve, 409);
     await post(member, manage, { ...resolve, id: 1e20 }, 400);
     await post(member, manage, { ...resolve, action: 'reopen' });
