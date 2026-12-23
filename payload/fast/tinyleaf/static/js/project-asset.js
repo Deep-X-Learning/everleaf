@@ -1,6 +1,14 @@
 // A project figure has its own document and lifetime, separate from the build.
 export const isFigure=path=>/\.(pdf|png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(path);
 
+// The output endpoint serves binary data, figures and PDFs. Never save
+// a partial response or a login/error page under a project filename.
+export function assetBlob(response){
+ const type=response.headers.get('content-type')?.split(';')[0];
+ if(response.status!==200||!(type==='application/octet-stream'||type==='application/pdf'||type?.startsWith('image/')))throw Error();
+ return response.blob();
+}
+
 export function assetPane(path,load,pdfjs,label,error){
  const pane=document.createElement('div');
  pane.className='editor-tab-pane project-asset';
@@ -14,8 +22,7 @@ export function assetPane(path,load,pdfjs,label,error){
  };
  async function render(){
   const response=await load(stop.signal);
-  if(!response.ok)throw Error();
-  const blob=await response.blob();
+  const blob=await assetBlob(response);
   if(stop.signal.aborted)return;
   const link=document.createElement('a');
   link.className='asset-download';

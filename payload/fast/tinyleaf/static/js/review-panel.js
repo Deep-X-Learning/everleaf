@@ -76,6 +76,21 @@ export function mapCommentDraft(project,file,update){
  anchor.line=update.state.doc.lineAt(from).number;
 }
 
+export function commentOffset(doc,line,quote){
+ // Comments record a line but no column. Prefer any match starting on
+ // that line, even if a previous occurrence is closer to its first column.
+ if(!quote)return -1;
+ const text=doc.toString(),{from,to}=doc.line(line);
+ const after=text.indexOf(quote,from);
+ if(after>=0&&after<=to)return after;
+ const before=from?text.lastIndexOf(quote,from-1):-1;
+ if(before<0)return after;
+ if(after<0)return before;
+ const above=line-doc.lineAt(before).number,below=doc.lineAt(after).number-line;
+ if(above===below)return from-before<=after-from?before:after;
+ return above<below?before:after;
+}
+
 // Each mutation returns the whole notes list. Do not let an earlier response
 // undo the visible result of a later action, even after a sidebar switch.
 function writeNote(project,run){
@@ -200,11 +215,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   const doc=view.state.doc;
   let line=Math.min(n.line,doc.lines),offset=-1;
   if(n.quote){
-   const text=doc.toString(),expected=doc.line(line).from;
-   for(let i=text.indexOf(n.quote);i>=0;i=text.indexOf(n.quote,i+n.quote.length)){
-    if(offset<0||Math.abs(i-expected)<Math.abs(offset-expected))offset=i;
-    if(i>=expected)break;
-   }
+   offset=commentOffset(doc,line,n.quote);
    if(offset>=0)line=doc.lineAt(offset).number;
   }
   await openFileAtLine(n.file,line);

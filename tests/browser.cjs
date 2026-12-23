@@ -225,6 +225,23 @@ Another line in the right column.
       });
       assert.equal(new URL(copied).hash,'#/'+new URL(copied).pathname.split('/').pop()+'/chart.svg:1');
       console.log('PASS copy link points to the active figure');
+      await page.locator('.project-asset.active .asset-download').waitFor({timeout:5000});
+      const downloadFigure=()=>page.locator('#file-tree .file-item[title="chart.svg"]').evaluate(row=>{
+        row.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+        [...document.querySelectorAll('#context-menu button')].find(b=>b.textContent==='Download').click();
+      });
+      const output='**/AutoPaper/output/chart.svg';
+      const fileRequest=page.waitForRequest(output,{timeout:5000});
+      const savedFigure=page.waitForEvent('download',{timeout:5000});
+      await downloadFigure();
+      assert.ok((await fileRequest).headers()['x-workspace-id']);
+      const figure=await savedFigure;
+      assert.equal(figure.suggestedFilename(),'chart.svg');
+      assert.match(fs.readFileSync(await figure.path(),'utf8'),/^<svg/);
+      await page.route(output,route=>route.fulfill({status:206,contentType:'image/svg+xml',body:'part'}),{times:1});
+      await downloadFigure();
+      await page.locator('.toast').filter({hasText:'File download failed'}).waitFor({timeout:5000});
+      console.log('PASS file tree download is workspace-bound and rejects partial responses');
       const failNotes=route=>route.request().postDataJSON().file==='notes.txt'
         ?route.fulfill({status:503,json:{error:'Temporary failure'}}):route.continue();
       await page.route('**/AutoPaper/sync',failNotes);
@@ -364,7 +381,7 @@ Another line in the right column.
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=preview12');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview13');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -442,7 +459,7 @@ Another line in the right column.
     {
       const archive=page.waitForEvent('download',{timeout:6000});
       const ids=await page.evaluate(async()=>{
-        const {readerBuild}=await import('/static/js/reader-build.js?v=preview12');
+        const {readerBuild}=await import('/static/js/reader-build.js?v=preview13');
         const host=document.createElement('div');
         host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
         const controller=new AbortController(),ids=[];
@@ -523,7 +540,7 @@ Another line in the right column.
       console.log('PASS stop before the compilation ID arrives cancels exactly once');
     }
     assert.deepEqual(await page.evaluate(async()=>{
-      const {readerBuild}=await import('/static/js/reader-build.js?v=preview12');
+      const {readerBuild}=await import('/static/js/reader-build.js?v=preview13');
       const host=document.createElement('div'),controller=new AbortController();
       host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
       const interval=window.setInterval;
@@ -1360,8 +1377,8 @@ Another line in the right column.
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review26');
-      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review26');
+      const {collaboration}=await import('/static/js/team.js?v=review27');
+      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review27');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
       const team=collaboration({S,language:()=> 'en',WidgetType:class {},
@@ -1486,7 +1503,7 @@ Another line in the right column.
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=draft1');
+        const assistant=await import('/static/js/model-assistant.js?v=draft2');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -1807,7 +1824,7 @@ Another line in the right column.
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review26');
+      const {collaboration}=await import('/static/js/team.js?v=review27');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1851,13 +1868,16 @@ Another line in the right column.
       requests:[['new@example.org','view'],['new@example.org','view']]});
     console.log('PASS invitation drafts survive role changes, reject duplicate sends and retry safely');
     let copies=0;
-    await page.route('**/api/projects/copy-test/export',route=>route.fulfill({body:'sample'}));
+    let exportsRequested=0;
+    await page.route('**/api/projects/copy-test/export',route=>route.fulfill({
+      status:++exportsRequested===1?206:200,contentType:'application/zip',body:'sample'
+    }));
     await page.route('**/api/projects/test-copy/import-zip',route=>{
       copies++;
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=create12');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=import22');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},
@@ -1871,6 +1891,9 @@ Another line in the right column.
       const dialog=document.querySelector('.project-copy[open]');
       const input=dialog.querySelector('input');
       input.value='test-copy';
+      await dialog.querySelector('form').onsubmit(new Event('submit'));
+      if(input.readOnly||!dialog.querySelector('.team-error').textContent.includes('Could not copy project'))
+        throw Error('Partial archive was not rejected');
       for(let attempt=0;attempt<2;attempt++){
         await dialog.querySelector('form').onsubmit(new Event('submit'));
         const open=dialog.querySelector('.positive');
@@ -1889,7 +1912,7 @@ Another line in the right column.
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=review26');
+      const {collaboration} = await import('/static/js/team.js?v=review27');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1912,7 +1935,7 @@ Another line in the right column.
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review26');
+      const {collaboration}=await import('/static/js/team.js?v=review27');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1941,7 +1964,7 @@ Another line in the right column.
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review26');
+      const {collaboration}=await import('/static/js/team.js?v=review27');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

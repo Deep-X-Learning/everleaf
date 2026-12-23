@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { promptPicker } from '../payload/fast/tinyleaf/static/js/agent-prompt.js';
 import { contextMenu, invalidateAttachments } from '../payload/fast/tinyleaf/static/js/ai-context.js';
 
 import { configureEdits } from '../payload/fast/tinyleaf/static/js/ai-apply.js?v=syncblank1';
@@ -89,3 +90,33 @@ const mixed=reopen();
 assert.deepEqual(await mixed.prepare(new AbortController().signal),[]);
 assert.match(error.textContent,/different versions/);
 mixed.dispose();
+
+// An @ completion may outlive the file it displayed, even when its path is reused.
+sources.length=0;
+const mentions=reopen();
+globalThis.window=new EventTarget();
+const input=Object.assign(new EventTarget(),{
+  value:'check @ma',selectionStart:9,selectionEnd:9,
+  setAttribute(){},removeAttribute(){},focus(){},
+  setRangeText(text,start,end){this.value=this.value.slice(0,start)+text+this.value.slice(end)},
+});
+function make(parent){
+  const el={children:[],replaceChildren(){this.children=[]},setAttribute(){},scrollIntoView(){}};
+  parent.children?.push(el);
+  return el;
+}
+promptPicker({composer,input,make,tr:en=>en,paths:()=>state.files,
+  offerSource:mentions.offerSource,dialog:new EventTarget()});
+const choose=()=>input.onkeydown({key:'Enter',preventDefault(){}});
+input.dispatchEvent(new Event('input'));
+invalidateAttachments('alpha','main.tex');
+choose();
+assert.equal(input.value,'check @ma');
+assert.equal(sources.length,0);
+assert.match(error.textContent,/renamed or deleted/);
+input.dispatchEvent(new Event('input'));
+choose();
+assert.equal(input.value,'check ');
+assert.deepEqual(sources,[{path:'main.tex',label:'main.tex'}]);
+mentions.dispose();
+console.log('PASS stale @ suggestions preserve the draft and require a fresh choice');

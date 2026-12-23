@@ -248,10 +248,13 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     const data=await res.json();
     if(!res.ok||data.name!==name)throw Error(data.error||t('Could not import project','无法导入项目'));
   }
+  async function sourceArchive(name,message){
+    const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/export',{cache:'no-store',redirect:'error'});
+    if(res.status!==200||res.headers.get('content-type')?.split(';')[0]!=='application/zip')throw Error(message);
+    return res.blob();
+  }
   async function copySource(sourceName,name){
-    const source=await workspaceFetch('/api/projects/'+encodeURIComponent(sourceName)+'/export');
-    if(!source.ok)throw Error(t('Could not copy project','无法复制项目'));
-    await importProject(name,await source.blob());
+    await importProject(name,await sourceArchive(sourceName,t('Could not copy project','无法复制项目')));
   }
   function copyCurrent(){
     const source=current();
@@ -510,10 +513,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     options[0].focus({preventScroll:true});
   }
   async function downloadSource(name,valid=()=>true){
-    const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/export',{cache:'no-store',redirect:'error'});
-    if(!res.ok||res.headers.get('content-type')?.split(';')[0]!=='application/zip')
-      throw Error(t('Could not download project. Check access and retry.','项目下载失败，请检查权限后重试。'));
-    const archive=await res.blob();
+    const archive=await sourceArchive(name,t('Could not download project. Check access and retry.','项目下载失败，请检查权限后重试。'));
     if(!valid())return;
     const a=document.createElement('a');
     a.href=URL.createObjectURL(archive);

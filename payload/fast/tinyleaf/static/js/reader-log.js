@@ -97,7 +97,12 @@ export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  back.onclick=()=>{open(false);log.focus({preventScroll:true})}
  open(false)
  signal.addEventListener('abort',()=>{open(false);panel.remove()},{once:true})
- return {open,busy(value){clean.disabled=value},update(data,items,artifacts=[],loading=false,id){
+ function busy(value){
+  clean.disabled=value
+  // Only the empty state depends on compilation status. Keep expanded messages intact.
+  if(!entries.some(item=>selected==='all'||item.kind===selected))render()
+ }
+ return {open,busy,update(data,items,artifacts=[],loading=false,id){
   closeFiles()
   buildId=id;lines=data;entries=items;files=artifacts;pending=loading
   tools.hidden=!lines.length

@@ -1,4 +1,4 @@
-import {readerLog} from './reader-log.js?v=outputs3'
+import {readerLog} from './reader-log.js?v=outputs4'
 import {messages} from './compile-output.js?v=outputs3'
 export function readerBuild({button,request,display,settings,t,notice,active,signal,scope,onLog,jump}){
  const make=(parent,tag,cls,text='')=>{

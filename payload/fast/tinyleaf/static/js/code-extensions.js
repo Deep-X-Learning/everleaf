@@ -2,14 +2,14 @@ import {memoryPlan} from './claude-memory.js?v=memory2';
 import {timeline,icon} from './turn-view.js?v=memory1';
 import {promptView,rewindMenu,rewindCode,imageAttachment} from './prompt-view.js?v=saveguard8';
 import {workbench} from './agent-workbench.js?v=map3';
-import {promptPicker} from './agent-prompt.js?v=modal1';
+import {promptPicker} from './agent-prompt.js?v=modal2';
 import {agentPanel,agentHeader} from './agent-panel.js?v=chats15';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
 import {chatStore,reviewDiff,askPermission,context,moveDraft} from './chat-history.js?v=chats18';
 import {runHarness} from './harness.js?v=scope13';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
-import {contextMenu} from './ai-context.js?v=scope13';
+import {contextMenu} from './ai-context.js?v=scope14';
 import {renderEdits,listSources,appliedSnapshot,readSource} from './ai-apply.js?v=syncblank1';
 import {workspaceFetch} from './workspace-request.js?v=1';
 
@@ -1115,7 +1115,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    input.placeholder=tr('Ask ','询问 ')+name+tr('…  @ files  / commands','…  @ 文件  / 命令');
    const bench=workbench({id,p,d,make,tr,composer,attach,attachments,commands,controls,input,log,messages,clear,progress,stop,persist,preferences,checkProject,branch:branchFrom,error});
    promptPicker({composer,input,make,tr,commands,messages,paths:()=>toggle.checked?paths():listSources(),
-    attach:path=>attachments.add({label:path,path}),send,dialog:d});
+    offerSource:attachments.offerSource,send,dialog:d});
    input.focus();
    if(recovered)persist();
    // Older clients could lose the history update after saving the document.

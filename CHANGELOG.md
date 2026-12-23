@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bind file tree downloads to the active workspace and reject partial responses for downloads, project copies and figure previews.
+- In Codex and Claude Code, retain the draft when a file in the mention menu is renamed or deleted before selection.
+- Prefer the saved line when a review comment quotes text that appears multiple times.
+- Refresh empty Viewer log filters when compilation ends, including after a failed build.
+
 - Keep text typed at the exact position of a suggested deletion when rejecting that suggestion. Restoring the deleted text directly still cancels it.
 - Honor the latest editor jump when a previous link is slow to load. Copy links to the active image or PDF instead of the project home.
 - Ask before discarding a ModelScope conversation, draft or attachment and ignore prompt suggestions during a request.

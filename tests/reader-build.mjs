@@ -4,7 +4,10 @@ import {readerBuild} from '../payload/fast/tinyleaf/static/js/reader-build.js';
 
 class Element {
   classList={toggle(){}};
-  append(){}
+  children=[];
+  append(...nodes){this.children.push(...nodes)}
+  replaceChildren(...nodes){this.children=nodes}
+  focus(){}
   before(){}
   remove(){}
   setAttribute(){}
@@ -33,7 +36,7 @@ function setup(t){
     },
     display:async blob=>{shown.push(await blob.text())}
   });
-  return {build,button,calls,shown,controller};
+  return {build,button,calls,shown,controller,group:button.parentElement.children[0]};
 }
 
 test('settings changed during a build apply once to the displayed PDF',async t=>{
@@ -108,4 +111,16 @@ test('auto compile still enabled at first display runs once',async t=>{
   await build.ready();
   await build.ready();
   assert.equal(calls.length,1);
+});
+
+test('open compilation log clears the busy message when a build finishes',async t=>{
+  const {build,group}=setup(t);
+  const compiling=build.run();
+  group.children.find(el=>el.className==='reader-log').onclick();
+  const panel=group.children.find(el=>el.className==='reader-output');
+  const issues=panel.children.find(el=>el.className==='reader-issues');
+  const message=()=>issues.children[0].children[0].textContent;
+  assert.equal(message(),'Compiling…');
+  await compiling;
+  assert.equal(message(),'Recompile to see logs.');
 });

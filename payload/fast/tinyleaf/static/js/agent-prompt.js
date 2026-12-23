@@ -1,5 +1,5 @@
 // Keep completion local. Selecting a file uses the same confirmation as the + menu.
-export function promptPicker({composer,input,make,tr,commands,messages,paths,attach,send,dialog}){
+export function promptPicker({composer,input,make,tr,commands,messages,paths,offerSource,send,dialog}){
  const menu=make(composer,'div','','agent-menu prompt-picker');
  menu.id='prompt-'+crypto.randomUUID();
  menu.role='listbox';
@@ -23,11 +23,12 @@ export function promptPicker({composer,input,make,tr,commands,messages,paths,att
   if(input.disabled||menu.hidden)return;
   const row=rows[i];
   hide();
+  if(row.attach&&!row.attach())return;
   if(row.label==='/new'&&input.value.slice(0,from).trim()&&!await everConfirm(tr('Discard this draft?','放弃当前草稿？'),tr('Discard','放弃'),{danger:true}))return;
   input.setRangeText('',from,to,'end');
   input.dispatchEvent(new Event('input'));
   input.focus();
-  row.run();
+  row.run?.();
  }
  function show(e,manual=false){
   hide();
@@ -41,7 +42,7 @@ export function promptPicker({composer,input,make,tr,commands,messages,paths,att
   const q=token.slice(1).toLowerCase();
   rows=slash?commands.filter(c=>!c.target?.hidden&&c.label.slice(1).startsWith(q)):
    paths().filter(path=>path.toLowerCase().includes(q)).slice(0,40).map(path=>({
-    label:path.split('/').pop(),hint:path.includes('/')?path:tr('Project root','项目根目录'),run:()=>attach(path)
+    label:path.split('/').pop(),hint:path.includes('/')?path:tr('Project root','项目根目录'),attach:offerSource(path)
    }));
   if(!rows.length)return;
   menu.replaceChildren();

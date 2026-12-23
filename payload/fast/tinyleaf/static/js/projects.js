@@ -1,8 +1,8 @@
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
-import {assetPane,isFigure} from './project-asset.js?v=1';
+import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=preview12'
+import {readerBuild} from './reader-build.js?v=preview13'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
 import {fileDialog} from './add-files.js?v=copy25';
@@ -1484,14 +1484,14 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=import21';
+import {projectDashboard} from './dashboard.js?v=import22';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft1';
-import {invalidateAttachments} from './ai-context.js?v=scope13';
-import {selectionTools,moveCommentDraft} from './review-panel.js?v=review26';
-import {collaboration} from './team.js?v=review26';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats18';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft2';
+import {invalidateAttachments} from './ai-context.js?v=scope14';
+import {selectionTools,moveCommentDraft} from './review-panel.js?v=review27';
+import {collaboration} from './team.js?v=review27';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats19';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -2351,16 +2351,28 @@ function confirmDelete(node) {
   ]);
 }
 
-function downloadFile(filePath) {
-  const a=document.createElement('a');
-  const doc=S.editors.get(filePath)?.view.state.doc;
-  if(doc&&S.modified.has(filePath)){
-    const url=URL.createObjectURL(new Blob([doc.toString()],{type:'text/plain;charset=utf-8'}));
-    a.href=url;
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }else a.href=`/api/projects/${enc(S.projectName)}/output/${filePath.split('/').map(enc).join('/')}`;
-  a.download=filePath.split('/').pop();
-  a.click();
+async function downloadFile(filePath) {
+  const epoch=projectEpoch;
+  try {
+    const doc=S.editors.get(filePath)?.view.state.doc;
+    // Unsaved text belongs to the visible buffer. Fetch other files under
+    // the initiating workspace, even when another tab changes the session.
+    const blob=doc&&S.modified.has(filePath)
+      ?new Blob([doc.toString()],{type:'text/plain;charset=utf-8'})
+      :await assetBlob(await workspaceFetch(outputPath(filePath),{cache:'no-store',redirect:'error'}));
+    if(epoch!==projectEpoch)return;
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download=filePath.split('/').pop();
+    setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+    a.click();
+  } catch {
+    if(epoch===projectEpoch)showToast(currentLang==='zh'?'文件下载失败，请重试。':'File download failed. Please retry.','error');
+  }
+}
+
+function outputPath(filePath){
+  return '/api/projects/'+enc(S.projectName)+'/output/'+filePath.split('/').map(enc).join('/');
 }
 
 function showNewFileInDirModal(dirPath) {
@@ -3401,8 +3413,8 @@ async function openFile(filePath,fromTree=false,reload=null,signal=null) {
   if (!S.projectName) return;
   if(isFigure(filePath)){
     if(!S.tabs.includes(filePath)){
-      const url='/api/projects/'+enc(project)+'/output/'+filePath.split('/').map(enc).join('/');
-      const pane=assetPane(filePath,signal=>workspaceFetch(url,{signal,cache:'no-store'}),pdfjsLib,t('download'),t('image_error'));
+      const url=outputPath(filePath);
+      const pane=assetPane(filePath,signal=>workspaceFetch(url,{signal,cache:'no-store',redirect:'error'}),pdfjsLib,t('download'),t('image_error'));
       pane.onpointerdown=()=>pinPreview(filePath);
       document.getElementById('editor-container').append(pane);
       activateNewTab(filePath,fromTree);
@@ -8632,10 +8644,13 @@ function enterDesk() {
       add('strong',stats,'',data.path.split('/').pop());
     }
     async function downloadVersion(entry){
+      const epoch=projectEpoch;
       try{
         const res=await workspaceFetch(endpoint+'/'+entry.id+'?download=1',{cache:'no-store',redirect:'error'});
-        if(!res.ok||!res.headers.get('Content-Type')?.includes('application/zip'))throw Error();
-        const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());
+        if(res.status!==200||res.headers.get('Content-Type')?.split(';')[0]!=='application/zip')throw Error();
+        const archive=await res.blob();
+        if(epoch!==projectEpoch)return;
+        const a=document.createElement('a');a.href=URL.createObjectURL(archive);
         a.download=projectName.textContent+'-v'+entry.id+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
       }catch{showToast(tr('Version download failed.','版本下载失败。'),'error')}
     }
