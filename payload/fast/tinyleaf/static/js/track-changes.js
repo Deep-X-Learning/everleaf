@@ -50,7 +50,14 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
  }
  function update(file,{view,live},data){
   const rows=data.suggestions||[];
-  if(live.stale===!!data.staleReview&&JSON.stringify(live.rows)===JSON.stringify(rows)&&!live.refreshMarks)return;
+  if(live.stale===!!data.staleReview&&JSON.stringify(live.rows)===JSON.stringify(rows)&&!live.refreshMarks){
+   // An overview can replace an inactive tab's cache before it polls again.
+   if(cache[file]!==live.rows&&JSON.stringify(cache[file]||[])!==JSON.stringify(rows)){
+    cache[file]=live.rows;
+    document.dispatchEvent(new Event('track-list'));
+   }
+   return;
+  }
   live.refreshMarks=false;live.stale=!!data.staleReview;
   cache[file]=live.rows=rows;
   view.dispatch({effects:setMarks.of(rows)});
@@ -58,11 +65,15 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
   document.dispatchEvent(new Event('track-list'));
  }
  let overviewRequest=0;
- async function overview(){
-  const file=S.activeTab,scope=project,request=++overviewRequest;
-  if(!file)return;
+ async function overview(signal){
+  const scope=project,request=++overviewRequest;
+  // The overview uses document sync. Preview tabs have no text buffer.
+  const file=S.editors.get(S.activeTab)?.live?S.activeTab:
+   [...S.editors].find(([path,entry])=>entry.live&&S.files.includes(path))?.[0]||
+   (S.files.includes(S.mainFile)?S.mainFile:null);
+  if(!file||signal?.aborted)return;
   const data=await sync(file,{overview:true,base:S.editors.get(file)?.live?.version});
-  if(project!==scope||request!==overviewRequest||!data.overview)return false;
+  if(signal?.aborted||project!==scope||request!==overviewRequest||!data.overview)return false;
   const next=Object.assign(Object.create(null),data.overview);
   // Inactive tabs do not poll. Their last known rows may be arbitrarily old.
   for(const [name,{live}] of S.editors){
@@ -77,14 +88,17 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
   if(r.old)make(parent,'del',r.old);
   if(r.new)make(parent,'ins',r.new);
  }
- async function locate(file,r){
-  if(S.activeTab!==file)await openFile(file);
+ async function locate(file,r,signal){
+  const scope=project;
+  if(S.activeTab!==file)await openFile(file,false,null,signal);
+  if(signal?.aborted||project!==scope||S.activeTab!==file)return;
   await flush(file);
+  if(signal?.aborted||project!==scope||S.activeTab!==file)return;
   const view=S.editors.get(file)?.view;
   const current=S.editors.get(file)?.live?.rows.find(x=>x.id===r.id);
   if(!view||S.activeTab!==file||!current)throw Error(tr('Suggestion changed.','修订已变化。'));
   view.dispatch({selection:{anchor:current.from,head:current.to},scrollIntoView:true});view.focus();
-  requestAnimationFrame(()=>{if(S.editorView===view)show(file,[current])});
+  requestAnimationFrame(()=>{if(!signal?.aborted&&S.editorView===view)show(file,[current])});
  }
  async function decide(file,items,action){
   if(!canDecide()||deciding||!items.length)return;
@@ -113,7 +127,7 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
    b.onclick=()=>decide(file,items,action);
   }
  }
- function render(log,all,file){
+ function render(log,all,file,signal){
   let count=0;
   if(S.editors.get(file)?.live?.stale)make(log,'p',tr('File changed outside the editor. Suggestions are paused.','文件已在外部修改，修订已暂停。'));
   for(const [name,rows] of Object.entries(cache)){
@@ -127,7 +141,7 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
     count++;
     const card=make(log,'article','','review-card track-card');
     const link=make(card,'button',name+' · '+r.line);
-    link.onclick=()=>locate(name,r).catch(e=>toast(e.message,'error'));
+    link.onclick=()=>locate(name,r,signal).catch(e=>{if(!signal?.aborted)toast(e.message,'error')});
     make(card,'strong',r.author);make(card,'small',new Date(r.stamp*1000).toLocaleString());
     diff(make(card,'div','','track-diff'),r);
     const actions=make(card,'div','','track-actions');

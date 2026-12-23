@@ -88,6 +88,8 @@ function writeNote(project,run){
 }
 export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S,tr,manage,room,save,flush,openFile,openFileAtLine},selection){
  const {body,d,error}=panel(tr('Review','审阅'),'review');
+ const navigation=new AbortController();
+ d.addEventListener('close',()=>navigation.abort(),{once:true});
  const heading=d.querySelector('.side-title');
  const archive=action(heading,'',()=>{resolved=!resolved;render()},'review-resolved');
  heading.lastElementChild.previousElementSibling.before(archive);
@@ -191,9 +193,11 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
  }
  async function locate(n){
   if(!S.files.includes(n.file))throw Error(tr('File not found','文件不存在'));
-  await openFile(n.file);
-  if(S.activeTab!==n.file)return;
-  const view=S.editorView,doc=view.state.doc;
+  await openFile(n.file,false,null,navigation.signal);
+  if(navigation.signal.aborted||project!==S.projectName||S.activeTab!==n.file)return;
+  const view=S.editorView;
+  if(!view)throw Error(tr('Open a text file to locate this comment.','请打开文本文件以定位此评论。'));
+  const doc=view.state.doc;
   let line=Math.min(n.line,doc.lines),offset=-1;
   if(n.quote){
    const text=doc.toString(),expected=doc.line(line).from;
@@ -213,7 +217,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   current.setAttribute('aria-selected',String(!overview));all.setAttribute('aria-selected',String(overview));
   const shown=notes.filter(n=>!!n.resolved===resolved&&(overview||n.file===file));
   if(!overview)shown.sort((a,b)=>a.line-b.line||a.id-b.id);
-  const suggestions=resolved?0:tracks.render(log,overview,file);
+  const suggestions=resolved?0:tracks.render(log,overview,file,navigation.signal);
   if(!suggestions&&!shown.length){
    const empty=make(log,'div','','review-empty');
    glyph(make(empty,'div','','review-glyph'),resolved?'resolved':'review');
@@ -254,7 +258,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   if(checkingOverview||!overview||resolved)return;
   checkingOverview=true;
   try{
-   if(await tracks.overview()&&overview&&d.isConnected)render();
+   if(await tracks.overview(navigation.signal)&&overview&&d.isConnected)render();
   }finally{checkingOverview=false}
  }
  let refreshing=false,refreshError='';

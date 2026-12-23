@@ -1133,6 +1133,42 @@ const [, , tmp, port] = process.argv;
     }
     console.log('PASS history loads even when the server takes longer than the poll interval');
     {
+      await page.evaluate(()=>document.getElementById('tab-files').click());
+      await fileRow('ready.png').evaluate(el=>el.click());
+      const preview=page.locator('.editor-tab-pane.active[data-path="ready.png"]');
+      await preview.waitFor({timeout:5000});
+      await page.locator('.editor-tab[title="main.tex"]').first().evaluate(el=>el.click());
+      const notes=[{id:1,file:'copy-check.txt',line:1,body:'Open copied source',email:'member@example.org'}];
+      await page.route('**/account/teams/manage',route=>route.fulfill({json:{notes}}));
+      let release;
+      const gate=new Promise(resolve=>{release=resolve});
+      await page.route('**/Welcome/sync',async route=>{
+        if(route.request().postDataJSON().file==='copy-check.txt')await gate;
+        await route.continue();
+      });
+      await page.click('.team-comments');
+      await page.locator('.editor-tab[title="ready.png"]').first().evaluate(el=>el.click());
+      await preview.waitFor({timeout:5000});
+      const overview=page.waitForRequest(r=>r.url().endsWith('/Welcome/sync')&&r.postDataJSON().overview,{timeout:5000});
+      await page.locator('.review-switch button').last().click();
+      assert.match((await overview).postDataJSON().file,/\.tex$/);
+      console.log('PASS review overview uses a text document while a project figure is active');
+      const pending=page.waitForRequest(r=>r.url().endsWith('/Welcome/sync')&&r.postDataJSON().file==='copy-check.txt',{timeout:5000});
+      await page.locator('.review-card').filter({hasText:'Open copied source'}).locator('button').first().click();
+      const read=await pending;
+      try{
+        await page.evaluate(()=>document.getElementById('tab-files').click());
+      }finally{release()}
+      await (await read.response()).finished();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await preview.count(),1);
+      await page.unroute('**/Welcome/sync');
+      await page.unroute('**/account/teams/manage');
+      await page.locator('.editor-tab.active .editor-tab-close').click();
+      await page.locator('.editor-tab[title="main.tex"]').first().evaluate(el=>el.click());
+      console.log('PASS closing Review cancels a delayed cross-file comment jump');
+    }
+    {
       let reviewPolls=0,activeWrites=0,peakWrites=0;
       const notes=[1,2].map(id=>({file:'main.tex',line:1,id,body:'Delayed review '+id,email:'member@example.org'}));
       await page.route('**/account/teams/manage',async route=>{
@@ -1197,8 +1233,8 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=retry22');
-      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=delivery16');
+      const {collaboration}=await import('/static/js/team.js?v=review26');
+      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review26');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
       const team=collaboration({S,language:()=> 'en',WidgetType:class {},
@@ -1638,7 +1674,7 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=retry22');
+      const {collaboration}=await import('/static/js/team.js?v=review26');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1720,7 +1756,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=retry22');
+      const {collaboration} = await import('/static/js/team.js?v=review26');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1743,7 +1779,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=retry22');
+      const {collaboration}=await import('/static/js/team.js?v=review26');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1772,7 +1808,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=retry22');
+      const {collaboration}=await import('/static/js/team.js?v=review26');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];
