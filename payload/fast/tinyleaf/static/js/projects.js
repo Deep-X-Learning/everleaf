@@ -1143,7 +1143,7 @@ const S = {
   compileId: null,
   pulling: false,
   mainFile: "main.tex",
-  autoCompile: true,
+  autoCompile: false,
   autoCompileTimer: null,
   pdfDoc: null,
   pdfUrl: null,
@@ -2802,7 +2802,7 @@ async function openProject(name) {
   selectedEngine=document.getElementById("engine-select").value = config.engine && config.engine !== 'pdflatex' ? config.engine : 'latexmk';
 
   // Sync auto-compile toggle with project config
-  S.autoCompile = config.auto_compile !== false; // default true
+  S.autoCompile = config.auto_compile === true;
   document.getElementById("auto-compile-toggle").checked = S.autoCompile;
 
   // Sync docker toggle with project config

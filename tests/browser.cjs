@@ -157,6 +157,23 @@ const [, , tmp, port] = process.argv;
       await page.reload();
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.deepEqual(builds,['paper.tex']);
+      const toggle=page.locator('#auto-compile-toggle');
+      assert.equal(await toggle.isChecked(),false);
+      const saved=page.waitForResponse(r=>r.url().endsWith('/AutoPaper/sync')&&
+        !!r.request().postDataJSON()?.changes,{timeout:8000});
+      await page.locator('.editor-tab-pane.active .cm-content').focus();
+      await page.keyboard.press('Control+Home');
+      await page.keyboard.insertText('% saved without compiling\n');
+      assert.ok((await saved).ok());
+      await page.waitForTimeout(500); // Allow the 180 ms build debounce to elapse.
+      assert.deepEqual(builds,['paper.tex']);
+      const preference=page.waitForResponse(r=>r.url().endsWith('/AutoPaper/config')&&r.request().method()==='PUT',{timeout:5000});
+      await toggle.evaluate(el=>el.click());
+      assert.ok((await preference).ok());
+      await page.reload();
+      await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
+      assert.equal(await toggle.isChecked(),true);
+      console.log('PASS edits save without automatic builds by default and explicit opt-in survives reload');
       await page.goto(base+'/#projects');
       console.log('PASS ZIP import builds the detected source once and reload reuses its PDF');
     }
@@ -506,6 +523,7 @@ const [, , tmp, port] = process.argv;
       await page.waitForFunction(before=>document.getElementById('main-file-select').value===before.main&&
         document.getElementById('auto-compile-toggle').checked===before.auto&&
         document.getElementById('engine-select').value==='lualatex',initial,{timeout:5000});
+      assert.equal(initial.auto,false);
       assert.equal(peak,1);
       assert.equal(changes.length,4);
       const reset=page.waitForResponse(r=>r.url().endsWith('/config')&&r.request().method()==='PUT',{timeout:5000});
