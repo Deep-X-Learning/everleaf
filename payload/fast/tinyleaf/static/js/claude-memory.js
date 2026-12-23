@@ -1,7 +1,7 @@
 // This is the budget for history handed to a fresh process, not a model's token limit.
 const trigger=40000, keep=20000, summaryLimit=6000;
 
-function excerpt(text,size){
+export function excerpt(text,size){
  if(text.length<=size)return text;
  const edge=Math.floor((size-8)/2);
  return text.slice(0,edge).replace(/[\uD800-\uDBFF]$/,'')+'\n[…]\n'+text.slice(-edge).replace(/^[\uDC00-\uDFFF]/,'');

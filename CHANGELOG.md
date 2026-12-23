@@ -2,8 +2,10 @@
 
 ## Unreleased
 
+- Locate source lines in the PDF using SyncTeX text runs and ignore inverse lookups superseded by tab switches.
+- Reuse the full PDF when a manual project has no cached draft. Preserve the one-time build on import.
+- Keep fixed-length AI history in whole turns and preserve the conclusion of oversized answers.
 - Follow SyncTeX text runs across wrapped paragraphs and columns, and ignore stale PDF jumps while source files load.
-
 - Load review overviews through a text document while previewing figures, reconcile stale suggestion lists, and cancel pending comment and suggestion jumps when Review closes.
 - Reject partial file imports, enforce the copy size limit while streaming, and prevent late reads from switching tabs after the add-files dialog closes.
 - Verify lost compiler setting receipts, wait for pending preferences before compiling, and reset Docker overrides when switching projects.

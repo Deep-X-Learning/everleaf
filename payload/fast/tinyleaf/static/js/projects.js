@@ -1491,7 +1491,7 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review26';
 import {collaboration} from './team.js?v=review26';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats15';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats16';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -2853,12 +2853,19 @@ async function openProject(name) {
   // Keep the large full document out of the fast preview's startup path.
   modeSelect().value = localStorage.getItem("tinyleaf-paper-mode") === "full" ? "full" : "body";
   updateMode();
-  const pdfName = (compileOption('draft')&&!S.useDocker ? (bodyMode()?'build/draft-body/':'build/draft/') : bodyMode() ? "build/tinyleaf/" : "") + S.mainFile.replace(/\.tex$/, ".pdf");
+  const fullName = S.mainFile.replace(/\.tex$/, ".pdf");
+  const draft = compileOption('draft') && !S.useDocker;
+  const pdfName = draft ? "build/draft/" + fullName : fullName;
   if (dashboard.takeImport(name) && S.files.includes(S.mainFile) && treeWritable()) {
     if(!S.compiling)compile();
-  } else if (S.files.includes(pdfName)) loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
-  else if (bodyMode()||compileOption('draft')) compile();
-  else if (S.mainFile&&S.files.includes(S.mainFile.replace(/\.tex$/, ".pdf"))) loadPDF(`/api/projects/${enc(name)}/output/${enc(pdfName)}`);
+  } else if (S.files.includes(pdfName)) {
+    loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
+  } else if (draft && S.autoCompile && S.files.includes(S.mainFile)) {
+    if(!S.compiling)compile();
+  } else if (draft && S.files.includes(fullName)) {
+    // A missing draft must not start a build in a manual project.
+    loadPDF(`/api/projects/${enc(name)}/output/${fullName.split("/").map(enc).join("/")}`);
+  }
 
   if(!S.loadingPreview&&!S.pdfUrl)document.dispatchEvent(new Event("project-report"));
   // Show shortcuts panel on first visit
@@ -4253,14 +4260,14 @@ function updateZoomLabel() {
 
 let navigationId = 0;
 async function syncTexInverseSearch(page, x, y, text) {
-  const id = ++navigationId, doc = S.pdfDoc, project = S.projectName;
+  const id = ++navigationId, doc = S.pdfDoc, project = S.projectName, tab = fileNavigation;
   const current = () => id === navigationId && doc === S.pdfDoc &&
     S.pdfPreview === "pdf" && project === S.projectName;
   try {
     const lookup=()=>api("GET",
       `/api/projects/${enc(project)}/synctex?body=${syncMode()}&variant=${previewVariant()}&page=${page}&x=${x}&y=${y}`);
     const data=viewerBuild?await viewerBuild.locate('inverse',{page,x,y},lookup):await lookup();
-    if (!current()) return;
+    if (!current() || tab !== fileNavigation) return;
     if (!S.files.includes(data.file) || !Number.isInteger(data.line) || data.line < 1)
       throw Error("No matching project source");
     if (S.layoutMode === "pdf") setLayout("split");

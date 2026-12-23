@@ -185,30 +185,31 @@ def forward_search(
     if scale == 0:
         scale = 1.0
 
-    # Search all pages for matching hboxes
-    best_box: HBox | None = None
-    best_page: int = 0
-    best_line_dist: int = -1
-
+    # A paragraph wrapper can report the closing line on every row.
+    # Prefer actual text at equal line distance, even in another input file
+    # nested in a box whose own tag does not match the requested source.
+    best = None
     for page_num, boxes in data.pages.items():
         for box in boxes:
-            if box.tag not in tags:
-                continue
-            dist = abs(box.line - line)
-            if best_box is None or dist < best_line_dist:
-                best_box = box
-                best_page = page_num
-                best_line_dist = dist
-                if dist == 0:
-                    break  # exact match on this page
-        if best_line_dist == 0:
-            break  # exact match found
+            for start, tag, ln in box.runs:
+                if tag in tags:
+                    rank = (abs(ln - line), 0)
+                    if best is None or rank < best[0]:
+                        best = rank, page_num, start, box
+            if box.tag in tags and box.line > 0:
+                rank = (abs(box.line - line), 1)
+                if best is None or rank < best[0]:
+                    best = rank, page_num, box.x, box
+            if best and best[0] == (0, 0):
+                break
+        if best and best[0] == (0, 0):
+            break
 
-    if best_box is None:
+    if best is None:
         return None
 
-    # Convert scaled points back to PDF points
-    pdf_x = (best_box.x - data.x_offset) * scale / _BP_TO_SP
+    _, best_page, start, best_box = best
+    pdf_x = (start - data.x_offset) * scale / _BP_TO_SP
     pdf_y = (best_box.y - data.y_offset) * scale / _BP_TO_SP
 
     return {"page": best_page, "x": round(pdf_x, 2), "y": round(pdf_y, 2)}

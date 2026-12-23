@@ -180,9 +180,13 @@ Another line in the right column.
         },line,{timeout:5000});
       }
       console.log('PASS same-page PDF double clicks across rows and columns');
+      // Simulate a cleared draft cache while a full PDF still exists.
+      await page.evaluate(()=>localStorage.setItem('paper-AutoPaper-draft','1'));
       await page.reload();
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.deepEqual(builds,['paper.tex']);
+      await page.evaluate(()=>localStorage.removeItem('paper-AutoPaper-draft'));
+      console.log('PASS missing draft reuses full PDF with auto compilation off');
       const toggle=page.locator('#auto-compile-toggle');
       assert.equal(await toggle.isChecked(),false);
       const saved=page.waitForResponse(r=>r.url().endsWith('/AutoPaper/sync')&&

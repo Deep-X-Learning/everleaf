@@ -45,4 +45,10 @@ for x, y, file, line in [
 ]:
     result = synctex.inverse_search(data, 1, x, y)
     assert result == {'file': file, 'line': line}, (x, y, result)
+    point = synctex.forward_search(data, file, line)
+    assert point['page'] == 1
+    assert abs(point['y'] - y) < 10, (line, point)
+    # Move inside the row to avoid rounding at the baseline and left edge.
+    assert synctex.inverse_search(data, 1, point['x'] + 1, point['y'] - 1) == result
+assert synctex.forward_search(data, 'ignored.sty', 20) is None
 print('PASS SyncTeX text runs, wrapped rows, project inputs and column gaps')

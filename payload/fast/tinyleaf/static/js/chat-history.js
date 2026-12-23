@@ -1,3 +1,4 @@
+import {excerpt} from './claude-memory.js?v=memory2';
 import {workspaceFetch} from './workspace-request.js?v=1';
 import {diffLines} from '../assets/chat/diff.js';
 
@@ -30,13 +31,21 @@ export function chatStore(project,plugin,mode,tr){
  };
 }
 export function context(messages,turns){
+ // Preserve complete turns. A long answer must not evict its own prompt
+ // or lose the conclusion when the user selects a fixed history length.
  let left=48000;
  const result=[];
- for(const {role,content,citations} of messages.slice().reverse().slice(0,turns*2)){
-  if(!left)break;
-  const text=content.slice(0,left);
-  left-=text.length;
-  result.unshift({role,content:text,citations});
+ for(let end=messages.length;end>0 && turns>0;turns--){
+  let start=end-1;
+  if(start>0 && messages[start].role==='agent' && messages[start-1].role==='user')start--;
+  const turn=messages.slice(start,end);
+  const size=turn.reduce((n,m)=>n+m.content.length,0);
+  if(size>left && result.length)break;
+  const limit=turn.length===1?left:left-Math.min(left/2,...turn.map(m=>m.content.length));
+  result.unshift(...turn.map(({role,content,citations})=>({role,content:excerpt(content,limit),citations})));
+  left-=size;
+  if(left<=0)break;
+  end=start;
  }
  return result;
 }
