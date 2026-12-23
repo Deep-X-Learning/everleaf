@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compile nested main documents from their folder when latexmk is unavailable and drain long UTF-8 compiler diagnostics without interrupting the build.
 - Keep ModelScope text drafts separate by project in the current tab.
 - Keep session counts current after remote logout and normalize comment paths on file moves and deletions.
 

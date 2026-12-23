@@ -81,3 +81,49 @@ with TemporaryDirectory() as root:
     asyncio.run(check_output(root, set(), 1, True))
     asyncio.run(check_output(root, set(), 0, False))
 print('PASS failed builds exclude stale PDFs and keep fresh partial and up-to-date outputs')
+
+
+async def long_line(root):
+    job = compiler.CompileJob('test', root, 'main.tex', 'latexmk', False, '')
+    job.texlive, job.options = 'System', set()
+    spawn = asyncio.create_subprocess_exec
+
+    async def run(*cmd, **kwargs):
+        return await spawn(sys.executable, '-c',
+            "import sys;sys.stdout.buffer.write(('题'*50000+'\\nwarning: next line').encode());open('main.pdf','wb').write(b'%PDF')",
+            **kwargs)
+
+    with patch.object(asyncio, 'create_subprocess_exec', run):
+        await asyncio.wait_for(compiler._run_compile(job), 5)
+    if job.proc.returncode is None:
+        await job.proc.communicate()
+    assert job.status == 'success', job.log_lines[-1]['line'][:100]
+    start = next(i for i,e in enumerate(job.log_lines) if e['line'].startswith('$ ')) + 1
+    assert ''.join(entry['line'] for entry in job.log_lines[start:-1]) == '题'*50000
+    assert job.log_lines[-1] == {'line':'warning: next line','level':'warning'}
+
+
+async def nested_main(root):
+    folder = Path(root, 'nested folder')
+    folder.mkdir()
+    (folder/'article.tex').write_text('Test')
+    job = compiler.CompileJob('test', root, 'nested folder/article.tex', 'pdflatex', False, '')
+    job.texlive, job.options = 'System', set()
+    spawn = asyncio.create_subprocess_exec
+    commands = []
+
+    async def run(*cmd, **kwargs):
+        commands.append((cmd[0], cmd[-1], Path(kwargs['cwd'])))
+        return await spawn(sys.executable, '-c', "open('article.pdf','wb').write(b'%PDF')", **kwargs)
+
+    with patch.object(compiler,'_has_latexmk',return_value=False), patch.object(asyncio,'create_subprocess_exec',run):
+        await compiler._run_compile(job)
+    assert job.status == 'success' and job.pdf_path == 'nested folder/article.pdf',commands
+    assert commands[0] == ('pdflatex','article.tex',folder)
+    assert commands[1] == ('bibtex','article',folder)
+
+
+with TemporaryDirectory() as root:
+    asyncio.run(nested_main(root))
+    asyncio.run(long_line(root))
+print('PASS nested direct compiler and multiline Unicode logs exceeding the stream limit')

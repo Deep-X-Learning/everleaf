@@ -4,6 +4,7 @@ Supports local latexmk and Docker-based compilation.
 """
 
 import asyncio
+import codecs
 import os
 import signal
 import stat
@@ -244,7 +245,7 @@ def _build_multipass_cmds(engine, main_file):
     return [engine_cmd, bibtex_cmd, engine_cmd, engine_cmd]
 
 
-def _docker_run_prefix(project_dir, image):
+def _docker_run_prefix(project_dir, image, workdir="/workspace"):
     """Build the ``docker run`` arguments used for compilation.
 
     The container runs as the invoking user so it does not leave root-owned
@@ -259,10 +260,27 @@ def _docker_run_prefix(project_dir, image):
         "-v",
         f"{project_dir}:/workspace",
         "-w",
-        "/workspace",
+        workdir,
         image,
     ]
     return prefix
+
+
+async def _log_lines(stream):
+    """Drain long diagnostics in chunks, even across a UTF-8 boundary."""
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    while True:
+        try:
+            raw = await stream.readuntil(b"\n")
+        except asyncio.LimitOverrunError as exc:
+            yield decode.decode(await stream.readexactly(exc.consumed))
+        except asyncio.IncompleteReadError as exc:
+            tail = decode.decode(exc.partial, final=True)
+            if tail:
+                yield tail
+            return
+        else:
+            yield decode.decode(raw).rstrip("\n")
 
 
 def _pdf_stamp(path):
@@ -283,6 +301,8 @@ async def _run_compile(job: CompileJob):
     the except handler.
     """
     temporary = None
+    cwd = job.project_dir
+    docker_cwd = "/workspace"
     try:
         # Ensure the image is present before probing for latexmk. `docker run`
         # implicitly pulls a missing image, and the probe's 15s timeout would
@@ -303,7 +323,16 @@ async def _run_compile(job: CompileJob):
             if await _has_latexmk(job):
                 cmds = [_build_latexmk_args(job.engine, job.main_file)]
             else:
-                cmds = _build_multipass_cmds(job.engine, job.main_file)
+                # Match latexmk -cd so inputs, BibTeX and SyncTeX all use
+                # the main document's folder when latexmk is unavailable.
+                root = Path(job.project_dir).resolve()
+                cwd = (root / job.main_file).parent.resolve()
+                relative = cwd.relative_to(root)
+                docker_cwd = (Path("/workspace") / relative).as_posix()
+                filename = os.path.basename(job.main_file)
+                if filename.startswith("-"):
+                    filename = "./" + filename
+                cmds = _build_multipass_cmds(job.engine, filename)
         else:
             cmds = [_build_latexmk_args("pdflatex", job.main_file)]
 
@@ -369,7 +398,7 @@ async def _run_compile(job: CompileJob):
                 return
 
         if job.use_docker:
-            docker_prefix = _docker_run_prefix(job.project_dir, job.docker_image)
+            docker_prefix = _docker_run_prefix(job.project_dir, job.docker_image, docker_cwd)
             cmds = [docker_prefix + c for c in cmds]
 
         base = os.path.splitext(job.main_file)[0]
@@ -397,17 +426,16 @@ async def _run_compile(job: CompileJob):
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
-                cwd=job.project_dir if not job.use_docker else None,
+                cwd=cwd if not job.use_docker else None,
                 env=env,
                 start_new_session=grouped,
             )
             job.attach_process(proc, group=grouped)
 
             assert proc.stdout is not None
-            async for raw_line in proc.stdout:
+            async for line in _log_lines(proc.stdout):
                 if job.is_cancelled:
                     continue  # drain buffered output before waiting for exit
-                line = raw_line.decode("utf-8", errors="replace").rstrip("\n")
                 level = _classify_log_line(line)
                 job.append_log(line, level=level)
 
@@ -579,10 +607,10 @@ async def _docker_pull(job, image, registry_mirror=None):
             job.attach_process(proc)
 
             assert proc.stdout is not None
-            async for raw_line in proc.stdout:
+            async for line in _log_lines(proc.stdout):
                 if job.is_cancelled:
                     continue
-                job.append_log(raw_line.decode("utf-8", errors="replace").rstrip("\n"))
+                job.append_log(line)
             await proc.wait()
         except Exception as e:
             job.append_log(f"Pull error: {e}", level="error")
@@ -634,8 +662,7 @@ async def docker_pull_image(image, registry_mirror=None):
 
             assert proc.stdout is not None
             output_lines = []
-            async for raw_line in proc.stdout:
-                line = raw_line.decode("utf-8", errors="replace").rstrip("\n")
+            async for line in _log_lines(proc.stdout):
                 output_lines.append(line + "\n")
                 _record_pull_line(image, line)
             await proc.wait()
