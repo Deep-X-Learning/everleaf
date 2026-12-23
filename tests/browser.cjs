@@ -140,8 +140,21 @@ const [, , tmp, port] = process.argv;
       await page.reload();
       const archive=await page.evaluate(async()=>{
         const {outputZip}=await import('/static/js/compile-output.js?v=outputs3');
-        const tex=String.raw`\documentclass{article}
-\begin{document}Imported source\end{document}`;
+        const tex=String.raw`\documentclass[twocolumn]{article}
+\begin{document}
+The first source line has some detailed material.
+The second source line has some extra content.
+The third source line has a unique word pineapple.
+The fourth source line has a word strawberry.
+The fifth source line has unique word elephant.
+The sixth source line has a word aardvark.
+The seventh source line has a word escalator.
+
+Imported source
+\newpage
+Right column opening sentence here.
+Another line in the right column.
+\end{document}`;
         return [...new Uint8Array(await outputZip([['paper.tex',new TextEncoder().encode(tex)]]).arrayBuffer())];
       });
       const builds=[];
@@ -154,6 +167,19 @@ const [, , tmp, port] = process.argv;
       await modal.locator('input[type=file]').setInputFiles({name:'AutoPaper.zip',mimeType:'application/zip',buffer:Buffer.from(archive)});
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.deepEqual(builds,['paper.tex']);
+      // Different source lines share a paragraph box and even a typeset row.
+      const paper=page.locator('#pdf-container canvas').first();
+      await page.locator('#loading-overlay').waitFor({state:'hidden'});
+      for(const [x,y,line] of [[112,132,3],[250,156,5],[225,180,7],[290,180,8],[331,132,13],[103,144,4]]){
+        const rect=await paper.boundingBox(), scale=Number(await paper.getAttribute('data-scale'));
+        await page.mouse.dblclick(rect.x+x*scale,rect.y+y*scale);
+        await page.waitForFunction(async expected=>{
+          const {EditorView}=await import('/vendor/cm-view.js');
+          const state=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content')).state;
+          return state.doc.lineAt(state.selection.main.head).number===expected;
+        },line,{timeout:5000});
+      }
+      console.log('PASS same-page PDF double clicks across rows and columns');
       await page.reload();
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.deepEqual(builds,['paper.tex']);

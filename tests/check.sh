@@ -5,6 +5,7 @@ bash -n setup.sh
 bash setup.sh verify
 node --test tests/*.mjs
 python3 -B tests/git_selection.py
+python3 -B tests/synctex_navigation.py
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 (cd tools/checks && node build.mjs "$out")

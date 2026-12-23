@@ -896,9 +896,9 @@ def _find_synctex_file(project_dir, query_params):
     abort(404, "SyncTeX file not found. Compile with -synctex=1")
 
 
-def _project_synctex(synctex_path, project_dir, main_file, docker):
+def _project_synctex(synctex_path, project_dir, main_file, docker, only_page=None):
     prefix = "/workspace/" if docker else os.path.abspath(project_dir) + os.sep
-    data = synctex.parse_synctex(synctex_path, strip_prefix=prefix)
+    data = synctex.parse_synctex(synctex_path, strip_prefix=prefix, only_page=only_page)
     # A shared project can be mounted under a different absolute path. Only
     # rebase paths rooted at the original main document, never system sources.
     first = os.path.normpath(data.inputs.get(1, ""))
@@ -935,7 +935,7 @@ def handle_synctex_query(query_params, config, name):
     synctex_path, main_file = _find_synctex_file(project_dir, query_params)
 
     try:
-        data = _project_synctex(synctex_path, project_dir, main_file, config["use_docker"])
+        data = _project_synctex(synctex_path, project_dir, main_file, config["use_docker"], only_page=page)
         result = synctex.inverse_search(data, page, x, y)
     except Exception as exc:
         raise _api_error(

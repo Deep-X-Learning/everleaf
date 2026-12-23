@@ -4,7 +4,7 @@ import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview10'
 let viewerBuild
-import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
+import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
 import {fileDialog} from './add-files.js?v=copy25';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke1';
@@ -4206,7 +4206,7 @@ async function renderPDF(loadedPages) {
       const rect = canvas.getBoundingClientRect();
       const pdfX = (e.clientX - rect.left) / parseFloat(canvas.dataset.scale);
       const pdfY = (e.clientY - rect.top) / parseFloat(canvas.dataset.scale);
-      syncTexInverseSearch(i, pdfX, pdfY, e.target.closest('.pdf-text-layer span')?.textContent.trim());
+      syncTexInverseSearch(i, pdfX, pdfY, clickedText(e));
     };
     wrapper.addEventListener("dblclick", e => {
       if (!e.ctrlKey && !e.metaKey) jumpToSource(e);
@@ -4265,7 +4265,9 @@ async function syncTexInverseSearch(page, x, y, text) {
       throw Error("No matching project source");
     if (S.layoutMode === "pdf") setLayout("split");
     if (MOBILE_QUERY.matches) setMobilePane("editor");
-    await openFileAtLine(data.file, data.line, text);
+    // A second PDF jump can target the already open tab while the first
+    // one is still fetching a different file.
+    await openFileAtLine(data.file, data.line, text, null, {get aborted(){return !current()}});
     if (S.currentFile !== data.file) throw Error("Source file unavailable");
   } catch {
     if (current()) showToast(currentLang === "zh"
@@ -4870,10 +4872,10 @@ function renderSearchResults(data, query, caseSensitive) {
   }
 }
 
-async function openFileAtLine(filePath, lineNum, text, hit) {
-  if (filePath !== S.currentFile) await openFile(filePath,false,null,hit?.signal);
-  else if(hit)fileNavigation++; // Cancel an older jump still waiting on another file.
-  if(hit?.signal?.aborted)return;
+async function openFileAtLine(filePath, lineNum, text, hit, signal=hit?.signal) {
+  if (filePath !== S.currentFile) await openFile(filePath,false,null,signal);
+  else if(hit||signal)fileNavigation++; // Cancel an older jump still waiting on another file.
+  if(signal?.aborted)return;
   // PDFs and images open in the preview pane and keep the previous editor
   // active; only jump when the requested file is the active editor tab.
   if (S.currentFile === filePath && S.editorView) {

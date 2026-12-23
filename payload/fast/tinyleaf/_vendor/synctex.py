@@ -64,6 +64,8 @@ class HBox:
     width: int = 0
     height: int = 0
     depth: int = 0
+    # Source transitions on the baseline, as (left edge, input tag, line).
+    runs: list[tuple[int, int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -91,10 +93,12 @@ def parse_synctex(
     synctex_path: str,
     *,
     strip_prefix: str = "",
+    only_page: int | None = None,
 ) -> SyncTeXData:
     """Parse a SyncTeX file (.synctex or .synctex.gz).
 
     Args:
+        only_page: Optionally restrict box parsing to one page.
         synctex_path: Path to the SyncTeX file.
         strip_prefix: Prefix to strip from input file paths.
             For Docker builds this is typically ``"/workspace/"``.
@@ -107,7 +111,7 @@ def parse_synctex(
         ValueError: If the file cannot be parsed.
     """
     content = _read_synctex(synctex_path)
-    return _parse_content(content, strip_prefix=strip_prefix)
+    return _parse_content(content, strip_prefix=strip_prefix, only_page=only_page)
 
 
 def inverse_search(
@@ -139,10 +143,15 @@ def inverse_search(
     target_x = int(x * _BP_TO_SP / scale) + data.x_offset
     target_y = int(y * _BP_TO_SP / scale) + data.y_offset
 
+    boxes = [b for b in boxes if (b.tag in data.inputs and b.line > 0)
+             or any(tag in data.inputs for _, tag, _ in b.runs)]
     best = _find_closest_hbox(boxes, target_x, target_y)
     if best is None:
         return None
 
+    for start, tag, line in reversed(best.runs):
+        if start <= max(target_x, best.x) and tag in data.inputs:
+            return {"file": data.inputs[tag], "line": line}
     file_path = data.inputs.get(best.tag)
     if file_path is None:
         return None
@@ -222,19 +231,23 @@ _PAGE_OPEN_RE = re.compile(r"^\{(\d+)")
 _PAGE_CLOSE_RE = re.compile(r"^\}(\d+)")
 # Match hbox records: (tag,line:x,y:w,h,d  or  (tag,line:x,y
 _HBOX_RE = re.compile(
-    r"^\((\d+),(\d+):(-?\d+),(-?\d+)" r"(?::(-?\d+),(-?\d+),(-?\d+))?$"
+    r"^\((\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)" r"(?::(-?\d+),(-?\d+),(-?\d+))?$"
 )
 # Match void hbox records: h tag,line:x,y:w,h,d
 _VOID_HBOX_RE = re.compile(
-    r"^h(\d+),(\d+):(-?\d+),(-?\d+)" r"(?::(-?\d+),(-?\d+),(-?\d+))?$"
+    r"^h(\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)" r"(?::(-?\d+),(-?\d+),(-?\d+))?$"
 )
 
 
-def _parse_content(content: str, *, strip_prefix: str = "") -> SyncTeXData:
+_RUN_RE = re.compile(r"^([xkg])(\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)(?::(-?\d+))?$")
+
+
+def _parse_content(content: str, *, strip_prefix: str = "", only_page: int | None = None) -> SyncTeXData:
     """Parse the text content of a SyncTeX file."""
     data = SyncTeXData()
     current_page: int | None = None
 
+    stack: list[tuple[HBox | None, int]] = []
     for raw_line in content.split("\n"):
         line = raw_line.rstrip("\r")
 
@@ -279,7 +292,10 @@ def _parse_content(content: str, *, strip_prefix: str = "") -> SyncTeXData:
         m = _PAGE_OPEN_RE.match(line)
         if m:
             current_page = int(m.group(1))
-            if current_page not in data.pages:
+            stack.clear()
+            if only_page is not None and current_page != only_page:
+                current_page = None
+            elif current_page not in data.pages:
                 data.pages[current_page] = []
             continue
 
@@ -291,8 +307,40 @@ def _parse_content(content: str, *, strip_prefix: str = "") -> SyncTeXData:
         if current_page is None:
             continue
 
-        # HBox records (most useful for inverse search)
+        if line == ")":
+            if stack:
+                stack.pop()
+            continue
+        if not line.startswith(("(", "h")):
+            if not stack:
+                continue
+            box, previous = stack[-1]
+            m = _RUN_RE.match(line)
+            if box is None or not m:
+                continue
+            tag, ln, x, y = map(int, m.group(2, 3, 4, 5))
+            if not tag or not ln or y != box.y or not previous <= x <= box.x + box.width:
+                continue
+            # x marks the end of a text run. XeTeX may only emit spaces
+            # (k/g). Ignore the zero-width kern terminating a typeset row.
+            if m[1] == "k" and m[6] == "0":
+                continue
+            runs = box.runs
+            if not runs or runs[-1][1:] != (tag, ln):
+                # At a wrap, pdfTeX can give the first word the paragraph
+                # end's line number. Its following space identifies the row.
+                if len(runs) == 1 and runs[0][1:] == (box.tag, box.line) and m[1] in "kg":
+                    runs.clear()
+                start = previous if runs else box.x
+                if runs and m[1] == "k" and m[6]:
+                    start = max(start, min(x, x - int(m[6])))
+                runs.append((start, tag, ln))
+            stack[-1] = box, x
+            continue
+
         hbox = _try_parse_hbox(line)
+        if line.startswith("("):
+            stack.append((hbox, hbox.x if hbox else 0))
         if hbox is not None:
             data.pages[current_page].append(hbox)
 
@@ -336,44 +384,15 @@ def _find_closest_hbox(
     target_x: int,
     target_y: int,
 ) -> HBox | None:
-    """Find the hbox closest to (target_x, target_y).
+    """Prefer the nearest text row over a page wrapper in interline gaps."""
+    def rank(box: HBox):
+        dx = _x_distance(box, target_x)
+        dy = _y_distance(box, target_y)
+        # Column wrappers often cover the full page, including whitespace.
+        penalty = 3 * _BP_TO_SP if not box.runs and box.height + box.depth > 24 * _BP_TO_SP else 0
+        return (dx * dx + dy * dy + penalty * penalty, box.width * (box.height + box.depth))
 
-    Strategy:
-    1. Collect hboxes whose vertical span contains target_y.
-    2. Among those, prefer the smallest box that also contains target_x.
-    3. If no containing box, pick the one with the nearest center.
-    4. If no vertical match at all, pick the globally nearest box by
-       vertical distance.
-    """
-    if not boxes:
-        return None
-
-    # Phase 1: boxes whose y-range contains target_y
-    # A box spans from (y - height) to (y + depth) in synctex coords
-    # where y is the baseline, height goes up, depth goes down.
-    y_matches: list[HBox] = []
-    for box in boxes:
-        top = box.y - box.height
-        bottom = box.y + box.depth
-        if top <= target_y <= bottom:
-            y_matches.append(box)
-
-    if y_matches:
-        # Phase 2: among y-matches, find containing box
-        containing: list[HBox] = []
-        for box in y_matches:
-            if box.x <= target_x <= box.x + box.width:
-                containing.append(box)
-
-        if containing:
-            # Pick the smallest containing box (most specific)
-            return min(containing, key=lambda b: b.width * (b.height + b.depth))
-
-        # Phase 3: nearest by horizontal distance among y-matches
-        return min(y_matches, key=lambda b: _x_distance(b, target_x))
-
-    # Phase 4: no vertical match -- find nearest by vertical distance
-    return min(boxes, key=lambda b: _y_distance(b, target_y))
+    return min(boxes, key=rank, default=None)
 
 
 def _x_distance(box: HBox, target_x: int) -> int:

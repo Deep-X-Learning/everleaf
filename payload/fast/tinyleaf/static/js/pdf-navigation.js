@@ -53,9 +53,22 @@ export function navigation(root, forward, inverse) {
   ]
 }
 
+// One PDF.js span can cover words from several source lines.
+export function clickedText(event){
+  const span=event?.target.closest('.pdf-text-layer span')
+  if(!span)return ''
+  const selection=window.getSelection()
+  if(event.type==='dblclick'&&span.contains(selection?.anchorNode)&&span.contains(selection?.focusNode)){
+    const word=selection.toString().trim()
+    if(word.length>=3)return word
+  }
+  return span.textContent.trim()
+}
+
 // SyncTeX can map a paragraph to the following command. Only refine a
 // result when the clicked or selected text occurs exactly once nearby.
 export function sourcePosition(doc,line,text){
+  line=Math.max(1,Math.min(line,doc.lines))
   const pos=doc.line(line).from
   if(!text||text.length<3||text.length>200)return pos
   const start=doc.line(Math.max(1,line-3)).from

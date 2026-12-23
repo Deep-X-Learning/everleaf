@@ -1,7 +1,7 @@
 import {messages} from './compile-output.js?v=outputs3'
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {readerBuild} from './reader-build.js?v=preview10'
-import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
+import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
 import {divider} from './desk-split.js?v=track3'
 import {renderOutline,splitPanels} from './reader-tree.js?v=tree1'
 import {applyAppearance} from './reader-appearance.js?v=read3'
@@ -649,7 +649,7 @@ async function locate(forward,event){
    marker.style.top=y+'px'
    setTimeout(()=>marker.remove(),1300)
   }else{
-   const text=event?.target.closest('.pdf-text-layer span')?.textContent.trim()||(preview.contains(getSelection()?.anchorNode)?getSelection().toString().trim():'')
+   const text=clickedText(event)||(preview.contains(getSelection()?.anchorNode)?getSelection().toString().trim():'')
    const point=pdfPoint(event)
    const {file,line}=await build.locate('inverse',point,async()=> (await read('inverse',undefined,point)).json())
    if(stopped||doc!==pdf||ticket!==requestId||fileId!==sourceId||!files.includes(file))return
