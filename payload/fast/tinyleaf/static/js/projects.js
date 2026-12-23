@@ -1491,7 +1491,7 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=scope13';
 import {collaboration} from './team.js?v=scope13';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=scope13';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats15';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,

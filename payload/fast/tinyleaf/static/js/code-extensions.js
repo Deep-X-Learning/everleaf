@@ -3,9 +3,9 @@ import {timeline,icon} from './turn-view.js?v=memory1';
 import {promptView,rewindMenu,rewindCode,imageAttachment} from './prompt-view.js?v=saveguard8';
 import {workbench} from './agent-workbench.js?v=map3';
 import {promptPicker} from './agent-prompt.js?v=modal1';
-import {agentPanel,agentHeader} from './agent-panel.js?v=long2';
+import {agentPanel,agentHeader} from './agent-panel.js?v=chats15';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
-import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=receipt7';
+import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=chats15';
 import {runHarness} from './harness.js?v=scope13';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
@@ -75,7 +75,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    const {body:p,d,error}=team.panel(name,'assistant code-pane');
    const nav=make(p,'div','','code-nav');
    function valid(){return d.isConnected&&S.projectName===project&&allowed()&&localStorage.getItem(key)!==null}
-   let pending,controls,panel,deleting=false,deleted=false;
+   let pending,modelLookup,controls,panel,deleting=false,deleted=false;
    const renderer=import('./chat-format.js?v=turn1').catch(()=>null);
    const revisions=new WeakMap();
    function render(node,value){
@@ -125,7 +125,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      if(follow)log.scrollTop=log.scrollHeight;
     });
    }
-   const cancel=()=>pending?.abort();
+   const cancel=()=>{modelLookup?.abort();pending?.abort()};
    d.addEventListener('close',cancel,{once:true});
    const reset=e=>{if(e.key===key||e.key===modeKey||e.key===provider.groupKey||e.key===null){cancel();back()}};
    window.addEventListener('storage',reset);
@@ -149,7 +149,8 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    }
    async function request(op,code,model,prompt,agent,onText,onCache,images){
     if(!valid())throw Error(tr('Reopen this project.','请重新打开项目。'));
-    const signal=AbortSignal.any([pending.signal,AbortSignal.timeout(op==='runtime'||(op==='chat'&&web&&id==='claude')?600000:op==='chat'?190000:30000)]);
+    const controller=op==="models"&&!settings?modelLookup:pending;
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(op==='runtime'||(op==='chat'&&web&&id==='claude')?600000:op==='chat'?190000:30000)]);
     async function authorize(){
      if(!valid())throw Error(tr('Reopen this project.','请重新打开项目。'));
      if(!settings)return checkProject();
@@ -348,18 +349,59 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    if(!valid())return;
    const {rows,active,projectId}=archive;
    // Volatile recovery only after the server has authorized this exact project.
-   const recoveryKey=JSON.stringify([key,projectId,mode,active||'new']);
-   let recovery=unsaved.get(recoveryKey);
+   const cacheKey=room=>JSON.stringify([key,projectId,mode,room||'new']);
    const serverVersion=rows.find(r=>r.chat===active)?.version||0;
-   if(recovery&&recovery.version!==serverVersion){
-    unsaved.delete(recoveryKey);
-    recovery=null;
-    error.textContent=tr('Chat changed elsewhere. Loaded the saved version.','会话已在其他页面更改，已加载服务器版本。');
+   // An explicitly requested conversation can also have been deleted elsewhere.
+   const origin=active||requested;
+   const conflictKey=cacheKey(origin);
+   const local=origin&&unsaved.get(conflictKey);
+   if(local&&local.version!==serverVersion){
+    if(active&&serverVersion===local.version+1&&JSON.stringify(local.snapshot)===JSON.stringify(archive.body)){
+     unsaved.delete(conflictKey);
+    }else{
+     agentHeader(p,d,id,nav,tr);
+     const box=make(p,'div','','code-setup chat-conflict');
+     make(box,'h4',active?tr('Conversation changed elsewhere','会话已在别处更改'):tr('Conversation no longer available','原会话已不可用'));
+     make(box,'p',tr('Unsaved changes exist only in this tab. Save a separate conversation to keep them before refreshing.','未保存的修改仅在此标签页中。请在刷新前另存为新会话以保留修改。'));
+     const actions=make(box,'div','','setup-actions');
+     const current=()=>valid()&&unsaved.get(conflictKey)===local;
+     action(actions,tr('Save as new chat','另存为新会话'),async()=>{
+      if(!current()||actions.inert)return;
+      actions.inert=true;
+      // Reuse the ID if both the save receipt and its verification were lost.
+      const copy=local.copyId??=crypto.randomUUID();
+      const body={...local.snapshot,archived:false};
+      const saving=store('save',{projectId,chat:copy,version:0,body}).then(()=>{
+       if(unsaved.get(conflictKey)!==local)return;
+       if(drafts.has(conflictKey))drafts.set(cacheKey(copy),drafts.get(conflictKey));
+       drafts.delete(conflictKey);
+       unsaved.delete(conflictKey);
+       sessionStorage.setItem(activeKey,copy);
+      });
+      const settled=saving.catch(()=>{});
+      pendingChats.set(activeKey,settled);
+      try{await saving}
+      finally{
+       actions.inert=false;
+       if(pendingChats.get(activeKey)===settled)pendingChats.delete(activeKey);
+      }
+      if(valid())await open(false,web,copy);
+     },'positive');
+     action(actions,tr('Discard local copy','放弃本地副本'),async()=>{
+      if(actions.inert||!await everConfirm(tr('Discard unsaved changes and the draft in this tab?','放弃此标签页未保存的修改和草稿？'),tr('Discard','放弃'),{danger:true}))return;
+      if(!current()||actions.inert)return;
+      drafts.delete(conflictKey);
+      unsaved.delete(conflictKey);
+      await open(false,web,active||'');
+     });
+     return;
+    }
    }
+   const recovery=unsaved.get(cacheKey(active));
    const chat=active||recovery?.chat||crypto.randomUUID();
    if(requested&&!active)error.textContent=tr('Conversation unavailable. Started a new chat.','会话已不可用，已打开新对话。');
    if(active||requested!==null)sessionStorage.setItem(activeKey,active||'');
-   const draftKey=()=>JSON.stringify([key,projectId,mode,version?chat:'new']);
+   const draftKey=()=>cacheKey(version?chat:null);
    let version=serverVersion;
    const draft=drafts.get(draftKey())||{model:archive.body?.model};
    // Until the first exchange there is no server row to restore context from.
@@ -788,14 +830,13 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      for(const m of choices)modelInput.add(new Option(m,m));
      if(choices.includes(selected))modelInput.value=selected;controls?.refresh();
     };
-    fill(record.choices||[model]);
+    fill(record.choices||[draft?.model||model]);
     if(!record.choices){
-     pending=new AbortController();
-     const loading=pending;
+     const loading=modelLookup=new AbortController();
      request('models',record.token).then(choices=>{
-      record.choices=choices;fill(choices);
+      if(!loading.signal.aborted&&valid()){record.choices=choices;fill(choices)}
      }).catch(e=>{if(!loading.signal.aborted)error.textContent=e.message})
-      .finally(()=>{if(pending===loading)pending=null});
+      .finally(()=>{if(modelLookup===loading)modelLookup=null});
     }
    }else{
     modelInput.value=draft?.model??model;modelInput.maxLength=100;
@@ -828,6 +869,9 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
    d.addEventListener('close',attachments.dispose,{once:true});
    const clear=action(tools,tr('New chat','新对话'),async()=>{
     if(!await readyToSwitch())return;
+    if(!version&&(input.value||files.length)){
+     if(!await everConfirm(tr('Discard this draft and its attachments?','放弃草稿及其附件？'),tr('Discard','放弃'),{danger:true})||!valid())return;
+    }
     // Existing conversations keep their own unsent text and attachments on close.
     if(!version){discardDraft=true;drafts.delete(draftKey());unsaved.delete(draftKey())}
     await open(false,web,'');
@@ -838,7 +882,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     if(!text||rewinding||!attachments.canSend())return;
     if(web&&!modelInput.value.trim())throw Error(tr('Choose a model.','请选择模型。'));
     if(toggle.checked&&restricted&&!paths().length)throw Error(tr('Select a project file first.','请先选择项目文件。'));
-    pending?.abort();
+    cancel();
     pending=new AbortController();
     const {signal}=pending;
     panel.lock(true);options.open=false;options.inert=true;picker.disabled=remove.disabled=true;
@@ -995,13 +1039,17 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     composer,input,modelInput,clear,stop,send,attach,tools,toggle,runtime,web,messages,
     sessions:{preferences,sessionRows,switchSession,error,checkProject,async update(fields){
      await queue;
-     const old={...preferences},before=version;
+     if(!valid()||pending||deleting)return false;
+     const archived=preferences.archived,before=version;
      Object.assign(preferences,fields);
      await persist();
      if(version===before){
-      Object.assign(preferences,old);
-      const failedWrite=unsaved.get(draftKey());
-      if(failedWrite)Object.assign(failedWrite.snapshot,old);
+      // A retry must keep the requested title. Only undo failed navigation.
+      if('archived' in fields){
+       preferences.archived=archived;
+       const failedWrite=unsaved.get(draftKey());
+       if(failedWrite)failedWrite.snapshot.archived=archived;
+      }
       list();return false;
      }
      return true;

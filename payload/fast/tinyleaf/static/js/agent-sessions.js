@@ -106,7 +106,9 @@ export function sessionMenu({p,make,tr,header,history,picker,selection,remove,me
    const save=make(form,'button',tr('Save','保存'));save.type='submit';
    form.onsubmit=async e=>{
     e.preventDefault();if(!field.value.trim()||save.disabled)return;
-    save.disabled=true;if(await update({customTitle:field.value.trim()}))hide();save.disabled=false;
+    save.disabled=field.readOnly=true;
+    try{if(await update({customTitle:field.value.trim()})&&form.isConnected)hide()}
+    finally{save.disabled=field.readOnly=false}
    };
    field.focus();field.select();
   },'rename');

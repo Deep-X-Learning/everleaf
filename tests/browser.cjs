@@ -1115,6 +1115,45 @@ const [, , tmp, port] = process.argv;
       await page.unroute('**/account/extension-chats');
       console.log('PASS failed AI scope save survives reopen and a lost acknowledgement is verified without a duplicate write');
     }
+    {
+      let copyId,copyBody,attempts=0;
+      await page.route('**/account/extension-chats',async route=>{
+        const req=route.request().postDataJSON();
+        if(req.op==='save'){
+          if(req.chat==='demo')return route.fulfill({status:409});
+          assert.equal(req.version,0);
+          copyId??=req.chat;
+          assert.equal(req.chat,copyId);
+          if(++attempts===1)return route.fulfill({status:503});
+          copyBody=req.body;
+          return route.fulfill({json:{version:1}});
+        }
+        const remote=req.chat==='demo';
+        const rows=[{chat:'demo',title:'Remote change',version:revision+1}];
+        if(copyBody)rows.push({chat:copyId,title:'Recovered',version:1});
+        return route.fulfill({json:{projectId:'example',active:remote?'demo':copyBody?copyId:null,rows,
+          body:remote?{messages:[{role:'user',content:'Remote change'}]}:copyBody}});
+      });
+      await page.locator('.session-more').click();
+      await page.locator('.session-actions').getByText('Rename').click();
+      const title=page.getByLabel('Conversation name');
+      await title.fill('Local title');
+      await title.press('Enter');
+      await page.locator('.retry-chat-save').waitFor({timeout:5000});
+      await openClaude();
+      const copy=page.locator('.chat-conflict .positive');
+      await copy.click({timeout:5000});
+      await page.locator('.team-error').filter({hasText:'Chat storage unavailable'}).waitFor({timeout:5000});
+      await copy.click();
+      await aiInput.waitFor({timeout:5000});
+      assert.equal(attempts,2);
+      assert.equal(copyBody.customTitle,'Local title');
+      assert.deepEqual(copyBody.paths,[]);
+      assert.equal(copyBody.messages[0].content,'Saved version 2');
+      assert.equal(await aiInput.inputValue(),'Keep this draft');
+      await page.unroute('**/account/extension-chats');
+      console.log('PASS conflicting AI rename preserves local history, scope and draft across a failed copy retry');
+    }
     let finishDelete, deleted=false, prematureLoad=false, failDelete=true;
     const deleting=new Promise(resolve=>{finishDelete=resolve});
     await page.route('**/account/extension-chats',async route=>{
@@ -1163,6 +1202,10 @@ const [, , tmp, port] = process.argv;
     await openClaude();
     await aiInput.press('Enter');
     await page.locator('.team-error').filter({hasText:'Select a project file first'}).waitFor({timeout:4000});
+    await page.locator('.code-pane .side-title button[aria-label="New chat"]').click();
+    await page.locator('.ever-confirm .confirm-accept').waitFor({timeout:3000});
+    await page.keyboard.press('Escape');
+    assert.equal(await aiInput.inputValue(),'Use only the selected file');
     console.log('PASS new AI drafts retain file restrictions, empty selections and history depth');
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');

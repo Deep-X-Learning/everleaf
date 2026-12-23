@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Recover conflicting AI conversations as separate chats, preserve draft attachments and file selections, and keep session controls responsive during model discovery.
 - Preserve history previews during polling, display Git file boundaries and literal diff content, and protect editor state when switching branches or worktrees.
 - Keep excluded filenames out of runtime metadata, reject stale or mixed-version AI attachments and retain comment drafts if a file moves while saving.
 - Create examples with their template in one import. Retry opening created projects without repeating uploads, and allow retrying failed tag saves.

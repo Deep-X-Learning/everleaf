@@ -6,7 +6,7 @@ export function chatStore(project,plugin,mode,tr){
   const res=await workspaceFetch('/account/extension-chats',{method:'POST',redirect:'error',
    signal:AbortSignal.timeout(30000),
    headers:{'Content-Type':'application/json'},body:JSON.stringify({op,project,plugin,mode,...fields})});
-  if(res.status===409)throw Error(tr('Chat changed in another tab. Reload to avoid overwriting it.','其他页面已更改会话，请刷新以免覆盖。'));
+  if(res.status===409)throw Error(tr('Chat changed in another tab. Reopen the panel to resolve changes.','其他页面已更改会话，请重新打开侧栏处理冲突。'));
   if(res.status===413)throw Error(tr('Chat storage full. Delete old chats or start a shorter chat.','会话存储已满，请删除旧会话或开始较短的新会话。'));
   if(!res.ok)throw Error(tr('Chat storage unavailable. Check access.','会话存储不可用，请检查项目权限。'));
   return res.json();
