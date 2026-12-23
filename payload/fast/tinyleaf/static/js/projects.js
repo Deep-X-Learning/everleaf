@@ -5,7 +5,7 @@ import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview10'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine} from './pdf-navigation.js?v=sync4'
-import {fileDialog} from './add-files.js?v=picker3';
+import {fileDialog} from './add-files.js?v=copy25';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke1';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
@@ -1996,8 +1996,9 @@ function addFiles(dir,upload=false){
   const tr=(en,zh)=>currentLang==='zh'?zh:en;
   const name=S.projectName;
   disposeFiles=fileDialog({tr,upload,dir,showModal,closeModal,api,isArtifact,
-    async projects(){
-      const [local,rooms]=await Promise.all([api('GET','/api/projects'),team.list()]);
+    async projects(signal){
+      const listSignal=AbortSignal.any([signal,AbortSignal.timeout(30000)]);
+      const [local,rooms]=await Promise.all([api('GET','/api/projects',null,listSignal),team.list()]);
       const aliases=new Set(rooms.map(r=>r.source));
       return [...local.filter(p=>!aliases.has(p.name)),...rooms]
         .filter(p=>p.name!==name&&p.source!==name&&p.name!==team.room()?.name)
@@ -2088,7 +2089,7 @@ function createUploader(dir){
       if(dir)expandedDirs.add(dir);
       await refreshFiles();
       if(signal.aborted||!current())return;
-      if(open)await openFile(batch[0].path);
+      if(open)await openFile(batch[0].path,false,null,signal);
       else showToast(t('uploaded').replace('{n}',completed),'success');
     }catch{
       if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');

@@ -5,7 +5,7 @@ self.onmessage = async ({data}) => {
     const response = await fetch(url, {
       credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', mode:'cors'
     })
-    if (!response.ok) throw Error()
+    if (response.status !== 200 || response.headers.has('content-range')) throw Error()
     const reader = response.body.getReader()
     const parts = []
     let size = 0

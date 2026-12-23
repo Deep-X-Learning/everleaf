@@ -507,6 +507,54 @@ const [, , tmp, port] = process.argv;
     const modal = page.locator('#modal-overlay');
     const submit = page.locator('#modal-actions .primary');
     const fileRow = name => page.locator('#file-tree .file-item[title="'+name+'"]');
+    {
+      await page.evaluate(()=>document.getElementById('btn-new-file').click());
+      await page.locator('.af-layout nav button').filter({hasText:'From another project'}).click();
+      const project=page.locator('#af-project');
+      await page.route('**/AutoPaper/files',route=>route.fulfill({status:503,json:{error:'List unavailable'}}),{times:1});
+      await project.selectOption('AutoPaper');
+      await page.locator('#af-error').filter({hasText:'List unavailable'}).waitFor({timeout:5000});
+      assert.equal(await project.inputValue(),'');
+      await project.selectOption('AutoPaper');
+      await page.locator('#af-file').selectOption('paper.tex');
+      await page.fill('#af-copy','copy-check.txt');
+      const writes=[];
+      await page.route('**/Welcome/new-asset/copy-check.txt',route=>{
+        writes.push(route.request().postDataBuffer().toString());
+        return route.continue();
+      });
+      await page.route('**/AutoPaper/output/paper.tex',route=>route.fulfill({
+        status:206,headers:{'Content-Range':'bytes 0-3/100'},body:'part'
+      }),{times:1});
+      await submit.click();
+      await page.locator('#af-error').filter({hasText:'complete file'}).waitFor({timeout:5000});
+      assert.equal(writes.length,0);
+      assert.equal(await page.locator('#af-copy').inputValue(),'copy-check.txt');
+      const before=await page.locator('.editor-tab-pane.active').getAttribute('data-path');
+      let release;
+      const gate=new Promise(resolve=>{release=resolve});
+      await page.route('**/Welcome/sync',async route=>{
+        if(route.request().postDataJSON().file==='copy-check.txt')await gate;
+        await route.continue();
+      });
+      const delayed=page.waitForRequest(r=>r.url().endsWith('/Welcome/sync')&&r.postDataJSON().file==='copy-check.txt',{timeout:6000});
+      await submit.click();
+      const read=await delayed;
+      try{
+        await page.locator('#modal-actions button').filter({hasText:'Cancel'}).click({timeout:4000});
+        await modal.waitFor({state:'hidden',timeout:4000});
+      }finally{release()}
+      await (await read.response()).finished();
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.locator('.editor-tab-pane.active').getAttribute('data-path'),before);
+      assert.equal(writes.length,1);
+      assert.match(writes[0],/Imported source/);
+      await fileRow('copy-check.txt').waitFor({timeout:4000});
+      await page.unroute('**/Welcome/sync');
+      await page.unroute('**/Welcome/new-asset/copy-check.txt');
+      console.log('PASS cross-project copy retries a failed listing and rejects partial content before writing');
+      console.log('PASS closing a finished copy during a delayed editor read preserves the active tab');
+    }
     await page.evaluate(()=>document.getElementById('btn-new-file').click());
     await page.fill('#inp-newfile','before.tex');
     await submit.click();

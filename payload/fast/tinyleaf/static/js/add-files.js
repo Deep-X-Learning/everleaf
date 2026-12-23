@@ -9,7 +9,7 @@ const icons = [
 ]
 function external(url,signal,tr){
   return new Promise((resolve,reject)=>{
-    const worker=new Worker('/static/js/url-import.js?v=1')
+    const worker=new Worker('/static/js/url-import.js?v=copy25')
     const finish=value=>{
       clearTimeout(timer)
       worker.terminate()
@@ -25,6 +25,31 @@ function external(url,signal,tr){
     worker.onmessage=e=>finish(e.data)
     worker.postMessage(url)
   })
+}
+
+// Source files and generated outputs share this endpoint. Never commit a
+// partial range or buffer an entire large output before enforcing the limit.
+async function copyFile(url,signal,tr){
+  const response=await workspaceFetch(url,{
+    signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),cache:'no-store',redirect:'error'
+  })
+  const limit=25*1024*1024
+  const tooLarge=()=>Error(tr('File exceeds 25 MiB','文件超过 25 MiB'))
+  const reader=response.body?.getReader()
+  try{
+    if(response.status!==200||!reader||response.headers.has('content-range'))
+      throw Error(tr('Unable to read the complete file. Please retry.','未能读取完整文件，请重试。'))
+    if(Number(response.headers.get('content-length'))>limit&&!response.headers.has('content-encoding'))throw tooLarge()
+    const parts=[]
+    let size=0
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)return new Blob(parts)
+      size+=value.byteLength
+      if(size>limit)throw tooLarge()
+      parts.push(value)
+    }
+  }finally{reader?.cancel().catch(()=>{})}
 }
 
 export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isArtifact,send}){
@@ -55,7 +80,8 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
   const panels=layout.querySelectorAll('section'),submit=by('modal-actions').querySelector('.primary')
   const project=by('af-project'),file=by('af-file'),url=by('af-url'),name=by('af-name'),copy=by('af-copy')
   const input=by('inp-newfile'),toggle=by('af-switch').querySelector('button')
-  const error=msg=>by('af-error').textContent=msg
+  const alert=by('af-error')
+  const error=msg=>{if(!signal.aborted)alert.textContent=msg}
   const cleanup=uploadPane(panels[1],tr,save,error)
   let mode,outputs=false,paths=[],loaded=false,busy=false
   const root=()=>'/api/projects/'+encodeURIComponent(project.value)
@@ -79,13 +105,16 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
     update()
   }
   toggle.onclick=()=>{outputs=!outputs;list()}
-  let listing=0
+  let listing=0,sourceRead
   project.onchange=async()=>{
     const ticket=++listing,id=project.value
+    sourceRead?.abort()
     paths=[];list();error('')
     if(!id)return
     try{
-      const [tree,config]=await Promise.all([api('GET',root()+'/files'),api('GET',root()+'/config')])
+      sourceRead=new AbortController()
+      const readSignal=AbortSignal.any([signal,sourceRead.signal,AbortSignal.timeout(30000)])
+      const [tree,config]=await Promise.all([api('GET',root()+'/files',null,readSignal),api('GET',root()+'/config',null,readSignal)])
       if(signal.aborted||ticket!==listing)return
       const pdf=(config.main_file||'main.tex').replace(/\.tex$/i,'.pdf')
       function visit(nodes){
@@ -96,7 +125,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
         }
       }
       visit(tree);list()
-    }catch(e){if(!signal.aborted&&ticket===listing)error(e.message)}
+    }catch(e){if(!signal.aborted&&ticket===listing){project.value='';if(mode===2)error(e.message)}}
   }
   file.onchange=()=>{copy.value=file.value.split('/').pop();update()}
   let previous=''
@@ -122,7 +151,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
       loaded=true
       project.replaceChildren(new Option(tr('- Please Select a Project','- 请选择项目'),''))
       list()
-      try{for(const p of await projects())project.add(new Option(p.title,p.name))}
+      try{for(const p of await projects(signal))project.add(new Option(p.title,p.name))}
       catch(e){loaded=false;if(!signal.aborted&&mode===2)error(e.message)}
     }
     if(i===3)url.focus()
@@ -134,10 +163,10 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
       const data=entries||[{path:target(),file:new Blob()}]
       if(!entries&&mode===3)data[0].file=await external(url.value,signal,tr)
       if(!entries&&mode===2){
-        const response=await workspaceFetch(root()+'/output/'+file.value.split('/').map(encodeURIComponent).join('/'),{signal,redirect:'error'})
-        if(!response.ok)throw Error(tr('Unable to read file.','无法读取文件。'))
-        data[0].file=await response.blob()
+        const path=file.value.split('/').map(encodeURIComponent).join('/')
+        data[0].file=await copyFile(root()+'/output/'+path,signal,tr)
       }
+      if(signal.aborted)return
       await send(data,signal,!entries)
       if(!signal.aborted)closeModal()
     }catch(e){if(!signal.aborted)error(e.message)}
