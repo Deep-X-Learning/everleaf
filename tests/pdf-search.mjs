@@ -9,3 +9,6 @@ assert.deepEqual(search('😀😀','😀😀😀').map(m=>m.pos),[0,2]);
 assert.equal(search('.*[a]','xx.*[a]').length,1);
 assert.equal(search('','aaa').length,0);
 console.log('PASS PDF search uses original offsets for Unicode, overlapping and cross-item matches');
+assert.equal(search('i','İstanbul')[0].spannedItems[0].charEnd,1);
+assert.equal(search('i\u0307ndex','İNDEX')[0].spannedItems[0].charEnd,5);
+assert.equal(search('a'.repeat(16000),'abc').length,0);

@@ -1,10 +1,7 @@
 export function searchPdfText(pages,query) {
   if (!pages || !query) return [];
   const matches = [];
-  // Match on the original UTF-16 string. Lowercasing can expand characters
-  // such as İ, shifting every highlight that follows. Look ahead for overlaps.
-  const escaped=query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const pattern=new RegExp('(?=('+escaped+'))','giu');
+  const needle=query.toLowerCase();
 
   for (const page of pages) {
     // Build a concatenated text for the page so we can find matches
@@ -18,11 +15,27 @@ export function searchPdfText(pages,query) {
       itemBounds.push({ start, end: fullText.length, itemIdx: idx });
     }
 
+    const folded=fullText.toLowerCase();
+    // Case conversion can expand one character (İ → i plus combining dot).
+    // Only allocate a map for affected pages. Both halves of an expansion
+    // highlight the same original character, including across item boundaries.
+    let starts,ends;
+    if(folded.length!==fullText.length){
+      starts=new Uint32Array(folded.length);
+      ends=new Uint32Array(folded.length);
+      let source=0,index=0;
+      for(const ch of fullText){
+        const next=index+ch.toLowerCase().length;
+        starts.fill(source,index,next);
+        source+=ch.length;
+        ends.fill(source,index,next);
+        index=next;
+      }
+    }
     let first = 0;
-    for(const match of fullText.matchAll(pattern)){
-      const pos=match.index;
-      // Find which items this match spans
-      const matchEnd = pos + match[1].length;
+    for(let hit=folded.indexOf(needle);hit>=0;hit=folded.indexOf(needle,hit+1)){
+      const pos=starts?starts[hit]:hit;
+      const matchEnd=ends?ends[hit+needle.length-1]:hit+needle.length;
       const spannedItems = [];
       while (first < itemBounds.length && itemBounds[first].end <= pos) first++;
       for (let i = first; i < itemBounds.length; i++) {

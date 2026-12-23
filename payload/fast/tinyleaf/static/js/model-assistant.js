@@ -1,6 +1,8 @@
 import {contextMenu,instructions,parseReply} from './ai-context.js?v=scope15';
 import {renderEdits} from './ai-apply.js?v=syncblank1';
-let files=[];
+let files=[],draftKey;
+// Text only, in this tab. Never cache file snapshots or credentials here.
+const drafts=new Map();
 import {available,readModel,saveModel,forgetModel,onForget} from './model-store.js?v=remember1';
 import {preferences as store} from './account-store.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
@@ -10,6 +12,7 @@ const validModel=id=>/^[\w.-]+\/[\w.-]+$/.test(id);
 let chatModel='',token='',model='',project,history=[],draft='';
 let remembered=false,restoreFailed=false,epoch=0;
 function clearModel(){
+ drafts.clear();
  epoch++;chatModel=token=model=draft='';history=[];files=[];remembered=restoreFailed=false;
  configureProofreading(null,null);
 }
@@ -53,7 +56,12 @@ export const proofModel=()=>model;
 export function modelAssistant(team,S,tr,selection,setupProof=false){
  const {panel,make,action}=team;
  const {body,d,error}=panel(tr('AI assistant','AI 助手'),'assistant');
- if(project!==S.projectName){project=S.projectName;chatModel='';history=[];files=[];draft=''}
+ const key=S.projectUrl?.startsWith('/project/')?S.projectUrl:null;
+ if(project!==S.projectName||key!==draftKey){
+  if(draftKey&&draft)drafts.set(draftKey,draft);
+  project=S.projectName;chatModel='';history=[];files=[];
+  draftKey=key;draft=drafts.get(key)||'';drafts.delete(key);
+ }
  if(selection?.path)files.push({...selection,label:selection.path+tr(' (selection)','（选区）'),snapshot:S.editorView.state.doc.toString()});
  else if(selection)draft=(draft+'\n\n'+selection).trim();
  let controller;

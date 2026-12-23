@@ -3,11 +3,13 @@ import importlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import accounts
+import collaboration
 import registration
 import viewer
-from tinyleaf import server
+from tinyleaf import handlers, server
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -33,6 +35,30 @@ with TemporaryDirectory() as tmp:
     project.mkdir()
     server._config = dict(project_path=project, config_dir=root / 'config')
     info = project.stat()
+    me = dict(id=1, state='owner')
+    config = dict(server._config, mode='single')
+    with accounts.connect() as db:
+        tid = db.execute("INSERT INTO project_discussions(owner,project,device,inode) VALUES(1,'Welcome',?,?)",
+                         (info.st_dev, info.st_ino)).lastrowid
+        db.execute("INSERT INTO team_notes(team,user,file) VALUES(?,1,'first.tex')", (-tid,))
+    (project / 'first.tex').write_text('First')
+    body = dict(old_path='./first.tex', new_path='sub//moved.tex')
+    req = SimpleNamespace(method='POST', path='/api/projects/Welcome/rename', json=lambda: body)
+    change = collaboration.note_move(req, me)
+    handlers.handle_rename_path(body, config, 'Welcome')
+    collaboration.move_notes(change)
+    with accounts.connect() as db:
+        assert db.execute('SELECT current_path FROM team_notes WHERE team=?', (-tid,)).fetchone()[0] == 'sub/moved.tex'
+    path = 'sub/./moved.tex'
+    req = SimpleNamespace(method='DELETE', path='/api/projects/Welcome/files/' + path)
+    change = collaboration.note_move(req, me)
+    handlers.handle_delete_file(config, 'Welcome', path)
+    collaboration.move_notes(change)
+    (project / 'sub/moved.tex').write_text('Replacement')
+    with accounts.connect() as db:
+        assert db.execute('SELECT current_path FROM team_notes WHERE team=?', (-tid,)).fetchone()[0] == ''
+    print('PASS comment paths follow normalized moves and stay detached after deletion and reuse')
+
     token = 'a' * 64
     with accounts.connect() as db:
         db.execute("INSERT INTO users VALUES(1,'local:test','test@example.org','','owner',0,0)")

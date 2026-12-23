@@ -269,9 +269,13 @@ async function request(path,data){
  if(!res.ok)throw Error(accountError(result.error)||t('Request failed.','请求失败。'));
  return result;
 }
-function sessions(data){
+let issued=0,shown=0,loggingOut=false,otherCount=0;
+function sessions(data,ticket=++issued){
+ if(ticket<shown)return;
+ shown=ticket;
+ otherCount=data.others;
  $('#count').textContent=t('Other active sessions: '+data.others,'其他有效会话数为 '+data.others);
- others.disabled=!data.others;
+ others.disabled=loggingOut||!otherCount;
 }
 const menu=$('#account-menu'),options=$('#options');
 $('#approvals').hidden=role!=='owner';
@@ -461,7 +465,15 @@ function fill(data){
  profile.querySelector('button').disabled=false;
 }
 const failure=e=>status($('#error'),e.message,true);
-request('/account/profile').then(data=>{fill(data);showAffiliation(data);sessions(data)}).catch(failure);
+async function loadProfile(initial=false){
+ const ticket=++issued;
+ try{
+  const data=await request('/account/profile');
+  if(initial){fill(data);showAffiliation(data)}
+  sessions(data,ticket);
+ }catch(e){if(initial||ticket>=shown)failure(e)}
+}
+loadProfile(true);
 profile.onsubmit=async e=>{
  e.preventDefault();const b=profile.querySelector('button'),out=profile.querySelector('output');if(b.disabled)return;profile.inert=b.disabled=true;
  try{fill(await request('/account/profile',Object.fromEntries(new FormData(profile))));status(out,t('Account information updated.','账户信息已更新。'))}
@@ -505,12 +517,14 @@ change.onsubmit=async e=>{
   status(pwStatus,failureMessage||t('Password changed.','密码已修改。'),!!failureMessage);
  }
 };
-$('details').ontoggle=()=>{if($('details').open)request('/account/profile').then(sessions).catch(failure)};
+$('details').ontoggle=()=>{if($('details').open)loadProfile()};
 others.onclick=async()=>{
  if(!await everConfirm(t('Log out of all other Everleaf sessions?','确认退出其他所有 Everleaf 会话？'),t('Log out','退出登录'),{danger:true}))return;
- others.disabled=true;
+ if(loggingOut||!otherCount)return;
+ loggingOut=others.disabled=true;
  try{sessions(await request('/account/logout-others',{}));status($('details output'),t('Other sessions signed out.','已退出其他会话。'))}
- catch(e){failure(e);others.disabled=false}
+ catch(e){failure(e)}
+ finally{loggingOut=false;others.disabled=!otherCount}
 };
 $('#exit').onclick=async()=>{
  try{await request('/api/auth/logout',{});location.replace('/login')}catch(e){failure(e)}

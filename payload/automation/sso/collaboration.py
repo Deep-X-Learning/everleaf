@@ -1,5 +1,5 @@
 """Membership lives outside every project sandbox. Project names are not capabilities."""
-import json, re, secrets, time
+import json, os, re, secrets, time
 from contextlib import closing
 from threading import Lock
 import accounts as a
@@ -104,6 +104,9 @@ def note_move(req,me):
     root=source_path(me,match[1])
     if not root:return None
     st=root.stat()
+    # Match handlers._file_state_change even for paths containing ./ or //.
+    old=os.path.relpath(os.path.join(root,old),root)
+    if new is not None:new=os.path.relpath(os.path.join(root,new),root)
     return (me['id'],match[1],st.st_dev,st.st_ino),old,new
 
 def move_notes(change):

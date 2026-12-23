@@ -1,4 +1,4 @@
-import {searchPdfText} from './pdf-search.js?v=1';
+import {searchPdfText} from './pdf-search.js?v=2';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
 import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
@@ -1488,7 +1488,7 @@ function setStatus(msg, level = "info") {
 import {projectDashboard} from './dashboard.js?v=import24';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft4';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft5';
 import {invalidateAttachments} from './ai-context.js?v=scope15';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
 import {collaboration} from './team.js?v=review29';
@@ -2781,7 +2781,8 @@ async function openProject(name) {
   document.getElementById('git-commit-msg').value='';
   document.getElementById('btn-git-commit-selected').disabled=false;
   renderFileTree();
-  if(accountRoot.workspace)window.history.replaceState(null,'',dashboard.url(name));
+  S.projectUrl=accountRoot.workspace?dashboard.url(name):null;
+  if(S.projectUrl)window.history.replaceState(null,'',S.projectUrl);
   clearLog();
   team.activate();
   if(!localStorage.getItem('desk-overall')&&!localStorage.getItem('home-theme'))

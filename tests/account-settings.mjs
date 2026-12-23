@@ -76,3 +76,19 @@ test('switching to the primary affiliation targets it and a failed save preserve
   assert.equal(node('institution').value,'Draft');
   assert.equal(node('#affiliation output').textContent,'机构信息无效。');
 });
+
+test('a delayed session count cannot re-enable logout after signing out other devices',async()=>{
+  const {context,node,data}=await settings('en');
+  let release;
+  context.everConfirm=async()=>true;
+  context.fetch=path=>path==='/account/profile'
+    ?new Promise(resolve=>{release=resolve})
+    :Response.json({others:0});
+  node('details').open=true;
+  node('details').ontoggle();
+  await node('#others').onclick();
+  release(Response.json(data));
+  await tick();
+  assert.equal(node('#others').disabled,true);
+  assert.match(node('#count').textContent,/sessions: 0$/);
+});

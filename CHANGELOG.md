@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep ModelScope text drafts separate by project in the current tab.
+- Keep session counts current after remote logout and normalize comment paths on file moves and deletions.
+
 - Keep PDF search highlights aligned after Unicode case changes and map ligatures and combining marks back to source positions.
 - Ignore late responses from superseded AI session switches, account preferences and profile updates.
 - Localize email errors and keep affiliation edits consistent when switching addresses.
