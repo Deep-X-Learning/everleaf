@@ -76,3 +76,36 @@ test('leaving the viewer discards pending draft changes',async t=>{
   assert.equal(calls.length,1);
   assert.deepEqual(shown,[]);
 });
+
+test('turning auto compile off during initial loading cancels the deferred automatic build',async t=>{
+  const {build,button,calls}=setup(t);
+  button.disabled=true;
+  build.set('auto',true);
+  build.set('auto',false);
+  button.disabled=false;
+  await build.ready();
+  assert.equal(calls.length,0);
+});
+
+test('turning auto compile off leaves an explicit scratch build queued',async t=>{
+  const {build,button,calls}=setup(t);
+  button.disabled=true;
+  await build.run(true);
+  build.set('auto',true);
+  build.set('auto',false);
+  button.disabled=false;
+  await build.ready();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].scratch,true);
+});
+
+test('auto compile still enabled at first display runs once',async t=>{
+  const {build,button,calls}=setup(t);
+  button.disabled=true;
+  build.set('auto',true);
+  assert.equal(calls.length,0);
+  button.disabled=false;
+  await build.ready();
+  await build.ready();
+  assert.equal(calls.length,1);
+});

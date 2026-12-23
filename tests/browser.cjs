@@ -187,12 +187,44 @@ Another line in the right column.
       await page.waitForFunction(()=>history.state?.source?.file==='paper.tex');
       const tab=path=>page.locator('.editor-tab[data-path="'+path+'"]');
       const active=path=>page.locator('.editor-tab.active[data-path="'+path+'"]').waitFor({timeout:5000});
+      // A link into the active editor supersedes an earlier slow cross-file jump.
+      const syncPattern='**/AutoPaper/sync';
+      let releaseNotes;
+      const gate=new Promise(resolve=>{releaseNotes=resolve});
+      const isNotes=req=>req.url().endsWith('/AutoPaper/sync')&&req.postDataJSON().file==='notes.txt';
+      const delayNotes=async route=>{
+        if(isNotes(route.request()))await gate;
+        await route.continue();
+      };
+      await page.route(syncPattern,delayNotes);
+      const pending=page.waitForRequest(isNotes,{timeout:5000});
+      await page.evaluate(()=>{location.hash='#/AutoPaper/notes.txt:1'});
+      await pending;
+      const finished=page.waitForResponse(res=>isNotes(res.request()),{timeout:5000});
+      try{
+        await page.evaluate(()=>{location.hash='#/AutoPaper/paper.tex:7'});
+        await page.waitForFunction(()=>history.state?.source?.line===7,null,{timeout:5000});
+      }finally{releaseNotes()}
+      await (await finished).finished();
+      await page.unroute(syncPattern,delayNotes);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      assert.equal(await page.evaluate(()=>history.state.source.file),'paper.tex');
+      assert.equal(await tab('notes.txt').count(),0);
+      console.log('PASS delayed file link cannot override a later jump within the active editor');
       await page.locator('#file-tree .file-item[title="notes.txt"]').click();
       await active('notes.txt');
       await page.locator('.editor-tab-pane.active .cm-content').click();
       await page.locator('#file-tree .file-item[title="chart.svg"]').click();
       await active('chart.svg');
       assert.equal(await page.evaluate(()=>history.state.source.file),'chart.svg');
+      const copied=await page.evaluate(async()=>{
+        let url;
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{url=text}}});
+        try{await document.getElementById('btn-copy-link').onclick();return url}
+        finally{delete navigator.clipboard}
+      });
+      assert.equal(new URL(copied).hash,'#/'+new URL(copied).pathname.split('/').pop()+'/chart.svg:1');
+      console.log('PASS copy link points to the active figure');
       const failNotes=route=>route.request().postDataJSON().file==='notes.txt'
         ?route.fulfill({status:503,json:{error:'Temporary failure'}}):route.continue();
       await page.route('**/AutoPaper/sync',failNotes);
@@ -332,7 +364,7 @@ Another line in the right column.
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=preview11');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview12');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -410,7 +442,7 @@ Another line in the right column.
     {
       const archive=page.waitForEvent('download',{timeout:6000});
       const ids=await page.evaluate(async()=>{
-        const {readerBuild}=await import('/static/js/reader-build.js?v=preview11');
+        const {readerBuild}=await import('/static/js/reader-build.js?v=preview12');
         const host=document.createElement('div');
         host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
         const controller=new AbortController(),ids=[];
@@ -491,7 +523,7 @@ Another line in the right column.
       console.log('PASS stop before the compilation ID arrives cancels exactly once');
     }
     assert.deepEqual(await page.evaluate(async()=>{
-      const {readerBuild}=await import('/static/js/reader-build.js?v=preview11');
+      const {readerBuild}=await import('/static/js/reader-build.js?v=preview12');
       const host=document.createElement('div'),controller=new AbortController();
       host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
       const interval=window.setInterval;
@@ -1454,7 +1486,7 @@ Another line in the right column.
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=retry22');
+        const assistant=await import('/static/js/model-assistant.js?v=draft1');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -1497,6 +1529,12 @@ Another line in the right column.
       await (await chooser).setFiles({name:'batch.txt',mimeType:'text/plain',buffer:Buffer.alloc(48100,65)});
       await page.locator('.assistant .ai-files button').waitFor({timeout:4000});
       await prompt.fill('Two batches');
+      await page.locator('#sidebar-team .side-title [aria-label="New chat"]').click({timeout:4000});
+      await page.locator('.ever-confirm .confirm-cancel').click({timeout:4000});
+      assert.equal(await prompt.inputValue(),'Two batches');
+      assert.equal(await page.locator('.assistant article').count(),2);
+      assert.equal(await page.locator('.assistant .ai-files button').count(),1);
+      console.log('PASS cancelling New chat preserves ModelScope draft, history and attachment');
       for(const retry of [false,true]){
         await prompt.press('Enter');
         await page.locator('.ever-confirm .confirm-accept').click({timeout:4000});

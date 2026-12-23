@@ -55,6 +55,7 @@ print('PASS partial rejections preserve IDs, line numbers and UTF-16 positions i
 # Direct edits on either side of a pending deletion must survive rejection.
 # The zero-width row follows a replacement on its left, including line breaks.
 for edits, expected in (
+    ([[1, 1, '📝\n']], 'a📝\nbc'),
     ([[0, 1, '📝\n']], '📝\nbc'),
     ([[1, 2, 'C']], 'abC'),
     ([[0, 1, ''], [1, 2, '']], 'b'),
@@ -66,6 +67,10 @@ for edits, expected in (
     assert len(rows) == 1 and rows[0]['author'] == 'Alice'
     _, undo = tracking.decide(rows, {'action': 'reject', 'ids': [pending]})
     assert apply(updated, undo) == expected
+
+# Directly undoing the deletion should not leave a duplicate pending.
+rows = tracking.revise([], [[1, 2, '']], 'abc', 'ac', 'Alice', True)
+assert not tracking.revise(rows, [[1, 1, 'b']], 'ac', 'abc', 'Alice', False)
 
 # Three suggestions collapse to the same position. Keep their document order.
 rows = tracking.revise([], [[1, 2, 'B']], 'abc', 'aBc', 'Alice', True)

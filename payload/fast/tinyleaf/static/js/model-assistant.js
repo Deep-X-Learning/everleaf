@@ -62,7 +62,13 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
   b.title=name;b.setAttribute('aria-label',name);
   b.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>';
  };
- const reset=action(header,'',()=>{chatModel='';history=[];files=[];draft='';conversation()});
+ const reset=action(header,'',async()=>{
+  if((draft||files.length||history.length)&&!await everConfirm(
+   tr('Discard this conversation, draft and attachments?','放弃当前对话、草稿及附件？'),
+   tr('Discard','放弃'),{danger:true}))return;
+  if(!d.isConnected||controller||project!==S.projectName)return;
+  chatModel='';history=[];files=[];draft='';conversation();
+ });
  icon(reset,tr('New chat','新对话'),'M12 4H3v17h17v-9M10 14l1-4 9-9 3 3-9 9Z');
  const expand=action(header,'',()=>{expand.setAttribute('aria-pressed',String(d.classList.toggle('ai-wide')))});
  icon(expand,tr('Toggle panel width','切换面板宽度'),'M3 4h18v16H3zM13 4v16m3-16v16m3-16v16');
@@ -144,6 +150,7 @@ export function modelAssistant(team,S,tr,selection,setupProof=false){
    if(!history.length){
     const card=(name,detail,question=name)=>{
      const button=action(log,'',()=>{
+      if(prompt.disabled)return;
       prompt.value=draft=question+(draft?'\n\n'+draft:'');prompt.focus();
      },'ai-card');
      const glyph=make(button,'span');

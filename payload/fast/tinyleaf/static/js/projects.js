@@ -2,7 +2,7 @@ import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=savegu
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=preview11'
+import {readerBuild} from './reader-build.js?v=preview12'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
 import {fileDialog} from './add-files.js?v=copy25';
@@ -1487,7 +1487,7 @@ function setStatus(msg, level = "info") {
 import {projectDashboard} from './dashboard.js?v=import21';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=retry22';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft1';
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review26';
 import {collaboration} from './team.js?v=review26';
@@ -4908,7 +4908,7 @@ function renderSearchResults(data, query, caseSensitive) {
 
 async function openFileAtLine(filePath, lineNum, text, hit, signal=hit?.signal) {
   if (filePath !== S.currentFile) await openFile(filePath,false,null,signal);
-  else if(hit||signal)fileNavigation++; // Cancel an older jump still waiting on another file.
+  else fileNavigation++; // Cancel an older jump still waiting on another file.
   if(signal?.aborted)return;
   // PDFs and images open in the preview pane and keep the previous editor
   // active; only jump when the requested file is the active editor tab.
@@ -6592,8 +6592,13 @@ async function handleHashChange() {
   if(accountRoot.workspace && link){
     if((link.project===S.projectName || dashboard.projectById(link.project)===S.projectName)
        && S.files.includes(link.file)){
-      await openFileAtLine(link.file,Math.max(1,link.line||1));
-      writeDeepLink(link.file,link.line||1);
+      const hash=location.hash;
+      try {
+        await openFileAtLine(link.file,Math.max(1,link.line||1));
+        if(location.hash===hash && S.currentFile===link.file)writeDeepLink(link.file,link.line||1);
+      } catch(err) {
+        if(location.hash===hash)showToast(err.message,'error');
+      }
     }else location.reload();
     return;
   }
@@ -6604,13 +6609,12 @@ async function handleHashChange() {
 
 async function copyDeepLink() {
   const view = activeEditor();
-  if (view && S.currentFile) {
-    writeDeepLink(S.currentFile, lineFromCursor(view));
-  }
+  const line=view?lineFromCursor(view):1;
+  if (S.currentFile) writeDeepLink(S.currentFile,line);
   let url = location.href;
-  if(accountRoot.workspace && view && S.currentFile){
+  if(accountRoot.workspace && S.currentFile){
     const file=S.currentFile.split('/').map(encodeURIComponent).join('/');
-    url+='#/'+location.pathname.split('/').pop()+'/'+file+':'+lineFromCursor(view);
+    url+='#/'+location.pathname.split('/').pop()+'/'+file+':'+line;
   }
   try {
     await navigator.clipboard.writeText(url);

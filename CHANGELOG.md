@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep text typed at the exact position of a suggested deletion when rejecting that suggestion. Restoring the deleted text directly still cancels it.
+- Honor the latest editor jump when a previous link is slow to load. Copy links to the active image or PDF instead of the project home.
+- Ask before discarding a ModelScope conversation, draft or attachment and ignore prompt suggestions during a request.
+- Cancel queued automatic Viewer builds when auto compile is switched off during initial loading. Explicit rebuilds still run.
+
 - Keep direct edits next to suggested deletions intact when a reviewer rejects the deletions.
 - Restore the active image or PDF after refresh and retain the saved tab list if a file temporarily fails to load.
 - Keep follow-up prompts and attachments when a new AI chat finishes retrying its first save after the panel closes.

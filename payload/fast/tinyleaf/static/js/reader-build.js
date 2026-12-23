@@ -63,7 +63,8 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
  function set(k,value){
   prefs[k]=value
   try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}
-  if(k==='draft'||(k==='auto'&&value))run()
+  if(k==='draft')run()
+  if(k==='auto'&&value)run(false,true)
  }
  function refresh(){
   menu.replaceChildren()
@@ -124,18 +125,21 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
  }
  // The guest viewer disables Recompile during its initial PDF load. Settings
  // and menu actions can still request a build before that load finishes.
- let pending=false
+ let pending=null
  function ready(){
-  if(pending)return run()
+  const queued=pending
+  pending=null
+  if(queued==='manual'||(queued==='auto'&&prefs.auto))return run()
  }
- async function run(scratch=false){
+ async function run(scratch=false,automatic=false){
   if(signal.aborted||busy||!active())return
   if(button.disabled){
-   pending=true
+   if(!automatic)pending='manual'
+   else pending??='auto'
    if(scratch)fresh=true
    return
   }
-  pending=false
+  pending=null
   const draft=prefs.draft
   buildSequence++
   output.busy(true)
@@ -172,7 +176,7 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    const r=await request({op:'version'})
    if(!r.ok)return
    const latest=await r.json()
-   if(sequence===buildSequence&&prefs.auto&&!document.hidden&&latest.version!==version)await run()
+   if(sequence===buildSequence&&prefs.auto&&!document.hidden&&latest.version!==version)await run(false,true)
   }catch{}finally{polling=false}
  },8000)
  signal.addEventListener('abort',()=>{clearInterval(timer);group.remove();menu.remove()},{once:true})

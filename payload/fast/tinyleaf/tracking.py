@@ -52,11 +52,15 @@ def revise(rows,edits,before,after,author,track):
         lo,hi=start,end
         same=[]
         left=[];right=[]
+        # Typing at a deletion anchor inserts before it. An exact undo
+        # instead cancels the pending deletion(s) at that position.
+        restore=not track and start==end and text and text==''.join(
+            r['old'] for r in rows if r['from']==r['to']==start)
         for r in rows:
             a,b=r['from'],r['to']
             # A direct replacement touching a deletion edits only its
             # neighbor. Keep that deletion pending at the same boundary.
-            deletion=a==b and start<=a<=end and (track or start==end)
+            deletion=a==b and start<=a<=end and (track or restore)
             overlap=(a<end and b>start) or deletion
             join=track and r['author']==author and now-r['stamp']<=30 and (b==start or a==end)
             if overlap or join:
