@@ -1509,6 +1509,7 @@ function loadProgress(percent) {
   document.getElementById('loading-overlay')?.style.setProperty('--progress',percent+'%');
 }
 
+let defaultDocker,defaultImage;
 async function init() {
   loadProgress(40);
   initThemeSelect();
@@ -1534,8 +1535,8 @@ async function init() {
   loadProgress(80);
   S.mode = info.mode;
   syncHomeButton();
-  S.useDocker = info.docker;
-  S.dockerImage = info.image || "oaklight/texlive:alpine-science-cn";
+  S.useDocker = defaultDocker = info.docker;
+  S.dockerImage = defaultImage = info.image || "oaklight/texlive:alpine-science-cn";
 
   // Always load docker images list and sync toggle
   document.getElementById("docker-toggle").checked = S.useDocker;
@@ -1704,18 +1705,21 @@ function setupSettingsPopup() {
   };
 
   document.getElementById("docker-toggle").onchange = (e) => {
-    S.useDocker = e.target.checked;
+    const previous=S.useDocker;
+    S.useDocker=e.target.checked;
     syncDockerRows();
-    if (S.projectName) {
-      api("PUT", `/api/projects/${enc(S.projectName)}/config`, { use_docker: S.useDocker });
-    }
+    if(S.projectName)savePreference('use_docker',S.useDocker,previous,value=>{
+      S.useDocker=e.target.checked=value;
+      syncDockerRows();
+    });
   };
 
   document.getElementById("docker-image-select").onchange = (e) => {
-    S.dockerImage = e.target.value;
-    if (S.projectName) {
-      api("PUT", `/api/projects/${enc(S.projectName)}/config`, { docker_image: S.dockerImage });
-    }
+    const previous=S.dockerImage;
+    S.dockerImage=e.target.value;
+    if(S.projectName)savePreference('docker_image',S.dockerImage,previous,value=>{
+      S.dockerImage=e.target.value=value;
+    });
   };
 
   document.getElementById("show-debian-toggle").onchange = (e) => {
@@ -2805,15 +2809,13 @@ async function openProject(name) {
   S.autoCompile = config.auto_compile === true;
   document.getElementById("auto-compile-toggle").checked = S.autoCompile;
 
-  // Sync docker toggle with project config
-  if ("use_docker" in config) {
-    S.useDocker = config.use_docker;
-    document.getElementById("docker-toggle").checked = S.useDocker;
-    syncDockerRows();
-  }
-  if (config.docker_image) {
-    S.dockerImage = config.docker_image;
-    // Rebuild the option list so a custom project image is selectable too.
+  // Missing overrides use the server defaults, never the previous project.
+  S.useDocker=config.use_docker??defaultDocker;
+  document.getElementById("docker-toggle").checked=S.useDocker;
+  syncDockerRows();
+  const image=config.docker_image||defaultImage;
+  if(image!==S.dockerImage){
+    S.dockerImage=image;
     await loadDockerImages(true);
     if(epoch!==projectEpoch)return;
   }
@@ -3818,7 +3820,9 @@ async function compile(scratch=false) {
   const epoch=projectEpoch;
   startCompileUI();
   try {
+    // An optimistic main file or engine can still roll back during a save.
     if(S.modified.size)await saveDirtyTabs();
+    while(configPending.size&&!job.cancel&&epoch===projectEpoch)await configQueue;
     if(epoch!==projectEpoch)return;
     if(job.cancel){
       S.compiling=false;document.dispatchEvent(new Event('compile-state'));
@@ -7293,11 +7297,24 @@ function savePreference(key,value,previous,restore){
   const state=configPending.get(key)||{saved:previous,sequence:0};
   configPending.set(key,state);
   const ticket=++state.sequence;
+  const path='/api/projects/'+enc(project)+'/config';
   configQueue=configQueue.then(async()=>{
     try{
-      await api('PUT','/api/projects/'+enc(project)+'/config',{[key]:value},AbortSignal.timeout(15000));
+      const receipt=await api('PUT',path,{[key]:value},AbortSignal.timeout(15000));
+      if(receipt?.[key]!==value)throw Error(currentLang==='zh'?'未收到设置保存回执':'Missing settings receipt');
       state.saved=value;
     }catch(e){
+      // A dropped acknowledgement may hide a successful write. Resolve it
+      // before the next queued choice establishes its rollback value.
+      if(epoch===projectEpoch&&(!e.status||e.status>=500)){
+        try{
+          const response=await workspaceFetch(path,{cache:'no-store',signal:AbortSignal.timeout(5000)});
+          if(response.ok&&(await response.json())?.[key]===value){
+            state.saved=value;
+            return;
+          }
+        }catch{/* Fall back to the last confirmed value. */}
+      }
       if(epoch!==projectEpoch||ticket!==state.sequence)return;
       restore(state.saved);
       showToast((currentLang==='zh'?'设置保存失败：':'Could not save setting: ')+e.message,'error');
@@ -7305,6 +7322,7 @@ function savePreference(key,value,previous,restore){
       if(epoch===projectEpoch&&ticket===state.sequence)configPending.delete(key);
     }
   });
+  return configQueue;
 }
 document.getElementById("main-file-select").onchange = (e) => {
   const previous=S.mainFile;
@@ -8085,13 +8103,12 @@ function enterDesk() {
   syncPreferences.push(syncVersion);
   version.onchange=async()=>{
     if(version.disabled||viewerAccess())return syncVersion();
-    const name=S.projectName,year=version.value;
+    const previous=S.texVersion;
+    S.texVersion=version.value;
     versionSaving=version.disabled=true;
     try{
-      await api('PUT','/api/projects/'+enc(name)+'/config',{texlive:year});
-      if(S.projectName===name)S.texVersion=year;
-    }catch(e){showToast(e.message,'error')}
-    finally{versionSaving=false;syncVersion()}
+      await savePreference('texlive',S.texVersion,previous,value=>{S.texVersion=value});
+    }finally{versionSaving=false;syncVersion()}
   };
   const draft=create('input','pref-check',setting(prefsCompiler,'Skip images (draft mode)','跳过图片（草稿模式）','Leaves images out of the compiled PDF so drafts build faster. Images appear as placeholder boxes.','编译时用占位框替代图片，加快草稿编译。'));
   draft.type='checkbox';

@@ -167,9 +167,25 @@ const [, , tmp, port] = process.argv;
       assert.ok((await saved).ok());
       await page.waitForTimeout(500); // Allow the 180 ms build debounce to elapse.
       assert.deepEqual(builds,['paper.tex']);
-      const preference=page.waitForResponse(r=>r.url().endsWith('/AutoPaper/config')&&r.request().method()==='PUT',{timeout:5000});
-      await toggle.evaluate(el=>el.click());
-      assert.ok((await preference).ok());
+      // Commit the first change but drop its receipt, then reject the next
+      // choice. Rollback must use the verified server value.
+      const configOps=[];
+      await page.route('**/AutoPaper/config',async route=>{
+        const method=route.request().method();
+        configOps.push(method);
+        if(method==='GET')return route.continue();
+        if(configOps.length===1){
+          assert.equal((await route.fetch()).status(),200);
+          return route.abort();
+        }
+        return route.fulfill({status:409,json:{error:'Rejected second choice'}});
+      });
+      await toggle.evaluate(el=>{el.click();el.click()});
+      await page.locator('.toast').filter({hasText:'Rejected second choice'}).waitFor({timeout:6000});
+      assert.deepEqual(configOps,['PUT','GET','PUT']);
+      assert.equal(await toggle.isChecked(),true);
+      await page.unroute('**/AutoPaper/config');
+      console.log('PASS a lost compiler setting receipt is verified before rolling back a later failed change');
       await page.reload();
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
       assert.equal(await toggle.isChecked(),true);
@@ -531,6 +547,22 @@ const [, , tmp, port] = process.argv;
       await reset;
       await page.unroute('**/config');
       console.log('PASS compiler settings serialize writes and revert failed choices to the last saved value');
+      await page.route('**/Welcome/config',async route=>{
+        if(route.request().method()!=='PUT')return route.continue();
+        await page.waitForTimeout(250);
+        await route.fulfill({status:409,json:{error:'Main document unavailable'}});
+      });
+      const build=page.waitForRequest('**/Welcome/compile',{timeout:6000});
+      await page.evaluate(()=>{
+        const main=document.getElementById('main-file-select');
+        main.value='before.tex';
+        main.dispatchEvent(new Event('change'));
+        document.getElementById('btn-compile').click();
+      });
+      assert.equal((await build).postDataJSON().main_file,initial.main);
+      await page.locator('#btn-compile:not(.compiling)').waitFor({timeout:30000});
+      await page.unroute('**/Welcome/config');
+      console.log('PASS immediate compilation waits for a rejected main document change to roll back');
     }
     await editor.focus();
     await page.keyboard.insertText('% keep this draft');

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verify lost compiler setting receipts, wait for pending preferences before compiling, and reset Docker overrides when switching projects.
 - Default to manual compilation for projects without an explicit preference. Source imports still trigger a one-time build.
 - Preserve the pending build across partial source upload retries and file tree refresh failures. Discard truncated ModelScope proofreading results before caching.
 - Compile imported ZIP projects on first open and rebuild once after uploading LaTeX sources into an existing project.
