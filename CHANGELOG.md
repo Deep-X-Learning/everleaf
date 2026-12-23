@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Preserve the pending build across partial source upload retries and file tree refresh failures. Discard truncated ModelScope proofreading results before caching.
 - Compile imported ZIP projects on first open and rebuild once after uploading LaTeX sources into an existing project.
 - Return to the originating tab when closing a newly restored file, if that tab is still open.
 - Retry interrupted bibliography saves without duplicate entries, verify lost import receipts, and resolve reference locations against the current document. Ignore commented BibTeX records and prevent citing keys renamed in open buffers.

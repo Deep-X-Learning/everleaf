@@ -1487,10 +1487,10 @@ function setStatus(msg, level = "info") {
 import {projectDashboard} from './dashboard.js?v=import21';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=scope13';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=retry22';
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=delivery16';
-import {collaboration} from './team.js?v=delivery16';
+import {collaboration} from './team.js?v=retry22';
 import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats15';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
@@ -2008,6 +2008,8 @@ function createUploader(dir){
   const tr=(en,zh)=>currentLang==='zh'?zh:en;
   const name=S.projectName,epoch=projectEpoch;
   const uncertain=new Set();
+  // Successful files leave the picker queue, even when a later upload fails.
+  let sourceUploaded=false;
   return async function send(entries,signal,open=false){
     const current=()=>epoch===projectEpoch&&S.projectName===name;
     const check=()=>{
@@ -2069,6 +2071,7 @@ function createUploader(dir){
           }
         }
         uncertain.delete(path);
+        if(file.size&&/\.tex$/i.test(path))sourceUploaded=true;
         uploaded?.();
         completed++;
       }
@@ -2083,13 +2086,14 @@ function createUploader(dir){
       if(signal.aborted||!current())return;
       if(open)await openFile(batch[0].path);
       else showToast(t('uploaded').replace('{n}',completed),'success');
-      if(current()&&!signal.aborted&&treeWritable()&&S.files.includes(S.mainFile)&&
-         batch.some(({path,file})=>file.size&&/\.tex$/i.test(path))){
-        if(S.compiling)S.manualBuild=true;
-        else compile();
-      }
     }catch{
       if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');
+    }
+    // A failed tree refresh does not invalidate confirmed writes.
+    if(sourceUploaded&&current()&&!signal.aborted&&treeWritable()&&S.files.includes(S.mainFile)){
+      sourceUploaded=false;
+      if(S.compiling)S.manualBuild=true;
+      else compile();
     }
   };
 }

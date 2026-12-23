@@ -596,6 +596,47 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/new-asset/**');
     console.log('PASS folder collision blocks the full upload before any write and retry succeeds');
     {
+      const writes=[],builds=[];
+      let failTree=false,failedTrees=0;
+      const track=req=>{
+        if(req.url().endsWith('/Welcome/compile'))builds.push(req.postDataJSON().main_file);
+      };
+      page.on('request',track);
+      await page.route('**/Welcome/files',route=>{
+        if(!failTree)return route.continue();
+        failTree=false;failedTrees++;
+        return route.fulfill({status:503,json:{error:'Tree unavailable'}});
+      });
+      await page.route('**/new-asset/**',route=>{
+        const name=route.request().url().split('/').pop();
+        writes.push(name);
+        if(name==='retry.txt'){
+          if(writes.length===2)return route.fulfill({status:409,json:{error:'Try again'}});
+          failTree=true;
+        }
+        return route.continue();
+      });
+      await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+      await page.locator('.upload-drop input').first().setInputFiles(
+        ['section-retry.tex','retry.txt'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('section')})));
+      await page.click('.upload-submit');
+      await page.locator('#af-error').filter({hasText:'Try again'}).waitFor({timeout:5000});
+      assert.deepEqual(builds,[]);
+      assert.equal(await page.locator('.upload-drop li').count(),1);
+      const compiled=page.waitForRequest('**/Welcome/compile',{timeout:10000});
+      await page.click('.upload-submit');
+      await compiled;
+      await modal.waitFor({state:'hidden',timeout:6000});
+      await page.locator('#btn-compile.compiling').waitFor({state:'detached',timeout:30000});
+      page.off('request',track);
+      await page.unroute('**/Welcome/files');
+      await page.unroute('**/new-asset/**');
+      assert.equal(failedTrees,1);
+      assert.deepEqual(writes,['section-retry.tex','retry.txt','retry.txt']);
+      assert.deepEqual(builds,['main.tex']);
+      console.log('PASS partial upload retry rebuilds once despite a failed file tree refresh');
+    }
+    {
       // Drop an actual write acknowledgement. The first verification is
       // unavailable, then returns a same-size mismatch, then the real file.
       const requests=[];
@@ -1058,7 +1099,7 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=delivery16');
+      const {collaboration}=await import('/static/js/team.js?v=retry22');
       const {moveCommentDraft}=await import('/static/js/review-panel.js?v=delivery16');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
@@ -1184,10 +1225,24 @@ const [, , tmp, port] = process.argv;
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=scope13');
+        const assistant=await import('/static/js/model-assistant.js?v=retry22');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
+        const savedFetch=window.fetch;
+        let attempts=0;
+        try{
+          window.fetch=async(url,...args)=>{
+            if(!String(url).startsWith('https://api-inference.modelscope.cn/'))return savedFetch(url,...args);
+            return Response.json({choices:[{finish_reason:++attempts===1?'length':'stop',message:{content:'[]'}}]});
+          };
+          const block=proof.paragraph('This is an English paragraph.',2);
+          const check=()=>proof.proofread('another-project',block,new AbortController().signal);
+          const failure=await check().then(()=>null,e=>e.message);
+          if(failure!=='truncated')throw Error('Truncated proofreading was accepted');
+          await check();await check();
+          if(attempts!==2)throw Error('Proofreading retry or cache failed');
+        }finally{window.fetch=savedFetch}
         proof.configureProofreading(null,null);
         assistant.refreshProofreading('another-project');
         if(proof.activeFor('another-project'))throw Error('Proofreading enabled without opt-in');
@@ -1485,7 +1540,7 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=delivery16');
+      const {collaboration}=await import('/static/js/team.js?v=retry22');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1567,7 +1622,7 @@ const [, , tmp, port] = process.argv;
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=delivery16');
+      const {collaboration} = await import('/static/js/team.js?v=retry22');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1590,7 +1645,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=delivery16');
+      const {collaboration}=await import('/static/js/team.js?v=retry22');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1619,7 +1674,7 @@ const [, , tmp, port] = process.argv;
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=delivery16');
+      const {collaboration}=await import('/static/js/team.js?v=retry22');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];

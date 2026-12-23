@@ -234,7 +234,8 @@ export function trackChanges({S,Transaction,room,sync,flush,poll,make,tr,toast,D
     runner.status='error';
     const code=/^HTTP [0-9]+$/.test(err.message)?' ('+err.message+')':'';
     if(err.message==='balance'||err.message==='limit')runner.pauseUntil=Date.now()+(err.message==='balance'?300000:60000);
-    const reason=err.message==='balance'?tr('Insufficient ModelScope balance. Automatic proofreading paused for 5 minutes.','魔搭余额不足，自动校对暂停 5 分钟。'):
+    const reason=err.message==='truncated'?tr('Proofreading reached the output limit. Try a shorter paragraph.','校对结果达到输出上限，请尝试较短的段落。'):
+      err.message==='balance'?tr('Insufficient ModelScope balance. Automatic proofreading paused for 5 minutes.','魔搭余额不足，自动校对暂停 5 分钟。'):
       err.message==='limit'?tr('ModelScope quota or rate limit reached. Automatic proofreading paused for 1 minute.','魔搭额度或请求频率受限，自动校对暂停 1 分钟。'):
       tr('ModelScope proofreading failed. Check your model and quota.','魔搭校对失败，请检查模型与额度。')+code;
     if(manual||!runner.warned)toast(reason,'error');

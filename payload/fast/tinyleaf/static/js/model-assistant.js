@@ -40,7 +40,9 @@ async function requestEdits(text,signal){
   body:JSON.stringify({model,messages:[{role:'system',content:instruction+(store.getItem('desk-english')==='en-GB'?' Use British English.':' Use American English.')},{role:'user',content:text}],stream:false,max_tokens:1500,temperature:0.1})});
  if(response.status===429)throw Error(await quotaError(response));
  if(!response.ok)throw Error('HTTP '+response.status);
- const content=(await response.json()).choices?.[0]?.message?.content;
+ const choice=(await response.json()).choices?.[0];
+ if(choice?.finish_reason==='length')throw Error('truncated');
+ const content=choice?.message?.content;
  if(typeof content!=='string')throw Error('format');
  return content;
 }
