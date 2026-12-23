@@ -1,6 +1,6 @@
 import {appearanceSettings} from './reader-appearance.js?v=read3'
 import {spellSettings} from './reader-spell.js?v=read3'
-import {entries} from './references-panel.js?v=side3'
+import {entries} from './references-panel.js?v=bib20'
 // Anonymous preferences are independent of signed-in accounts on the same device.
 export function readerSettings({build,t,node,icon,button,files,openFile,read,apply}){
  const defaults={tabs:true,preview:false,check:true,steady:false,keymap:'none',size:'12',leading:'1.6',font:'Code',viewer:'internal',invert:false,lang:'en',overall:'system',light:'eclipse',dark:'eclipse',spell:'en-US',references:'all'}

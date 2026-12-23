@@ -8,3 +8,12 @@ for (const broken of ['@book{a,title={Open}', '@book{b,title=}', '@book{b,title=
   assert.deepEqual(importRecords(broken), []);
 }
 assert.deepEqual(importRecords(valid+'\n@book{b,title={Open}'), []);
+
+const ignored = '@comment{\n@book{skip,title={Not a reference}}\n}\n@preamble("example")\n';
+const parsed = importRecords(ignored + valid);
+assert.deepEqual(parsed.map(r=>r.key),['a']);
+assert.equal(parsed[0].line,5);
+assert.equal(parsed[0].raw,valid);
+for(const malformed of ['@article{missingComma}', '@book{,title={Empty key}}', '@comment{unclosed']){
+  assert.deepEqual(importRecords(valid+'\n'+malformed),[]);
+}

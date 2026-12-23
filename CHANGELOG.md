@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Return to the originating tab when closing a newly restored file, if that tab is still open.
+- Retry interrupted bibliography saves without duplicate entries, verify lost import receipts, and resolve reference locations against the current document. Ignore commented BibTeX records and prevent citing keys renamed in open buffers.
 - Show distant matches on long source lines, select complete matches even when previews are clipped, and ignore canceled search jumps.
 - Verify interrupted history restores before retrying, keep errors in the history panel, and refresh restored documents independently of file tree failures.
 - Use create-only uploads for inserted figures and the classic file picker. Skip automatic LaTeX insertion if the document or selection changes during upload.

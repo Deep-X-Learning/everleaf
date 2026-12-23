@@ -1,9 +1,28 @@
 // Scan balanced BibTeX values so nested braces and long records stay intact.
-export function entries(source,file){
- const refs=[],start=/^[ \t]*@([a-z]+)\s*([({])\s*([^,\s{}()]+)\s*,/gim;
+export function entries(source,file,strict=false){
+ const refs=[],start=/^[ \t]*@([a-z]+)\s*([({])/gim;
+ const keyPattern=/\s*([^,\s{}()]+)\s*,/y;
  let m,line=1,offset=0;
  while((m=start.exec(source))){
-  if(/^(string|comment|preamble)$/i.test(m[1]))continue;
+  if(/^(string|comment|preamble)$/i.test(m[1])){
+   // Ignore the entire directive, including record-shaped lines in comments.
+   let braces=m[2]==='{'?1:0,closed=false;
+   for(let i=start.lastIndex;i<source.length;i++){
+    const ch=source[i];
+    if(ch==='\\'){i++;continue}
+    if(ch==='{')braces++;
+    if(ch==='}'&&braces)braces--;
+    if(!braces&&ch===(m[2]==='{'?'}':')')){
+     start.lastIndex=i+1;closed=true;break;
+    }
+   }
+   if(!closed){if(strict)return [];break}
+   continue;
+  }
+  keyPattern.lastIndex=start.lastIndex;
+  const key=keyPattern.exec(source);
+  if(!key){if(strict)return [];continue}
+  start.lastIndex=keyPattern.lastIndex;
   for(;offset<m.index;offset++)if(source[offset]==='\n')line++;
   const fields=Object.create(null),end=m[2]==='('?')':'}';
   let i=start.lastIndex,complete=false;
@@ -44,14 +63,14 @@ export function entries(source,file){
   const people=(fields.author||fields.editor||'').split(/\s+and\s+/i).filter(Boolean);
   const surname=n=>clean(n.startsWith('{')?n:n.includes(',')?n.split(',')[0]:n.trim().split(/\s+/).at(-1));
   const authors=people.map(surname);
-  refs.push({file,line,from:m.index,to:i+1,raw:complete?source.slice(m.index,i+1):null,key:m[3],title:clean(fields.title),authors:clean(fields.author||fields.editor),
+  refs.push({file,line,from:m.index,to:i+1,raw:complete?source.slice(m.index,i+1):null,key:key[1],title:clean(fields.title),authors:clean(fields.author||fields.editor),
    author:authors.length>2?authors[0]+' et al.':authors.join(' & '),year:(fields.year||fields.date||'').match(/\d{4}/)?.[0]||'',doi:fields.doi||''});
  }
  return refs;
 }
 
 export function importRecords(source,file){
- const records=entries(source,file);
+ const records=entries(source,file,true);
  return source.includes('\0')||records.some(r=>!r.raw)?[]:records;
 }
 
@@ -124,6 +143,17 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
  },'ref-delete');
  summary.insertBefore(remove,clear);
  label(remove,tr('Delete references','删除参考文献'));icon(remove,'M5 6h14M10 4h4M7 6v14h10V6M10 9v8m4-8v8');
+ async function locate(ref){
+  if(!current())return;
+  await openFile(ref.file);
+  if(!current()||S.activeTab!==ref.file)return;
+  const view=S.editors.get(ref.file)?.view;
+  if(!view)throw changedFile();
+  const matches=entries(view.state.doc.toString(),ref.file).filter(r=>r.key===ref.key);
+  const found=matches.length===1?matches[0]:matches.find(r=>r.line===ref.line&&r.raw===ref.raw);
+  if(!found){await load();throw changedFile()}
+  await openFileAtLine(ref.file,found.line);
+ }
  async function load(){
   if(!current())return;
   const ticket=++generation;
@@ -221,10 +251,10 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
     const check=make(card,'input');check.type='checkbox';check.checked=selected.has(ref);label(check,ref.key);
     check.onchange=()=>{if(check.checked)selected.add(ref);else selected.delete(ref);update()};
     const inner=make(card,'div','','ref-data'),row=make(inner,'div','','ref-key-row');
-    const key=action(row,ref.key,()=>openFileAtLine(file,ref.line),'ref-key');label(key,ref.key);
+    const key=action(row,ref.key,()=>locate(ref),'ref-key');label(key,ref.key);
     const clip=action(row,'',()=>copy(ref.key),'ref-copy');label(clip,tr('Copy citation key','复制引用键'));
     icon(clip,'M9 3h12v15H9zM5 7H4v15h13');
-    const title=action(inner,ref.title||ref.key,()=>openFileAtLine(file,ref.line),'ref-title');title.title=ref.title;
+    const title=action(inner,ref.title||ref.key,()=>locate(ref),'ref-title');title.title=ref.title;
     const byline=make(inner,'div','','ref-byline');
     make(byline,'span',ref.author).title=ref.authors;make(byline,'span',ref.year);
    }
@@ -243,8 +273,19 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
  }
  function keys(){return [...new Set([...selected].map(r=>r.key))].join(',')}
  action(actions,tr('Copy keys','复制引用键'),()=>copy(keys()));
- if(canEdit())action(actions,tr('Cite','引用'),()=>{
-  if(!canEdit()||!S.editorView||!S.activeTab?.endsWith('.tex'))throw Error(tr('Open an editable .tex file first.','请先打开可编辑的 .tex 文件。'));
+ if(canEdit())action(actions,tr('Cite','引用'),async()=>{
+  if(!current()||!canEdit()||!S.editorView||S.editorView.state.readOnly||!S.activeTab?.toLowerCase().endsWith('.tex'))throw Error(tr('Open an editable .tex file first.','请先打开可编辑的 .tex 文件。'));
+  // Bibliography tabs may have changed since the cards were loaded.
+  // Check live keys synchronously so the insertion keeps its original selection.
+  const liveKeys=new Map();
+  for(const {file,key} of selected){
+   const doc=S.editors.get(file)?.view.state.doc;
+   if(doc&&!liveKeys.has(file))liveKeys.set(file,new Set(entries(doc.toString(),file).filter(r=>r.raw).map(r=>r.key)));
+   if(!S.files.includes(file)||(doc&&!liveKeys.get(file).has(key))){
+    await load();
+    throw changedFile();
+   }
+  }
   const view=S.editorView,{from,to}=view.state.selection.main,insert='\\cite{'+keys()+'}';
   view.dispatch({changes:{from,to,insert},selection:{anchor:from+insert.length},userEvent:'input',scrollIntoView:true});
   view.focus();selected.clear();render();
@@ -266,14 +307,21 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
   };
   if(loaded)syncForm();
   const raw=make(form,'textarea');raw.rows=9;raw.placeholder=tr('Paste BibTeX here','在此粘贴 BibTeX');raw.value=text;
-  action(form,tr('Add to project','添加到项目'),async()=>{
+  let pending;
+  const submit=action(form,tr('Add to project','添加到项目'),async()=>{
    const active=()=>current()&&form.isConnected&&canEdit();
    if(!active())return;
    const previous=file.value,existed=files.includes(previous),contents=raw.value.trim();
    const added=importRecords(contents,previous);
    if(!added.length)throw Error(tr('Enter a complete BibTeX record.','请输入完整的 BibTeX 条目。'));
-   raw.readOnly=file.disabled=true;
+   raw.readOnly=file.disabled=tabs.inert=cancel.disabled=importButton.disabled=true;
    try{
+    if(pending){
+     // The insert already ran. Only retry the save, never dispatch it twice.
+     await saveAppend();
+     if(active())await finish();
+     return;
+    }
     if(!await load()||!active())return;
     const path=file.value;
     if(previous&&(path!==previous||existed!==files.includes(path)))throw changedFile();
@@ -290,17 +338,33 @@ export function referencesPanel({team,S,tr,api,enc,createBibliography,openFile,o
      const existing=view.state.doc.toString();
      if(entries(existing,path).some(r=>added.some(a=>a.key===r.key)))throw Error(tr('Duplicate key','重复引用键'));
      view.dispatch({changes:{from:view.state.doc.length,insert:(existing.trim()?'\n\n':'')+contents+'\n'},userEvent:'input'});
-     if(await saveCurrentFile(true,path)===false)throw changedFile();
+     pending={path,view,doc:view.state.doc};
+     await saveAppend();
     }else{
      await createBibliography(path,contents+'\n');
     }
-    if(!active())return;
-    term='';switchTo(false);await load();
-    if(current())await fetchProjectSymbols();
-   }finally{raw.readOnly=file.disabled=false}
+    if(active())await finish();
+   }finally{
+    tabs.inert=cancel.disabled=false;
+    raw.readOnly=file.disabled=importButton.disabled=!!pending;
+    if(pending){
+     submit.textContent=tr('Retry save','重试保存');
+     cancel.textContent=tr('Close','关闭');
+    }
+   }
   },'positive');
-  action(form,tr('Import .bib file','导入 .bib 文件'),importFile);
-  action(form,tr('Cancel','取消'),()=>switchTo(false));
+  async function saveAppend(){
+   const {path,view,doc}=pending;
+   const unchanged=()=>project===S.projectName&&S.editors.get(path)?.view===view&&view.state.doc===doc&&canEdit()&&!view.state.readOnly;
+   if(!unchanged()||await saveCurrentFile(true,path)===false||!unchanged())throw changedFile();
+   pending=null;
+  }
+  async function finish(){
+   term='';switchTo(false);await load();
+   if(current())await fetchProjectSymbols();
+  }
+  const importButton=action(form,tr('Import .bib file','导入 .bib 文件'),importFile);
+  const cancel=action(form,tr('Cancel','取消'),()=>{switchTo(false);if(pending)return load()});
   raw.focus();
  }
  async function searchOnline(){

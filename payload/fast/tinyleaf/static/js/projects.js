@@ -1484,8 +1484,8 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=create12';
-import {referencesPanel,importRecords} from './references-panel.js?v=bib8';
+import {projectDashboard} from './dashboard.js?v=bib20';
+import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=scope13';
 import {invalidateAttachments} from './ai-context.js?v=scope13';
@@ -2090,11 +2090,20 @@ function createUploader(dir){
 }
 async function createBibliography(path,content){
   if(!treeWritable())throw Error(currentLang==='zh'?'需要编辑权限':'Editing access required');
-  const response=await workspaceFetch('/api/projects/'+enc(S.projectName)+'/new-asset/'+enc(path),{
-    method:'POST',body:new Blob([content]),redirect:'error',headers:{'Content-Type':'application/octet-stream'}
-  });
-  if(response.status===409)throw Error(currentLang==='zh'?'文件已存在，请重新打开参考文献面板。':'File already exists. Reopen References.');
-  if(!response.ok||!(await response.json()).ok)throw Error(currentLang==='zh'?'无法创建文献文件':'Could not create bibliography file');
+  const root='/api/projects/'+enc(S.projectName),epoch=projectEpoch;
+  const file=new Blob([content]),target=path.split('/').map(enc).join('/');
+  let response;
+  try{
+    response=await workspaceFetch(root+'/new-asset/'+target,{
+      method:'POST',body:file,redirect:'error',signal:AbortSignal.timeout(30000),headers:{'Content-Type':'application/octet-stream'}
+    });
+    if(response.ok&&(await response.json()).ok)return;
+  }catch{/* Verify an ambiguous result against the original file below. */}
+  if(response?.status===409)throw Error(currentLang==='zh'?'文件已存在，请重新打开参考文献面板。':'File already exists. Reopen References.');
+  if(epoch===projectEpoch&&treeWritable()&&(!response||response.ok||response.status>=500)){
+    if(await matchesUpload(root+'/output/'+target,file,AbortSignal.timeout(30000)).catch(()=>false))return;
+  }
+  throw Error(currentLang==='zh'?'无法确认文献文件已创建，请检查文件列表。':'Could not confirm bibliography creation. Check the file list.');
 }
 function treeWritable(){
   return !viewing&&!['view','review'].includes(team.room()?.access);
@@ -3243,7 +3252,8 @@ async function closeTab(path) {
       if (outlineEl && outlineEl.style.display !== "none") renderOutline();
     } else {
       const nextIdx = Math.min(idx, S.tabs.length - 1);
-      switchTab(S.tabs[nextIdx]);
+      const previous=entry?.restoreReturn;
+      switchTab(previous && previous.id===S.editors.get(previous.path)?.restoreIdentity ? previous.path : S.tabs[nextIdx]);
     }
   } else {
     renderTabs();
@@ -8681,7 +8691,15 @@ function enterDesk() {
         pendingReads.delete(path);
         if(!S.modified.has(path)){
           if(S.editors.has(path)){switchTab(path);await reloadCurrentFile()}
-          else await openFile(path);
+          else {
+            const priorPath=S.activeTab,priorEntry=S.editors.get(priorPath);
+            await openFile(path);
+            const opened=S.editors.get(path);
+            if(opened&&priorEntry&&priorEntry===S.editors.get(priorPath)&&S.activeTab===path){
+              priorEntry.restoreIdentity??=Symbol();
+              opened.restoreReturn={path:priorPath,id:priorEntry.restoreIdentity};
+            }
+          }
         }
         if(!valid())return;
         timeline.close();

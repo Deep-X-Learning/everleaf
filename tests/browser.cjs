@@ -1206,12 +1206,19 @@ const [, , tmp, port] = process.argv;
     let releaseBib;
     const bibGate=new Promise(resolve=>{releaseBib=resolve});
     await page.route('**/files/added.bib',async route=>{await bibGate;await route.continue()});
-    const bib=page.waitForResponse(r=>r.url().endsWith('/new-asset/added.bib'),{timeout:5000});
+    let createdBib=0;
+    await page.route('**/new-asset/added.bib',async route=>{
+      createdBib++;
+      assert.ok((await route.fetch()).ok());
+      await route.abort();
+    });
     await page.locator('.connections input[type=file]').setInputFiles({
       name:'added.bib',mimeType:'text/plain',buffer:Buffer.from('@book{sample,title={Paper}}')
     });
-    assert.equal((await bib).ok(),true);
     await page.locator('.ref-tabs').waitFor();
+    await page.unroute('**/new-asset/added.bib');
+    assert.equal(createdBib,1);
+    console.log('PASS a lost bibliography upload receipt is verified without a second write');
     console.log('PASS bibliography import uses exclusive creation');
     await page.locator('.ref-add').click();
     const draftBib=page.locator('.ref-form textarea');
@@ -1237,7 +1244,52 @@ const [, , tmp, port] = process.argv;
     await page.locator('.ref-form .positive').click();
     await page.locator('.ref-title').filter({hasText:'Draft'}).waitFor({timeout:5000});
     assert.equal(await page.locator('.ref-title').filter({hasText:'Paper'}).count(),1);
+    await page.locator('.ref-add').click();
+    await draftBib.fill('@article{retrybib,title={Retry save test}}');
+    let interrupted=0;
+    await page.route('**/sync',route=>{
+      const data=route.request().postDataJSON();
+      if(data.file!=='added.bib'||!data.changes)return route.continue();
+      interrupted++;
+      return route.fulfill({status:503,json:{error:'Temporary sync failure'}});
+    });
+    const append=page.locator('.ref-form .positive');
+    await append.click();
+    await append.filter({hasText:'Retry save'}).waitFor({timeout:5000});
+    assert.ok(interrupted);
+    assert.equal(await draftBib.inputValue(),'@article{retrybib,title={Retry save test}}');
+    await page.unroute('**/sync');
+    await append.click();
+    await page.locator('.ref-title').filter({hasText:'Retry save test'}).waitFor({timeout:5000});
+    const savedBib=await page.evaluate(async()=>{
+      const {workspaceFetch}=await import('/static/js/workspace-request.js?v=1');
+      return (await (await workspaceFetch('/api/projects/Welcome/files/added.bib')).json()).content;
+    });
+    assert.equal(savedBib.split('retrybib').length,2);
+    console.log('PASS retrying a bibliography sync saves the existing edit without inserting it twice');
+    await editor.focus();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('% Heading added later\n');
+    await page.locator('.ref-title').filter({hasText:'Retry save test'}).click();
+    await page.waitForFunction(async()=>{
+      const {EditorView}=await import('/vendor/cm-view.js');
+      const {state}=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content'));
+      return state.doc.lineAt(state.selection.main.head).text.startsWith('@article{retrybib,');
+    },null,{timeout:4000});
+    await page.locator('.ref-card input[aria-label="retrybib"]').check();
+    await editor.evaluate(async node=>{
+      const {EditorView}=await import('/vendor/cm-view.js');
+      const view=EditorView.findFromDOM(node);
+      const from=view.state.doc.toString().indexOf('retrybib');
+      view.dispatch({changes:{from,to:from+8,insert:'renamedKey'},userEvent:'input'});
+    });
     await page.locator('.editor-tab[title="main.tex"]').first().evaluate(el=>el.click(),undefined,{timeout:4000});
+    const originalSource=await editor.innerText();
+    await page.locator('.ref-actions .positive').click();
+    await page.locator('.team-error').filter({hasText:'Bibliography changed'}).waitFor({timeout:5000});
+    assert.equal(await editor.innerText(),originalSource);
+    await page.locator('.ref-card input[aria-label="renamedKey"]').waitFor({state:'attached',timeout:4000});
+    console.log('PASS bibliography navigation tracks moved entries and rejects stale citation keys without touching the source');
     console.log('PASS failed bibliography refresh keeps input and retry appends once');
 
     await page.evaluate(()=>{
