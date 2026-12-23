@@ -611,6 +611,15 @@ Another line in the right column.
       },selector,{timeout:5000});
     };
     const editor = page.locator('.editor-tab-pane.active .cm-content');
+    await editor.focus();
+    await page.keyboard.press('Control+f');
+    const sourcePanel=page.locator('.editor-tab-pane.active .source-find');
+    await sourcePanel.locator('input[name=search]').fill('immediate export test');
+    await sourcePanel.locator('.source-find-count').filter({hasText:'1/1'}).waitFor({timeout:4000});
+    assert.ok(await sourcePanel.locator('input[name=replace]').isVisible());
+    await page.keyboard.press('Escape');
+    await sourcePanel.waitFor({state:'detached',timeout:4000});
+    console.log('PASS active source editor search, count, replace controls and Escape');
     const oldEditor = await editor.elementHandle();
     await page.route('**/sync', async route => {
       if (route.request().postDataJSON().base === undefined) return route.abort();

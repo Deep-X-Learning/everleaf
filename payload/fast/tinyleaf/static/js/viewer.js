@@ -1,3 +1,4 @@
+import {sourceSearch} from './source-search.js?v=1'
 import {messages} from './compile-output.js?v=outputs3'
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {readerBuild} from './reader-build.js?v=preview13'
@@ -13,7 +14,7 @@ import {EditorState,Compartment} from '/vendor/cm-state.js'
 import {syntaxHighlighting,HighlightStyle,foldGutter} from '/vendor/cm-language.js'
 import {tags} from '/vendor/lezer-highlight.js'
 import {latexLanguage} from '/vendor/cm-lang-latex.js'
-import {openSearchPanel,searchKeymap} from '/vendor/cm-search.js'
+import {openSearchPanel,closeSearchPanel,searchKeymap} from '/vendor/cm-search.js'
 import {pdfLinks} from './pdf-links.js?v=linknav2'
 const $=s=>document.querySelector(s)
 const zh=document.documentElement.lang==='zh'
@@ -188,6 +189,12 @@ const editor=new EditorView({parent:$('#code'),extensions:[
  prefSlot.of([]),EditorState.transactionFilter.of(tr=>tr.docChanged?[]:tr),EditorState.readOnly.of(true),EditorView.editable.of(false),EditorView.contentAttributes.of({tabindex:'0'}),
  lineNumbers(),foldGutter(),highlightActiveLine(),EditorView.lineWrapping,proseSlot.of([]),
  typeof latexLanguage==='function'?latexLanguage():latexLanguage,
+ sourceSearch(t,query=>{
+  if($('aside').hidden||$('aside').classList.contains('collapsed')||$('#searchPane').hidden)sidebar(true)
+  input.value=query.search
+  input.focus()
+  searchFiles()
+ }),
  keymap.of(searchKeymap)
 ]})
 const tabs=new Set()
@@ -290,6 +297,7 @@ async function source(file,fromTree=false){
  selected=file;tabs.add(file);drawTree()
  if(innerWidth<=850){$('aside').hidden=true;fileTab.classList.remove('on');searchTab.classList.remove('on')}
  $('#outline').replaceChildren()
+ closeSearchPanel(editor)
  editor.dispatch({filter:false,changes:{from:0,to:editor.state.doc.length,insert:''}})
  try{
   if(isAsset(file))return await openAsset(file,id)
@@ -336,20 +344,34 @@ function resetSearch(){
 }
 input.oninput=resetSearch
 lifecycle.signal.addEventListener('abort',resetSearch,{once:true})
-input.onkeydown=async e=>{
+input.onkeydown=e=>{
  if(e.isComposing)return
  if(e.key==='Escape'){input.value='';resetSearch();return}
- if(e.key!=='Enter')return
+ if(e.key==='Enter')searchFiles()
+}
+async function searchFiles(){
  resetSearch()
  if(!input.value.trim())return
  const query=new RegExp(input.value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'iu')
  const job=searching=new AbortController()
  results.setAttribute('aria-busy','true')
- let count=0
+ let count=0,incomplete=false
  try{
   for(const file of files){
    if(isAsset(file))continue
-   const text=await(await read('source',file,{},job.signal)).text()
+   let text
+   try{
+    text=await(await read('source',file,{},job.signal)).text()
+   }catch{
+    if(job.signal.aborted||stopped)return
+    if(!incomplete){
+     incomplete=true
+     node(results,'small',t('Search incomplete. Press Enter to retry.','搜索未完成，请按回车重试。'))
+     await check()
+    }
+    if(job.signal.aborted||stopped)return
+    continue
+   }
    if(job.signal.aborted||stopped)return
    for(const [line,value] of text.split(/\r?\n/).entries()){
     const hit=query.exec(value)
@@ -364,7 +386,7 @@ input.onkeydown=async e=>{
     })
    }
   }
-  if(!count)results.textContent=t('No matches','无匹配结果')
+  if(!count&&!incomplete)results.textContent=t('No matches','无匹配结果')
  }catch{
   if(!job.signal.aborted&&!stopped){
    node(results,'small',t('Search incomplete. Press Enter to retry.','搜索未完成，请按回车重试。'))

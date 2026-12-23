@@ -54,7 +54,7 @@ for attempt in {1..60}; do
 done
 bash setup.sh accept --dest "$site"
 printf '%s\n' "$password" | node tests/browser.cjs "$tmp" "$port"
-node --test tests/guest-viewer.cjs
+node --test tests/guest-viewer.cjs tests/source-search.cjs
 # A second disposable HOME exercises generated credentials and occupied ports.
 export UV_PYTHON_INSTALL_DIR="$(uv python dir)"
 export UV_CACHE_DIR="$(uv cache dir)"

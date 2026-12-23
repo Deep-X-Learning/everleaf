@@ -1,3 +1,4 @@
+import {sourceSearch} from './source-search.js?v=1'
 import {searchPdfText} from './pdf-search.js?v=2';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
 import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
@@ -804,7 +805,7 @@ const [
   { defaultKeymap, history, historyKeymap, indentWithTab, indentMore, indentLess, undo, redo, deleteLine, selectAll, cursorDocStart, cursorDocEnd },
   { HighlightStyle, syntaxHighlighting, bracketMatching, foldGutter, foldKeymap },
   { closeBrackets, closeBracketsKeymap, autocompletion, startCompletion },
-  { search, searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine },
+  { searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine },
   { tags },
 ] = await Promise.all([
   loadMod("cm-view.js", "@codemirror/view@6"),
@@ -3488,7 +3489,13 @@ async function openFile(filePath,fromTree=false,reload=null,signal=null) {
     preferenceSlot.of(editorOptions(filePath)),
     foldGutter(),
 
-    search(),
+    sourceSearch((en,zh)=>currentLang==='zh'?zh:en,query=>{
+      switchSidebarTab('search')
+      searchBox.value=query.search
+      for(const [id,key] of [['search-case-cb','caseSensitive'],['search-regex','regexp'],['search-word','wholeWord']])
+        document.getElementById(id).setAttribute('aria-pressed',String(query[key]))
+      projectSearch(query.search)
+    }),
     highlightSelectionMatches(),
     highlightCompartment.of(highlightExtension()),
     proseSlot.of(proseExtension()),viewModeSlot.of(viewModeExtension()),

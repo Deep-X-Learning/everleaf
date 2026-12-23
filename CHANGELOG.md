@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a source search bar with selection-scoped replacements, match navigation and project search. Show only find controls in read-only editors and continue viewer searches past unavailable files.
 - Allow a new confirmation immediately after dismissing the previous one while still blocking concurrent dialogs.
 - Compile nested main documents from their folder when latexmk is unavailable and drain long UTF-8 compiler diagnostics without interrupting the build.
 - Keep ModelScope text drafts separate by project in the current tab.
