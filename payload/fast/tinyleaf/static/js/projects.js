@@ -1945,45 +1945,52 @@ function toggleFileSearch() {
 // ══════════════════════════════════════════
 // File Upload
 // ══════════════════════════════════════════
-let uploadTargetDir = "";
+let uploadSelection;
 
 function setupUpload() {
   const input = document.getElementById("file-upload-input");
   input.addEventListener("change", async () => {
-    if (!input.files.length || !S.projectName) return;
-    const formData = new FormData();
-    if (uploadTargetDir) formData.append("target_dir", uploadTargetDir);
-    for (const file of input.files) formData.append("file", file);
-
-    try {
-      const resp = await workspaceFetch(`/api/projects/${enc(S.projectName)}/upload`, {
-        method: "POST",
-        body: formData,
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || "Upload failed");
-      setStatus(t("uploaded").replace("{n}", data.count), "success");
-      await refreshFiles();
-    } catch (err) {
-      setStatus(`Upload error: ${err.message}`, "error");
-    }
-    input.value = "";
-    uploadTargetDir = "";
+    const send=uploadSelection;
+    uploadSelection=null;
+    const entries=Array.from(input.files,file=>({file,path:file.name}));
+    input.value='';
+    if(!entries.length||!send)return;
+    try{await send(entries,new AbortController().signal)}
+    catch(err){setStatus(err.message,'error')}
   });
 }
 
 function triggerUpload(targetDir = "") {
+  if(!treeWritable())return;
   if(!document.body.classList.contains('desk')){
-    uploadTargetDir=targetDir;
+    uploadSelection=createUploader(targetDir);
     document.getElementById('file-upload-input').click();return;
   }
   addFiles(targetDir,true);
+}
+// Only reconcile writes with missing receipts. Never infer success from a
+// filename or size alone, and bound the read even if the file was replaced.
+async function matchesUpload(url,file,signal){
+  const response=await workspaceFetch(url,{signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),cache:'no-store',redirect:'error'});
+  if(response.status!==200||!response.body)return false;
+  const reader=response.body.getReader();
+  let offset=0;
+  try{
+    const expected=new Uint8Array(await file.arrayBuffer());
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)return offset===expected.length;
+      if(offset+value.length>expected.length)return false;
+      for(let i=0;i<value.length;i++)if(value[i]!==expected[offset+i])return false;
+      offset+=value.length;
+    }
+  }finally{await reader.cancel().catch(()=>{})}
 }
 let disposeFiles;
 function addFiles(dir,upload=false){
   if(!treeWritable())return;
   const tr=(en,zh)=>currentLang==='zh'?zh:en;
-  const name=S.projectName,epoch=projectEpoch;
+  const name=S.projectName;
   disposeFiles=fileDialog({tr,upload,dir,showModal,closeModal,api,isArtifact,
     async projects(){
       const [local,rooms]=await Promise.all([api('GET','/api/projects'),team.list()]);
@@ -1992,63 +1999,94 @@ function addFiles(dir,upload=false){
         .filter(p=>p.name!==name&&p.source!==name&&p.name!==team.room()?.name)
         .map(p=>({name:p.name,title:p.title||dashboard.titleFor(p.name)}));
     },
-    async send(entries,signal,open){
-      const current=()=>epoch===projectEpoch&&S.projectName===name;
-      const check=()=>{
-        if(signal.aborted||!current()||!treeWritable())throw Error(tr('Project or access changed.','项目或权限已变更。'));
-      };
+    send:createUploader(dir)
+  });
+}
+
+// Capture the destination when opening the picker, before the OS returns files.
+function createUploader(dir){
+  const tr=(en,zh)=>currentLang==='zh'?zh:en;
+  const name=S.projectName,epoch=projectEpoch;
+  const uncertain=new Set();
+  return async function send(entries,signal,open=false){
+    const current=()=>epoch===projectEpoch&&S.projectName===name;
+    const check=()=>{
+      if(signal.aborted||!current()||!treeWritable())throw Error(tr('Project or access changed.','项目或权限已变更。'));
+    };
+    check();
+    await refreshFiles();
+    check();
+    const batch=entries.map(({file,path,uploaded})=>({file,uploaded,path:dir?dir+'/'+path:path}));
+    const root='/api/projects/'+enc(name);
+    const paths=new Set(S.files),folders=new Set(),verified=new Set();
+    async function verify(path,file){
       check();
-      await refreshFiles();
+      const url=root+'/output/'+path.split('/').map(enc).join('/');
+      const matches=await matchesUpload(url,file,signal).catch(()=>false);
       check();
-      const batch=entries.map(({file,path,uploaded})=>({file,uploaded,path:dir?dir+'/'+path:path}));
-      const paths=new Set(S.files),folders=new Set();
-      function collectFolders(nodes){
-        for(const node of nodes)if(node.type==='dir'){
-          folders.add(node.path);
-          collectFolders(node.children||[]);
-        }
-      }
-      collectFolders(S.fileTree);
-      for(const {file,path} of batch){
-        if(path.split('/').some(part=>!part||part.startsWith('.')||part.includes('\\')))
-          throw Error(tr('Invalid path','无效路径')+' · '+path);
-        if(file.size>25*1024*1024)throw Error(tr('File exceeds 25 MiB','文件超过 25 MiB')+' · '+path);
-        if(paths.has(path)||folders.has(path))throw Error(tr('File or folder already exists','同名文件或文件夹已存在')+' · '+path);
-        for(let i=path.indexOf('/');i>=0;i=path.indexOf('/',i+1)){
-          const folder=path.slice(0,i);
-          if(paths.has(folder))throw Error(tr('A file blocks this folder','同名文件阻止创建文件夹')+' · '+folder);
-          folders.add(folder);
-        }
-        paths.add(path);
-      }
-      let completed=0;
-      try{
-        for(const {file,path,uploaded} of batch){
-          check();
-          const result=await workspaceFetch('/api/projects/'+enc(name)+'/new-asset/'+path.split('/').map(enc).join('/'),{
-            method:'POST',body:file,signal,redirect:'error',headers:{'Content-Type':'application/octet-stream'}
-          });
-          const receipt=await result.json();
-          if(!result.ok||!receipt.ok)throw Error((receipt.error||result.status)+' · '+path);
-          uploaded?.();
-          completed++;
-        }
-      }catch(err){
-        if(completed&&current())await refreshFiles().catch(()=>{});
-        throw err;
-      }
-      if(!current())return;
-      try{
-        if(dir)expandedDirs.add(dir);
-        await refreshFiles();
-        if(signal.aborted||!current())return;
-        if(open)await openFile(batch[0].path);
-        else showToast(t('uploaded').replace('{n}',completed),'success');
-      }catch{
-        if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');
+      return matches;
+    }
+    function collectFolders(nodes){
+      for(const node of nodes)if(node.type==='dir'){
+        folders.add(node.path);
+        collectFolders(node.children||[]);
       }
     }
-  });
+    collectFolders(S.fileTree);
+    for(const {file,path} of batch){
+      if(path.split('/').some(part=>!part||part.startsWith('.')||part.includes('\\')))
+        throw Error(tr('Invalid path','无效路径')+' · '+path);
+      if(file.size>25*1024*1024)throw Error(tr('File exceeds 25 MiB','文件超过 25 MiB')+' · '+path);
+      if(paths.has(path)&&uncertain.has(path)&&!verified.has(path)){
+        if(!await verify(path,file))throw Error(tr('Could not verify the existing file. Check it before retrying.','无法确认已存在文件的内容，请核对后重试。')+' · '+path);
+        verified.add(path);
+      }else if(paths.has(path)||folders.has(path))throw Error(tr('File or folder already exists','同名文件或文件夹已存在')+' · '+path);
+      for(let i=path.indexOf('/');i>=0;i=path.indexOf('/',i+1)){
+        const folder=path.slice(0,i);
+        if(paths.has(folder))throw Error(tr('A file blocks this folder','同名文件阻止创建文件夹')+' · '+folder);
+        folders.add(folder);
+      }
+      paths.add(path);
+    }
+    let completed=0;
+    try{
+      for(const {file,path,uploaded} of batch){
+        check();
+        if(!verified.has(path)){
+          let result;
+          try{
+            result=await workspaceFetch(root+'/new-asset/'+path.split('/').map(enc).join('/'),{
+              method:'POST',body:file,signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),
+              redirect:'error',headers:{'Content-Type':'application/octet-stream'}
+            });
+            const receipt=await result.json();
+            if(!result.ok||receipt.ok!==true)throw Error(receipt.error||String(result.status));
+          }catch(err){
+            check();
+            if(result&&result.status>=400&&result.status<500)throw Error(err.message+' · '+path);
+            uncertain.add(path);
+            if(!await verify(path,file))throw Error(tr('Upload unconfirmed. Retry to check the file.','上传结果未确认，请重试以核对文件。')+' · '+path);
+          }
+        }
+        uncertain.delete(path);
+        uploaded?.();
+        completed++;
+      }
+    }catch(err){
+      if((completed||uncertain.size)&&current())await refreshFiles().catch(()=>{});
+      throw err;
+    }
+    if(!current()||signal.aborted)return;
+    try{
+      if(dir)expandedDirs.add(dir);
+      await refreshFiles();
+      if(signal.aborted||!current())return;
+      if(open)await openFile(batch[0].path);
+      else showToast(t('uploaded').replace('{n}',completed),'success');
+    }catch{
+      if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');
+    }
+  };
 }
 async function createBibliography(path,content){
   if(!treeWritable())throw Error(currentLang==='zh'?'需要编辑权限':'Editing access required');
@@ -8193,19 +8231,19 @@ function enterDesk() {
   item(figure,'From computer','从本机上传',()=>{
     const input=document.createElement('input');
     input.type='file';input.accept='.jpg,.jpeg,.pdf,.png';
-    const file=S.currentFile;
+    const view=S.editorView,epoch=projectEpoch,send=createUploader('');
+    if(!view||!treeWritable())return;
+    const {doc,selection}=view.state;
     input.onchange=async()=>{
       const image=input.files[0];
-      if(!image)return;
-      if(S.files.includes(image.name)||!/^[-\w. ]+\.(png|jpe?g|pdf)$/i.test(image.name))return showToast(tr('Choose a new, simple filename','请选择未被使用的简单文件名'),'warn');
-      const data=new FormData();data.append('file',image);
+      if(!image||epoch!==projectEpoch)return;
+      if(!/^[-\w. ]+\.(png|jpe?g|pdf)$/i.test(image.name))return showToast(tr('Choose a new, simple filename','请选择未被使用的简单文件名'),'warn');
       try{
-        const res=await workspaceFetch('/api/projects/'+enc(S.projectName)+'/upload',{method:'POST',body:data});
-        if(!res.ok)throw Error(tr('Upload failed','上传失败'));
-        await refreshFiles();
-        if(file===S.currentFile&&S.files.includes(image.name))insertFigure(image.name);
+        await send([{file:image,path:image.name}],new AbortController().signal);
+        if(epoch!==projectEpoch)return;
+        if(treeWritable()&&view===S.editorView&&doc===view.state.doc&&selection.eq(view.state.selection)&&S.files.includes(image.name))insertFigure(image.name);
         else showToast(tr('Uploaded. Insert from project files.','已上传，请从项目文件插入。'));
-      }catch(e){showToast(e.message,'error')}
+      }catch(e){if(epoch===projectEpoch)showToast(e.message,'error')}
     };
     input.click();
   });

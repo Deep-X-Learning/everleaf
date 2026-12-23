@@ -569,6 +569,70 @@ const [, , tmp, port] = process.argv;
     await page.unroute('**/new-asset/**');
     console.log('PASS folder collision blocks the full upload before any write and retry succeeds');
     {
+      // Drop an actual write acknowledgement. The first verification is
+      // unavailable, then returns a same-size mismatch, then the real file.
+      const requests=[];
+      let checks=0;
+      await page.route('**/new-asset/**',async route=>{
+        requests.push(route.request().url().split('/').pop());
+        if(requests.length>1)return route.continue();
+        assert.equal((await route.fetch()).status(),200);
+        return route.abort();
+      });
+      await page.route('**/output/receipt.bin',async route=>{
+        checks++;
+        if(checks===1)return route.abort();
+        if(checks===2)return route.fulfill({body:Buffer.from([0,1,2,254])});
+        return route.continue();
+      });
+      await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+      const files=[{name:'receipt.bin',mimeType:'application/octet-stream',buffer:Buffer.from([0,1,2,255])},
+        {name:'after-receipt.tex',mimeType:'text/plain',buffer:Buffer.from('next')}];
+      await page.locator('.upload-drop input').first().setInputFiles(files);
+      await page.click('.upload-submit');
+      await page.locator('#af-error').filter({hasText:'Upload unconfirmed'}).waitFor({timeout:5000});
+      await page.click('.upload-submit');
+      await page.locator('#af-error').filter({hasText:'Could not verify'}).waitFor({timeout:5000});
+      assert.deepEqual(requests,['receipt.bin']);
+      assert.equal(await page.locator('.upload-drop li').count(),2);
+      await page.click('.upload-submit');
+      await modal.waitFor({state:'hidden',timeout:6000});
+      assert.deepEqual(requests,['receipt.bin','after-receipt.tex']);
+      assert.equal(checks,3);
+      await fileRow('after-receipt.tex').waitFor({timeout:4000});
+      await page.unroute('**/output/receipt.bin');
+      await page.unroute('**/new-asset/**');
+      console.log('PASS lost binary upload receipt survives verification failure, rejects mismatched bytes and resumes without rewriting');
+    }
+    {
+      const chooseFigure=async name=>{
+        await page.locator('.paper-menus .menubar-item').filter({hasText:'Insert'}).click({timeout:4000});
+        await page.locator('.desk-menu .menu-item:visible').filter({hasText:'Figure'}).first().click({timeout:4000});
+        const selected=page.waitForEvent('filechooser',{timeout:5000});
+        await page.locator('.desk-menu .menu-item:visible').filter({hasText:'From computer'}).click({timeout:4000});
+        await (await selected).setFiles({name,mimeType:'image/png',buffer:Buffer.from('test image')});
+      };
+      let release;
+      const gate=new Promise(resolve=>{release=resolve});
+      await page.route('**/new-asset/slow.png',async route=>{await gate;await route.continue()});
+      const started=page.waitForRequest('**/new-asset/slow.png',{timeout:8000});
+      await editor.focus();
+      await page.keyboard.press('Control+Home');
+      await chooseFigure('slow.png');
+      await started;
+      await editor.focus();
+      await page.keyboard.press('ArrowRight');
+      release();
+      await page.locator('.toast').filter({hasText:'Insert from project files'}).waitFor({timeout:6000});
+      assert.doesNotMatch(await editor.innerText(),/slow\.png/);
+      await page.unroute('**/new-asset/slow.png');
+      await chooseFigure('ready.png');
+      await editor.filter({hasText:'ready.png'}).waitFor({timeout:6000});
+      await page.keyboard.press('Control+z');
+      await editor.filter({hasText:'ready.png'}).waitFor({state:'detached',timeout:4000});
+      console.log('PASS figure uploads use create-only writes and only insert into an unchanged selection');
+    }
+    {
       await page.evaluate(()=>document.getElementById('tab-search').click());
       const search=page.locator('#project-search-input');
       await search.fill('searchNeedle');
