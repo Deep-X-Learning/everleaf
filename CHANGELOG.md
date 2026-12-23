@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verify interrupted history restores before retrying, keep errors in the history panel, and refresh restored documents independently of file tree failures.
 - Use create-only uploads for inserted figures and the classic file picker. Skip automatic LaTeX insertion if the document or selection changes during upload.
 - Recover interrupted batch uploads by verifying unconfirmed files byte for byte before continuing, without overwriting existing project files.
 - Prevent duplicate collaborator messages and review comments when retrying after a lost response. Independent sends with identical text remain separate.

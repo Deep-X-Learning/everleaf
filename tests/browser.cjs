@@ -865,6 +865,71 @@ const [, , tmp, port] = process.argv;
       console.log('PASS empty initial history does not request a nonexistent file');
     }
     await page.locator('.version-window .back').click();
+    {
+      const before=await page.locator('.editor-tab-pane.active').getAttribute('data-path');
+      const prior=await page.evaluate(async()=>{
+        const {workspaceFetch}=await import('/static/js/workspace-request.js?v=1');
+        const root='/api/projects/Welcome/';
+        const data=await (await workspaceFetch(root+'versions?limit=1')).json();
+        const res=await workspaceFetch(root+'files/after-receipt.tex',{
+          method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:'second draft'})
+        });
+        if(!res.ok)throw Error('Failed to prepare a version');
+        return data.latest[0];
+      });
+      // A tree click can still be fetching the old file when Restore runs.
+      let releaseOld,notifyOld,reads=0;
+      const pendingOld=new Promise(resolve=>{releaseOld=resolve});
+      const captured=new Promise(resolve=>{notifyOld=resolve});
+      await page.route('**/sync',async route=>{
+        const req=route.request().postDataJSON();
+        if(req.file!=='after-receipt.tex'||req.base!==undefined||++reads!==1)return route.continue();
+        const response=await route.fetch();
+        notifyOld((await response.json()).content);
+        await pendingOld;
+        await route.fulfill({response});
+      });
+      await fileRow('after-receipt.tex').evaluate(b=>b.click());
+      assert.equal(await captured,'second draft');
+      await page.locator('.desk-action.clock').first().click();
+      await page.locator('.version-row[data-version="'+prior+'"] .version-time').click({timeout:5000});
+      await page.locator('.vfile[title="after-receipt.tex"]').click({timeout:5000});
+      const restore=page.locator('.version-window .restore');
+      await restore.waitFor({timeout:5000});
+      let puts=0,checks=0,treeFailures=0;
+      await page.route('**/Welcome/files/after-receipt.tex',async route=>{
+        if(route.request().method()==='GET'){checks++;return route.continue()}
+        if(++puts===1)return route.fulfill({status:503,json:{error:'Restore unavailable'}});
+        assert.equal((await route.fetch()).status(),200);
+        return route.abort();
+      });
+      await page.route('**/Welcome/files',route=>{
+        treeFailures++;
+        return route.fulfill({status:503,json:{error:'Tree unavailable'}});
+      });
+      const confirmRestore=async()=>{
+        await restore.click({timeout:4000});
+        await page.locator('.ever-confirm .confirm-accept').click({timeout:4000});
+      };
+      await confirmRestore();
+      await page.locator('.version-warning').filter({hasText:'Restore unavailable'}).waitFor({timeout:5000});
+      await confirmRestore();
+      try{
+        await page.locator('.version-window').waitFor({state:'hidden',timeout:5000});
+        assert.equal(reads,2);
+      }finally{releaseOld()}
+      await page.unroute('**/sync');
+      await page.locator('.toast').filter({hasText:'File list could not be refreshed'}).waitFor({timeout:5000});
+      assert.equal(await editor.innerText(),'next');
+      assert.equal(puts,2);
+      assert.equal(checks,2);
+      assert.ok(treeFailures);
+      await page.unroute('**/Welcome/files');
+      await page.unroute('**/Welcome/files/after-receipt.tex');
+      await page.locator('.editor-tab.active .editor-tab-close').click();
+      assert.equal(await page.locator('.editor-tab-pane.active').getAttribute('data-path'),before);
+      console.log('PASS a restore can be retried after failure and survives a lost receipt plus an unavailable file tree');
+    }
     console.log('PASS history loads even when the server takes longer than the poll interval');
     {
       let reviewPolls=0,activeWrites=0,peakWrites=0;

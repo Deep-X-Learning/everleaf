@@ -3892,7 +3892,7 @@ async function compile(scratch=false) {
         loadPDF(d.pdf_url,{preserveZoom:true,compileId:result.compile_id});
       }
       else if (d.status === "error") openLog();
-      refreshFiles();
+      refreshFiles().catch(err=>{if(current())showToast(err.message,'warn')});
       refreshGit();
     });
 
@@ -8437,6 +8437,9 @@ function enterDesk() {
     const stats=add('div',controls,'version-stats');
     const restore=action(controls,'restore','Restore file','恢复文件',restoreVersion);
     restore.hidden=true;
+    const warning=add('div',main,'version-warning');
+    warning.setAttribute('role','alert');warning.hidden=true;
+    const warn=message=>{warning.textContent=message;warning.hidden=!message};
     const preview=add('div',main,'version-preview');
     const popup=add('div',timeline,'version-pop');popup.hidden=true;
     const files={value:''},mode={value:'diff'};
@@ -8580,7 +8583,7 @@ function enterDesk() {
       preview.textContent=tr('Loading…','加载中…');
     }
     function filter(labels){
-      loadingDetail=0;clearVersion();rows.replaceChildren();live.hidden=true;
+      warn('');loadingDetail=0;clearVersion();rows.replaceChildren();live.hidden=true;
       popup.hidden=true;mode.value='diff';labelsOnly=labels;current=null;detail=null;detailId++;restore.disabled=true;follow=true;signature='';limit=80;refreshVersions();
     }
     function selectVersion(entry){
@@ -8592,6 +8595,7 @@ function enterDesk() {
     }
     async function showVersion(path){
       if(!current)return;
+      warn('');
       const ticket=++detailId;
       // The initial snapshot can be empty, e.g. before the first source is added.
       if(!path&&!current.changed.length){
@@ -8632,37 +8636,62 @@ function enterDesk() {
     async function restoreVersion(){
       if(restoring||viewing||team.room()||!detail||!current||detail.current||detail.text===null)return;
       const selected=detail,epoch=projectEpoch;
-      const valid=()=>epoch===projectEpoch&&S.projectName===historyProject&&!opts.signal.aborted;
-      const {path,text,expected}=detail;
-      if(S.modified.has(path))return alert(tr('Save pending changes first.','请先保存尚未写入的修改。'));
-      if(!await everConfirm(tr('Restore this file? The current version will remain in history.','恢复此文件？当前版本仍保留在历史中。')+'\n'+path+'\n'+prettyTime(current.time),(currentLang==='zh'?'恢复文件':'Restore file')))return;
-      if(!valid()||!timeline.open||team.room()||viewing)return;
+      const valid=()=>epoch===projectEpoch&&S.projectName===historyProject&&!opts.signal.aborted&&timeline.open;
+      const {path,text,expected}=selected;
+      const normalized=text.replace(/\r\n?/g,'\n');
+      if(S.modified.has(path))return warn(tr('Save pending changes first.','请先保存尚未写入的修改。'));
+      if(!await everConfirm(tr('Restore this file? The current version will remain in history.','恢复此文件？当前版本仍保留在历史中。')+'\n'+path+'\n'+prettyTime(current.time),tr('Restore file','恢复文件'),{signal:opts.signal}))return;
+      if(!valid()||team.room()||viewing)return;
       if(selected!==detail||S.modified.has(path)){
-        showToast(tr('The preview changed. Review it before restoring.','预览已更改，请核对后再恢复。'),'warn');
+        warn(tr('The preview changed. Review it before restoring.','预览已更改，请核对后再恢复。'));
         return;
       }
-      restoring=true;timeline.inert=true;restore.disabled=true;
+      // A poll started before confirmation cannot replace this preview mid-write.
+      ++refreshId;refreshing=0;
+      restoring=true;timeline.inert=true;restore.disabled=true;warn('');
+      const url='/api/projects/'+enc(historyProject)+'/files/'+enc(path);
       let restored=false;
       const refreshWarning=()=>showToast(tr('File restored on the server. Reload to refresh the editor.','服务器已恢复文件，请刷新页面以更新编辑器。'),'error');
       try{
-        await api('PUT','/api/projects/'+enc(historyProject)+'/files/'+enc(path),{content:text,history_expected:expected},AbortSignal.timeout(30000));
+        try{
+          const receipt=await api('PUT',url,{content:text,history_expected:expected},AbortSignal.timeout(30000));
+          if(!receipt?.saved)throw Error(tr('Missing restore receipt.','未收到恢复回执。'));
+        }catch(err){
+          if(!valid()||err.status>=400&&err.status<500)throw err;
+          // A dropped response is ambiguous. Read the file without replaying the PUT.
+          const response=await workspaceFetch(url,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)}).catch(()=>null);
+          const disk=response?.ok?await response.json().catch(()=>null):null;
+          if(disk?.path!==path||disk.content!==normalized)throw err;
+        }
         restored=true;
         if(!valid())return;
-        await refreshFiles();
-        if(!valid())return;
-        if(S.editors.has(path)){switchTab(path);await reloadCurrentFile()}
-        else await openFile(path);
+        // Tree availability is independent of the restored document. Always
+        // attempt to refresh the editor, even if the listing endpoint is down.
+        const treeUpdated=refreshFiles().then(()=>true,()=>false);
+        // Do not reuse a tree click's in-flight read from before the restore.
+        pendingReads.delete(path);
+        if(!S.modified.has(path)){
+          if(S.editors.has(path)){switchTab(path);await reloadCurrentFile()}
+          else await openFile(path);
+        }
         if(!valid())return;
         timeline.close();
-        if(S.editors.get(path)?.view.state.doc.toString()!==text.replace(/\r\n?/g,'\n'))return refreshWarning();
+        if(S.editors.get(path)?.view.state.doc.toString()!==normalized)return refreshWarning();
         if(S.autoCompile)scheduleBuild();
         showToast(tr('File restored','已恢复文件'),'success');
-       }catch(e){
+        treeUpdated.then(ok=>{
+          if(!ok&&epoch===projectEpoch)showToast(tr('File list could not be refreshed.','文件列表刷新失败。'),'warn');
+        });
+      }catch(e){
         if(!valid())return;
         if(restored){timeline.close();refreshWarning()}
-        else{alert(e.message);signature='';refreshVersions()}
-      }
-      finally{timeline.inert=false;restoring=false}
+        else{
+          warn(e.message);
+          // Keep a failed restore retryable, with the original server precondition.
+          if(selected===detail)restore.disabled=viewing||!!team.room();
+          refreshVersions();
+        }
+      }finally{timeline.inert=false;restoring=false}
     }
     function labelVersion(entry){
       const {d,body,error}=team.dialog(entry.label?tr('Edit label','编辑标签'):tr('Label this version','标记此版本'));
@@ -8757,7 +8786,7 @@ function enterDesk() {
       }catch(e){
         if(ticket===refreshId&&timeline.open){
           live.hidden=false;live.textContent=e.message;
-          if(!signature){
+          if(!signature&&!current){
             preview.replaceChildren();
             action(preview,'','Retry','重试',refreshVersions);
           }

@@ -105,3 +105,4 @@
 .version-window .version-current .version-tag{min-height:0;height:29px}
 .version-window .version-pop button{box-sizing:border-box}
 .version-window .version-tree button.vfile{min-height:0;height:29px;box-sizing:border-box}
+.version-window .version-warning{padding:8px 12px;border-bottom:1px solid var(--paper-line);background:var(--paper-soft);color:var(--paper-ink);font-size:13px;overflow-wrap:anywhere}
