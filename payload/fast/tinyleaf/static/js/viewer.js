@@ -276,6 +276,7 @@ async function source(file,fromTree=false){
  }else if(temporary===file)temporary=''
  const id=++sourceId
  sourceReady=false
+ findButton.disabled=true
  clearAsset()
  asset.scrollTop=0
  asset.hidden=!isAsset(file);$('#code').hidden=!asset.hidden
@@ -296,11 +297,19 @@ async function source(file,fromTree=false){
   if(stopped||id!==sourceId)return
   editor.dispatch({filter:false,changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}})
   sourceReady=true
+  findButton.disabled=false
   editor.scrollDOM.scrollTop=0
   renderOutline($('#outline'),editor.state.doc.toString(),{button,jump,node,t})
   editor.requestMeasure()
   return true
- }catch{if(stopped||id!==sourceId)return;notice(t('File unavailable','文件暂不可用'));check()}
+ }catch{
+  if(stopped||id!==sourceId)return
+  $('#code').hidden=true;asset.hidden=false
+  asset.querySelector('canvas')?.remove()
+  node(asset,'p',t('File unavailable','文件暂不可用')).setAttribute('role','status')
+  button(asset,t('Retry','重试'),()=>source(file))
+  check()
+ }
 }
 function sidebar(search){
  if($('aside').classList.contains('collapsed')){$('aside').classList.remove('collapsed');$('aside').hidden=true}
@@ -415,7 +424,8 @@ viewing.addEventListener('click',e=>{
  }
 },true)
 const find=()=>openSearchPanel(editor)
-button($('#format'),t('Find in source','搜索源码'),find,'find')
+const findButton=button($('#format'),t('Find in source','搜索源码'),find,'find')
+findButton.disabled=true
 let pages=[],zoom=0,blob,TextLayer
 const pageInput=$('#pdf-page-input')
 const prev=button($('#paging'),t('Previous page','上一页'),()=>go(current-1),'up')
@@ -486,6 +496,12 @@ button($('#zoom'),t('Zoom out','缩小'),()=>resize(-.1),'minus')
 button($('#zoom'),t('Zoom in','放大'),()=>resize(.1),'plus')
 const percent=button($('#zoom'),'100%',b=>menu(b,[0,.5,.75,1,1.25,1.5,2].map(z=>[z?z*100+'%':t('Fit width','适合宽度'),()=>{zoom=z;drawPDF()},z===zoom])))
 icon(percent,'down')
+function emptyPreview(text){
+ preview.textContent=text
+ $('#pages').textContent='/ 0'
+ pageInput.value='0'
+ pageInput.disabled=prev.disabled=next.disabled=true
+}
 async function loadPDF(result){
  if(!result&&refresh.disabled)return
  refresh.disabled=true
@@ -495,8 +511,8 @@ async function loadPDF(result){
   const r=result?new Response(result):await read('pdf')
   if(r.status===204){
    generation++;observer?.disconnect();pdf?.destroy();pdf=null
-   pages=[];blob=null;applyViewer();preview.textContent=t('No compiled PDF yet.','项目尚未生成 PDF。')
-   $('#pages').textContent='/ 0';return
+   pages=[];blob=null;applyViewer()
+   return emptyPreview(t('No compiled PDF yet.','项目尚未生成 PDF。'))
   }
   const lib=await import('/vendor/pdfjs.js')
   lib.GlobalWorkerOptions.workerSrc='/vendor/pdfjs-worker.js'
@@ -506,9 +522,15 @@ async function loadPDF(result){
   const loaded=await Promise.all(Array.from({length:doc.numPages},(_,i)=>doc.getPage(i+1)))
   if(stopped)return doc.destroy()
   generation++;observer?.disconnect();pdf?.destroy();pdf=doc;pages=loaded;blob=data;applyViewer()
+  pageInput.disabled=false
   $('#pages').textContent='/ '+pdf.numPages
   drawPDF()
- }catch(err){if(result)throw err;notice(t('PDF unavailable','PDF 暂不可用'));check()}
+ }catch(err){
+  if(result)throw err
+  if(stopped)return
+  emptyPreview(t('PDF unavailable','PDF 暂不可用'))
+  check()
+ }
  finally{
   refresh.disabled=false;download.disabled=!blob
   refresh.removeAttribute('aria-busy')
@@ -604,7 +626,8 @@ try{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!stopped)check()})
  build.restore()
  const initial=source(data.main||files[0])
- loadPDF().then(build.ready)
+ if(data.main)loadPDF().then(build.ready)
+ else emptyPreview(t('No main TeX file.','没有主 TeX 文件。'))
  await initial
  if(!stopped&&loading){
   progress(100)

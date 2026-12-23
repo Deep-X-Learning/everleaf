@@ -118,5 +118,23 @@ input.dispatchEvent(new Event('input'));
 choose();
 assert.equal(input.value,'check ');
 assert.deepEqual(sources,[{path:'main.tex',label:'main.tex'}]);
+// A fresh suggestion for a reused path replaces the invalid chip in place.
+invalidateAttachments('alpha','main.tex');
+assert.equal(mentions.canSend(),false);
+input.value='check @ma';
+input.dispatchEvent(new Event('input'));
+choose();
+assert.equal(input.value,'check ');
+assert.equal(mentions.canSend(),true);
+assert.equal(error.textContent,'');
+assert.deepEqual(sources,[{path:'main.tex',label:'main.tex'}]);
+
+// Re-selecting the same passage after editing surrounding text refreshes
+// the snapshot used to validate edits, without duplicating the passage.
+const passage={path:'main.tex',label:'main.tex: 1',text:'Heading'};
+mentions.add({...passage,snapshot:'Heading\nold'});
+mentions.add({...passage,snapshot:'Heading\nnew'});
+assert.equal(sources.length,2);
+assert.equal(sources[1].snapshot,'Heading\nnew');
 mentions.dispose();
 console.log('PASS stale @ suggestions preserve the draft and require a fresh choice');

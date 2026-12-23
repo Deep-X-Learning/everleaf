@@ -12,7 +12,16 @@ from tinyleaf import server
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     accounts.BASE = root / 'state'
+    # Upgrade an existing line-only comment and exercise repeat startup.
+    with accounts.connect() as db:
+        db.execute('CREATE TABLE team_notes(id INTEGER PRIMARY KEY,team INTEGER,user INTEGER,stamp INTEGER,file TEXT,line INTEGER,quote TEXT,body TEXT,resolved INTEGER DEFAULT 0)')
+        db.execute("INSERT INTO team_notes(team,user,file,line,quote,body) VALUES(2,1,'old.tex',3,'old','Preserved')")
     accounts.setup()
+    accounts.setup()
+    with accounts.connect() as db:
+        old=db.execute('SELECT line,quote,body,source_column FROM team_notes').fetchone()
+        assert tuple(old)==(3,'old','Preserved',None)
+    print('PASS existing line-only comments survive the column migration and repeated startup')
     proof = registration.proof('member@example.org', '001234')
     importlib.reload(registration)
     assert registration.proof('member@example.org', '001234') == proof

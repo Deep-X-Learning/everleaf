@@ -1484,14 +1484,14 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=import22';
+import {projectDashboard} from './dashboard.js?v=import23';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
-import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft2';
-import {invalidateAttachments} from './ai-context.js?v=scope14';
-import {selectionTools,moveCommentDraft} from './review-panel.js?v=review27';
-import {collaboration} from './team.js?v=review27';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats19';
+import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft3';
+import {invalidateAttachments} from './ai-context.js?v=scope15';
+import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
+import {collaboration} from './team.js?v=review28';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats20';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -9558,6 +9558,7 @@ function enterDesk() {
       from:range.empty?line.from+line.text.indexOf(line.text.trim()):range.from,
       to:range.empty?line.from+line.text.trimEnd().length:range.to,
       text:range.empty?line.text.trim():state.sliceDoc(range.from,range.to)};
+    anchor.column=anchor.from-line.from;
     switchSidebarTab('review');
     team.comments(anchor);
   }

@@ -31,3 +31,15 @@ test('multiline quotes may overlap earlier matches',()=>{
  const text='a\na\na';
  assert.equal(commentOffset(documentOf(text),2,'a\na'),2);
 });
+
+test('same-line comments distinguish repeated words after Unicode prefixes',()=>{
+ const text='first\n📝 foo foo foo';
+ const doc=documentOf(text);
+ const target=text.lastIndexOf('foo');
+ const column=target-doc.line(2).from;
+ assert.equal(commentOffset(doc,2,'foo',column),target);
+ assert.equal(commentOffset(doc,2,'foo',column+1),target);
+ assert.equal(commentOffset(doc,2,'foo',column-1),target);
+ assert.equal(commentOffset(doc,2,'foo',null),text.indexOf('foo'));
+ assert.equal(commentOffset(doc,2,'foo',0),text.indexOf('foo'));
+});

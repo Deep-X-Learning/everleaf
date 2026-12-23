@@ -1189,10 +1189,12 @@ Another line in the right column.
       await page.locator('.version-preview').filter({hasText:'No files in this version.'}).waitFor({timeout:4000});
       assert.equal(detailReads,0);
       assert.equal(await page.locator('.version-window .restore').isVisible(),false);
-      await page.unroute('**/versions?*');
+      // The All tab can poll again before Playwright clicks Labeled. Keep
+      // its empty response installed, and only change the labeled fixture.
       await page.unroute('**/versions/*?*');
       let loads=0,labels=0;
-      await page.route('**/versions?*',route=>route.fulfill({json:{
+      await page.route('**/versions?*',route=>new URL(route.request().url()).searchParams.get('labels')!=='1'
+        ?route.fallback():route.fulfill({json:{
         latest:[8,1700000000],versions:[{id:8,time:1700000000,label:'Revision '+(++labels),changed:['main.tex']}],more:false
       }}));
       await page.route('**/versions/*?*',async route=>{
@@ -1373,12 +1375,13 @@ Another line in the right column.
     assert.ok(firstNote.deliveryId);
     assert.equal(posted.deliveryId,firstNote.deliveryId);
     assert.equal(posted.line,2);
+    assert.equal(posted.column,0);
     assert.match(posted.quote,/anchor-change/);
     await page.unroute('**/account/teams/manage');
     console.log('PASS unsent review follows edits made while sidebar is closed');
     const movedComment=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review27');
-      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review27');
+      const {collaboration}=await import('/static/js/team.js?v=review28');
+      const {moveCommentDraft}=await import('/static/js/review-panel.js?v=review28');
       const S={projectName:'draft-test',activeTab:'old.tex',editors:new Map(),modified:new Set()};
       let resume,posted=false;
       const team=collaboration({S,language:()=> 'en',WidgetType:class {},
@@ -1503,7 +1506,7 @@ Another line in the right column.
       await page.locator('.assistant .positive').click();
       await page.evaluate(async()=>{
         const proof=await import('/static/js/ai-proofread.js?v=aiwrite1');
-        const assistant=await import('/static/js/model-assistant.js?v=draft2');
+        const assistant=await import('/static/js/model-assistant.js?v=draft3');
         proof.configureProofreading('another-project',async()=>'[]');
         assistant.refreshProofreading('another-project');
         if(!proof.activeFor('another-project'))throw Error('Proofreading moved to the chat project');
@@ -1824,7 +1827,7 @@ Another line in the right column.
     await page.unroute('**/account/extension-chats');
     console.log('PASS failed AI deletion retains draft and reopening waits for successful deletion');
     const sharing=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review27');
+      const {collaboration}=await import('/static/js/team.js?v=review28');
       const S={projectName:'invite-test',editors:new Map(),modified:new Set()};
       const requests=[];
       let rejectInvite;
@@ -1877,7 +1880,7 @@ Another line in the right column.
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=import22');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=import23');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},
@@ -1912,7 +1915,7 @@ Another line in the right column.
     console.log('PASS late project URL responses cannot replace newer links');
     // Resolve two real sync handlers in reverse order without altering project roles.
     const result = await page.evaluate(async () => {
-      const {collaboration} = await import('/static/js/team.js?v=review27');
+      const {collaboration} = await import('/static/js/team.js?v=review28');
       const pending = {};
       const entry = () => ({live:{version:'0',rows:[],stale:false,readonly:false}});
       const S = {projectName:'ordered',editors:new Map([['a',entry()],['b',entry()]]),modified:new Set()};
@@ -1935,7 +1938,7 @@ Another line in the right column.
     assert.deepEqual(result,{role:'review',versions:['a1','b1'],interrupted:true});
     console.log('PASS late sync preserves newer role and replaced editors interrupt flush');
     const caretPositions=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review27');
+      const {collaboration}=await import('/static/js/team.js?v=review28');
       const dom=document.createElement('div');
       dom.style.cssText='position:fixed;inset:0;pointer-events:none';
       document.body.append(dom);
@@ -1964,7 +1967,7 @@ Another line in the right column.
     assert.deepEqual(caretPositions,['50px','80px','','']);
     console.log('PASS collaborator carets follow scroll and clear on asset tabs even with a pending frame');
     const previewLoads=await page.evaluate(async()=>{
-      const {collaboration}=await import('/static/js/team.js?v=review27');
+      const {collaboration}=await import('/static/js/team.js?v=review28');
       const live={version:'0',rows:[],stale:false,readonly:false};
       const S={projectName:'preview',editors:new Map([['a',{live}]]),modified:new Set()};
       const loads=[];
@@ -2134,7 +2137,15 @@ Another line in the right column.
     await setRole('edit');
     await role('edit');
     const note = { name, action: 'comment', deliveryId:require('node:crypto').randomUUID(), file: 'main.tex', line: 1, quote: '', body: 'Check text' };
+    await post(member,manage,{...note,column:-1},400);
+    await post(member,manage,{...note,column:true},400);
+    const precise={...note,quote:'foo',column:12,deliveryId:require('node:crypto').randomUUID()};
+    const reply=await post(member,manage,precise);
+    assert.equal(reply.notes[0].column,12);
+    await post(member,manage,{...precise,column:10},409);
     const { notes } = await post(member, manage, note);
+    assert.equal(notes[0].column,null);
+    console.log('PASS comment columns survive storage and retries and old clients remain compatible');
     const resolve = { name, action: 'resolve', id: notes[0].id };
     await post(owner, manage, resolve);
     const retried=await post(member,manage,note);

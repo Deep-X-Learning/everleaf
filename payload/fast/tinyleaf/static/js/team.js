@@ -1,5 +1,5 @@
 import {responseOrder} from './request-order.js?v=1';
-import {reviewPanel,mapCommentDraft} from './review-panel.js?v=review27';
+import {reviewPanel,mapCommentDraft} from './review-panel.js?v=review28';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=review27";
 export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){

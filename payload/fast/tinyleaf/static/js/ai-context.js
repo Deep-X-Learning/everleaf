@@ -24,9 +24,11 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
  menu.hidden=true;
  let reading=0,disposed=false;
  const locked=()=>disposed||composer.classList.contains('ai-running');
+ const staleWarning=tr('An attached source was renamed or deleted. Remove it and attach the current file.','附件中的源文件已重命名或删除，请移除该附件后重新选择。');
+ const isCurrent=file=>!attached.has(file)||attached.get(file)(S.projectName);
  function current(items=files){
-  if(items.every(file=>!attached.has(file)||attached.get(file)(S.projectName)))return true;
-  error.textContent=tr('An attached source was renamed or deleted. Remove it and attach the current file.','附件中的源文件已重命名或删除，请移除该附件后重新选择。');
+  if(items.every(isCurrent))return true;
+  error.textContent=staleWarning;
   return false;
  }
  function canSend(){
@@ -36,6 +38,7 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
   return true;
  }
  function draw(){
+  if(error.textContent===staleWarning&&files.every(isCurrent))error.textContent='';
   chips.replaceChildren();
   for(const file of files){
    if(file.path||file.paths)trackAttachment(S.projectName,file);
@@ -50,7 +53,11 @@ export function contextMenu({S,tr,make,action,composer,attach,files,error,imageA
  function add(file){
   if(locked())return;
   if(file.path&&file.text===undefined&&!listSources().includes(file.path))return;
-  if(!files.some(f=>f.label===file.label&&f.text===file.text&&f.image===file.image))files.push(file);
+  // An explicit re-selection refreshes the path identity and source snapshot.
+  const index=files.findIndex(f=>f.label===file.label&&f.path===file.path&&
+   !!f.paths===!!file.paths&&f.text===file.text&&f.image===file.image);
+  if(index<0)files.push(file);
+  else files[index]=file;
   draw();menu.hidden=true;
  }
  // Capture the file identity when an @ suggestion appears, before selection.

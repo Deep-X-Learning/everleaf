@@ -40,7 +40,7 @@ export function selectionTools({team,S,tr,opts,startComment,startAI}){
   const {file,view,range}=target;
   dismiss();
   if(S.activeTab!==file||S.editorView!==view||!range.eq(view.state.selection.main))return;
-  callback({file,from:range.from,to:range.to,line:view.state.doc.lineAt(range.from).number,text:view.state.sliceDoc(range.from,range.to)});
+  callback({file,column:range.from-view.state.doc.lineAt(range.from).from,from:range.from,to:range.to,line:view.state.doc.lineAt(range.from).number,text:view.state.sliceDoc(range.from,range.to)});
  }
  add.onclick=()=>run(startComment);ai.onclick=()=>run(startAI);
  document.addEventListener('selectionchange',schedule,opts);
@@ -73,14 +73,24 @@ export function mapCommentDraft(project,file,update){
  anchor.to=Math.max(from,update.changes.mapPos(anchor.to,-1));
  anchor.from=from;
  anchor.quote=excerpt(update.state.doc.sliceString(from,Math.min(anchor.to,from+600)));
- anchor.line=update.state.doc.lineAt(from).number;
+ const line=update.state.doc.lineAt(from);
+ anchor.line=line.number;
+ anchor.column=from-line.from;
 }
 
-export function commentOffset(doc,line,quote){
- // Comments record a line but no column. Prefer any match starting on
- // that line, even if a previous occurrence is closer to its first column.
+export function commentOffset(doc,line,quote,column){
+ // CodeMirror offsets and JS strings both count UTF-16 code units. Use a
+ // saved column only as a hint, since later edits may have moved the quote.
  if(!quote)return -1;
  const text=doc.toString(),{from,to}=doc.line(line);
+ if(Number.isInteger(column)&&column>=0){
+  const expected=Math.min(from+column,to);
+  const right=text.indexOf(quote,expected);
+  if(right===expected)return right;
+  const left=text.lastIndexOf(quote,expected);
+  if(left>=from&&(right<0||right>to||expected-left<=right-expected))return left;
+  if(right>=0&&right<=to)return right;
+ }
  const after=text.indexOf(quote,from);
  if(after>=0&&after<=to)return after;
  const before=from?text.lastIndexOf(quote,from-1):-1;
@@ -146,6 +156,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
     const range=view.state.field(draftMark).iter();
     const at=range.value?range.from:doc.line(Math.min(anchor.line,doc.lines)).from;
     anchor.line=doc.lineAt(at).number;
+    if(range.value)anchor.column=at-doc.lineAt(at).from;
     const rect=view.coordsAtPos(at);
     y=rect?rect.top-bounds.top:at<view.viewport.from?4:bounds.height;
    }
@@ -184,7 +195,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
      // An earlier review action can keep this comment queued across a file change.
      if(anchor.removed||anchor.file!==file||!writable()||S.projectName!==project)
       throw Error(tr('File or access changed. Check your draft before sending.','文件或权限已变化，请检查草稿后再发送。'));
-     const payload={action:'comment',file,line:anchor.line,quote:anchor.quote,body:sent.trim()};
+     const payload={action:'comment',file,line:anchor.line,column:anchor.column,quote:anchor.quote,body:sent.trim()};
      const signature=JSON.stringify(payload);
      if(anchor.attempt?.signature!==signature)anchor.attempt={signature,id:crypto.randomUUID()};
      return manage({...payload,deliveryId:anchor.attempt.id});
@@ -215,7 +226,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   const doc=view.state.doc;
   let line=Math.min(n.line,doc.lines),offset=-1;
   if(n.quote){
-   offset=commentOffset(doc,line,n.quote);
+   offset=commentOffset(doc,line,n.quote,n.column);
    if(offset>=0)line=doc.lineAt(offset).number;
   }
   await openFileAtLine(n.file,line);
@@ -259,7 +270,7 @@ export async function reviewPanel({setDraft,draftMark,tracks,panel,make,action,S
   const previous=drafts.get(project);
   if(!previous?.body||await everConfirm(tr('Discard your unsent comment?','放弃尚未发送的评论？'),tr('Discard','放弃'),{danger:true})){
    if(!d.isConnected||project!==S.projectName)return;
-   drafts.set(project,{file:selection.file,line:selection.line,from:selection.from,to:selection.to,quote:excerpt(selection.text),body:''});
+   drafts.set(project,{file:selection.file,line:selection.line,column:selection.column,from:selection.from,to:selection.to,quote:excerpt(selection.text),body:''});
   }
  }
  if(!d.isConnected||project!==S.projectName)return;

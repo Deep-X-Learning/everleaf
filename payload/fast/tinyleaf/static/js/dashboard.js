@@ -4,6 +4,14 @@ import {workspaceFetch,bindWorkspace} from './workspace-request.js?v=1';
 import {entries} from './references-panel.js?v=bib20';
 import {preferences as localStorage,flushPreferences,refreshPreferences,setProjectState} from './account-store.js?v=revoke1';
 const accountRoot=document.documentElement.dataset;
+export async function projectFile(name,pdf,message){
+  const path=pdf?'/output/'+pdf.split('/').map(encodeURIComponent).join('/'):'/export';
+  const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+path,{cache:'no-store',redirect:'error'});
+  const mime=res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if(res.status!==200||mime!==(pdf?'application/pdf':'application/zip'))throw Error(message);
+  return res.blob();
+}
+
 export function projectDashboard({team,api,language,save,current,resume,theme,setTheme,setLang}){
   const root=document.createElement('dialog');
   root.id='projects-home';
@@ -248,13 +256,8 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     const data=await res.json();
     if(!res.ok||data.name!==name)throw Error(data.error||t('Could not import project','无法导入项目'));
   }
-  async function sourceArchive(name,message){
-    const res=await workspaceFetch('/api/projects/'+encodeURIComponent(name)+'/export',{cache:'no-store',redirect:'error'});
-    if(res.status!==200||res.headers.get('content-type')?.split(';')[0]!=='application/zip')throw Error(message);
-    return res.blob();
-  }
   async function copySource(sourceName,name){
-    await importProject(name,await sourceArchive(sourceName,t('Could not copy project','无法复制项目')));
+    await importProject(name,await projectFile(sourceName,null,t('Could not copy project','无法复制项目')));
   }
   function copyCurrent(){
     const source=current();
@@ -512,12 +515,15 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     };
     options[0].focus({preventScroll:true});
   }
-  async function downloadSource(name,valid=()=>true){
-    const archive=await sourceArchive(name,t('Could not download project. Check access and retry.','项目下载失败，请检查权限后重试。'));
+  function downloadSource(name,valid){
+    return downloadProject(name,null,valid);
+  }
+  async function downloadProject(name,pdf,valid=()=>true){
+    const file=await projectFile(name,pdf,t('Could not download project. Check access and retry.','项目下载失败，请检查权限后重试。'));
     if(!valid())return;
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(archive);
-    a.download=titleFor(name)+'.zip';a.click();
+    a.href=URL.createObjectURL(file);
+    a.download=titleFor(name)+(pdf?'.pdf':'.zip');a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),60000);
   }
   async function downloadSelected(names){
@@ -888,11 +894,7 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
         icon(actions,'edit',t('Edit display name','修改显示名称'),()=>createProject('rename',p));
         icon(actions,'copy',t('Make a copy','复制项目'),()=>createProject('copy',p));
         icon(actions,'download',t('Download source','下载源码'),()=>downloadSelected([p.name]));
-        if(p.pdf)icon(actions,'pdf',t('Download PDF','下载 PDF'),()=>{
-          const a=document.createElement('a');
-          a.href='/api/projects/'+encodeURIComponent(p.name)+'/output/'+p.pdf.split('/').map(encodeURIComponent).join('/');
-          a.download=title(p)+'.pdf';a.click();
-        });
+        if(p.pdf)icon(actions,'pdf',t('Download PDF','下载 PDF'),()=>downloadProject(p.name,p.pdf).catch(showError));
         icon(actions,'tag',t('Manage tags','管理标签'),e=>assign([p.name],e.currentTarget));
       }
       stateButtons(actions,[p.name]);

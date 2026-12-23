@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Record the selected column for new comments so a repeated phrase on the same line opens at the right occurrence. Existing comments still use the recorded line.
+- Allow explicit re-selection of a renamed or replaced AI attachment without keeping the stale copy.
+- Bind dashboard PDF downloads to the active workspace and reject partial downloads.
+- Let guest viewers retry a failed source read and show an empty preview when a project lacks a main document or the PDF cannot load.
+
 - Bind file tree downloads to the active workspace and reject partial responses for downloads, project copies and figure previews.
 - In Codex and Claude Code, retain the draft when a file in the mention menu is renamed or deleted before selection.
 - Prefer the saved line when a review comment quotes text that appears multiple times.

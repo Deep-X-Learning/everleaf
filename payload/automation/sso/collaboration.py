@@ -54,6 +54,10 @@ def schema(db):
     CREATE INDEX IF NOT EXISTS chat_idx ON team_chat(team,id);
     """)
 
+    # Existing comments keep their original line-only location.
+    if not any(row[1]=='source_column' for row in db.execute('PRAGMA table_info(team_notes)')):
+        db.execute('ALTER TABLE team_notes ADD COLUMN source_column INTEGER')
+
     # NULL keeps existing rows and older clients independent. Keeping the ID
     # on the message also follows a private discussion when it becomes shared.
     for table in ('team_chat','team_notes'):
@@ -106,7 +110,7 @@ def details(db,room,uid):
         WHERE m.team=? ORDER BY u.email""",(room['id'],))
     chats=db.execute("""SELECT c.id,c.stamp,c.body,u.email,u.display_name AS displayName FROM team_chat c JOIN collaborator_identity u ON u.id=c.user
         WHERE c.team=? ORDER BY c.id DESC LIMIT 100""",(room['id'],)).fetchall()
-    notes=db.execute('''SELECT n.id,n.stamp,n.file,n.line,n.quote,n.body,n.resolved,u.email,u.display_name AS displayName FROM team_notes n
+    notes=db.execute('''SELECT n.id,n.stamp,n.file,n.line,n.source_column AS "column",n.quote,n.body,n.resolved,u.email,u.display_name AS displayName FROM team_notes n
         JOIN collaborator_identity u ON n.user=u.id WHERE n.team=? ORDER BY n.id DESC LIMIT 200''',(room['id'],))
     link=db.execute('SELECT token,access FROM team_links WHERE team=?',(room['id'],)).fetchone()
     sharing={'linkAccess':link['access'] if link else None}
@@ -229,19 +233,22 @@ async def handle(req,me):
                 if room['access']=='view':return a.failed('Read only')
                 if action=='comment':
                     file,line,quote,body=[data.get(k) for k in ('file','line','quote','body')]
+                    column=data.get('column')
+                    if column is not None and (type(column)!=int or not 0<=column<=8000000):
+                        return a.failed('Invalid comment column',400)
                     if not (type(line)==int and 1<=line<=5000000 and isinstance(file,str) and 0<len(file)<500 and file.isprintable()
                             and all(part not in ('','.','..') for part in file.split('/')) and isinstance(quote,str) and len(quote)<=300
                             and valid_message(body,1500)):
                         return a.failed('Invalid comment',400)
                     # The write transaction serializes concurrent retries. Never
                     # change an existing comment or reset its resolved state.
-                    prior=delivery and db.execute('SELECT file,line,quote,body FROM team_notes WHERE team=? AND user=? AND delivery_id=?',
+                    prior=delivery and db.execute('SELECT file,line,quote,body,source_column FROM team_notes WHERE team=? AND user=? AND delivery_id=?',
                                                  (tid,uid,delivery)).fetchone()
                     if prior:
-                        if tuple(prior)!=(file,line,quote,body.strip()):return a.failed('Comment changed',409)
+                        if tuple(prior)!=(file,line,quote,body.strip(),column):return a.failed('Comment changed',409)
                     else:
-                        db.execute('INSERT INTO team_notes(team,user,stamp,file,line,quote,body,delivery_id) VALUES(?,?,?,?,?,?,?,?)',
-                            (tid,uid,int(time.time()),file,line,quote,body.strip(),delivery))
+                        db.execute('INSERT INTO team_notes(team,user,stamp,file,line,quote,body,delivery_id,source_column) VALUES(?,?,?,?,?,?,?,?,?)',
+                            (tid,uid,int(time.time()),file,line,quote,body.strip(),delivery,column))
                 elif type(data.get('id')) is int and 0<data['id']<2**63:
                     resolved=int(action=='resolve')
                     if not db.execute('UPDATE team_notes SET resolved=? WHERE id=? AND team=? AND resolved<>?',
