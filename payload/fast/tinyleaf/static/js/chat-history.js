@@ -2,6 +2,13 @@ import {excerpt} from './claude-memory.js?v=memory2';
 import {workspaceFetch} from './workspace-request.js?v=1';
 import {diffLines} from '../assets/chat/diff.js';
 
+export function moveDraft(drafts,from,to){
+ const draft=drafts.get(from);
+ if(!draft||from===to)return;
+ drafts.set(to,draft);
+ drafts.delete(from);
+}
+
 export function chatStore(project,plugin,mode,tr){
  async function call(op,fields={}){
   const res=await workspaceFetch('/account/extension-chats',{method:'POST',redirect:'error',

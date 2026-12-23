@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chatStore, context } from '../payload/fast/tinyleaf/static/js/chat-history.js';
+import { chatStore, context, moveDraft } from '../payload/fast/tinyleaf/static/js/chat-history.js';
 
 const save = chatStore('project','codex','web',en=>en);
 const body={messages:[{role:'user',content:'Test'}],paths:[]};
@@ -59,3 +59,17 @@ globalThis.fetch=async (_url,opts)=>{
 };
 await assert.rejects(save('delete',deletion),/Chat changed/);
 assert.equal(checks,0);
+
+// A first save can finish after the panel's close handler stashes the next prompt.
+const drafts=new Map();
+let acknowledge;
+globalThis.fetch=()=>new Promise(resolve=>{acknowledge=resolve});
+const retry=save('save',{...request,version:0}).then(()=>moveDraft(drafts,'new',request.chat));
+const followUp={text:'Review the next section',files:[{label:'results.tex'}]};
+drafts.set('new',followUp);
+acknowledge(Response.json({version:1}));
+await retry;
+assert.equal(drafts.has('new'),false);
+assert.equal(drafts.get(request.chat),followUp);
+moveDraft(drafts,'new',request.chat);
+assert.equal(drafts.get(request.chat),followUp);

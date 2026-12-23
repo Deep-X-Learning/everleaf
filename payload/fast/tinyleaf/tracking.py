@@ -51,18 +51,22 @@ def revise(rows,edits,before,after,author,track):
         delta=units(text)-(end-start)
         lo,hi=start,end
         same=[]
-        rest=[]
+        left=[];right=[]
         for r in rows:
             a,b=r['from'],r['to']
-            overlap=(a<end and b>start) or (a==b and start<=a<=end)
+            # A direct replacement touching a deletion edits only its
+            # neighbor. Keep that deletion pending at the same boundary.
+            deletion=a==b and start<=a<=end and (track or start==end)
+            overlap=(a<end and b>start) or deletion
             join=track and r['author']==author and now-r['stamp']<=30 and (b==start or a==end)
             if overlap or join:
                 same.append(r)
                 lo=min(lo,a);hi=max(hi,b)
+            elif a>=end:
+                r['from']+=delta;r['to']+=delta
+                right.append(r)
             else:
-                if a>=end:
-                    r['from']+=delta;r['to']+=delta
-                rest.append(r)
+                left.append(r)
         if track or same:
             parts=[];p=lo
             for r in same:
@@ -70,10 +74,11 @@ def revise(rows,edits,before,after,author,track):
             old=''.join(parts)+slice16(raw,p,hi)
             new=slice16(raw,lo,start)+text+slice16(raw,end,hi)
             if old!=new:
-                rest.append({'id':secrets.token_hex(12),'author':author,'stamp':now,
+                left.append({'id':secrets.token_hex(12),'author':author,'stamp':now,
                   'from':lo,'to':hi+delta,'old':old,'new':new})
         if same:raw=raw[:start*2]+text.encode("utf-16-le")+raw[end*2:]
-        rows=sorted(rest,key=lambda r:(r['from'],r['to']))
+        # Preserve original order even when several deletions now coincide.
+        rows=left+right
     return validate_rows(rows,after)
 
 def validate_rows(rows,after):

@@ -51,3 +51,27 @@ for first in (0, 1):
     _, undo = tracking.decide(left, {'action': 'reject', 'ids': [left[0]['id']]})
     assert apply(partial, undo) == original
 print('PASS partial rejections preserve IDs, line numbers and UTF-16 positions in either order')
+
+# Direct edits on either side of a pending deletion must survive rejection.
+# The zero-width row follows a replacement on its left, including line breaks.
+for edits, expected in (
+    ([[0, 1, '📝\n']], '📝\nbc'),
+    ([[1, 2, 'C']], 'abC'),
+    ([[0, 1, ''], [1, 2, '']], 'b'),
+):
+    rows = tracking.revise([], [[1, 2, '']], 'abc', 'ac', 'Alice', True)
+    pending = rows[0]['id']
+    updated = apply('ac', edits)
+    rows = tracking.revise(rows, edits, 'ac', updated, 'Bob', False)
+    assert len(rows) == 1 and rows[0]['author'] == 'Alice'
+    _, undo = tracking.decide(rows, {'action': 'reject', 'ids': [pending]})
+    assert apply(updated, undo) == expected
+
+# Three suggestions collapse to the same position. Keep their document order.
+rows = tracking.revise([], [[1, 2, 'B']], 'abc', 'aBc', 'Alice', True)
+rows = tracking.revise(rows, [[0, 1, ''], [2, 3, '']], 'aBc', 'B', 'Bob', True)
+rows = tracking.revise(rows, [[0, 1, '']], 'B', '', 'Carol', False)
+assert [r['old'] for r in rows] == ['a', 'b', 'c']
+_, undo = tracking.decide(rows, {'action': 'reject', 'ids': [r['id'] for r in rows]})
+assert apply('', undo) == 'abc'
+print('PASS untracked edits beside deletions preserve authorship, rejection order and direct edits')

@@ -155,7 +155,11 @@ Imported source
 Right column opening sentence here.
 Another line in the right column.
 \end{document}`;
-        return [...new Uint8Array(await outputZip([['paper.tex',new TextEncoder().encode(tex)]]).arrayBuffer())];
+        return [...new Uint8Array(await outputZip([
+          ['paper.tex',new TextEncoder().encode(tex)],
+          ['notes.txt',new TextEncoder().encode('Review notes')],
+          ['chart.svg',new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>')]
+        ]).arrayBuffer())];
       });
       const builds=[];
       await page.route('**/api/projects/AutoPaper/compile',route=>{
@@ -180,6 +184,41 @@ Another line in the right column.
         },line,{timeout:5000});
       }
       console.log('PASS same-page PDF double clicks across rows and columns');
+      await page.waitForFunction(()=>history.state?.source?.file==='paper.tex');
+      const tab=path=>page.locator('.editor-tab[data-path="'+path+'"]');
+      const active=path=>page.locator('.editor-tab.active[data-path="'+path+'"]').waitFor({timeout:5000});
+      await page.locator('#file-tree .file-item[title="notes.txt"]').click();
+      await active('notes.txt');
+      await page.locator('.editor-tab-pane.active .cm-content').click();
+      await page.locator('#file-tree .file-item[title="chart.svg"]').click();
+      await active('chart.svg');
+      assert.equal(await page.evaluate(()=>history.state.source.file),'chart.svg');
+      const failNotes=route=>route.request().postDataJSON().file==='notes.txt'
+        ?route.fulfill({status:503,json:{error:'Temporary failure'}}):route.continue();
+      await page.route('**/AutoPaper/sync',failNotes);
+      await page.reload();
+      await page.locator('#loading-overlay').waitFor({state:'hidden'});
+      await active('chart.svg');
+      assert.equal(await tab('notes.txt').count(),0);
+      await page.unroute('**/AutoPaper/sync',failNotes);
+      await page.reload();
+      await page.locator('#loading-overlay').waitFor({state:'hidden'});
+      await active('chart.svg');
+      assert.equal(await tab('notes.txt').count(),1);
+      await tab('notes.txt').click();
+      await active('notes.txt');
+      await page.route('**/AutoPaper/sync',failNotes);
+      await page.reload();
+      await page.locator('#loading-overlay').waitFor({state:'hidden',timeout:8000});
+      await active('chart.svg');
+      assert.equal(await tab('notes.txt').count(),0);
+      await page.unroute('**/AutoPaper/sync',failNotes);
+      await page.reload();
+      await page.locator('#loading-overlay').waitFor({state:'hidden'});
+      await active('notes.txt');
+      await tab('paper.tex').click();
+      await active('paper.tex');
+      console.log('PASS active asset survives reload and failed tab restores are retried on the next load');
       // Simulate a cleared draft cache while a full PDF still exists.
       await page.evaluate(()=>localStorage.setItem('paper-AutoPaper-draft','1'));
       await page.reload();
@@ -293,7 +332,7 @@ Another line in the right column.
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=preview10');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview11');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -371,7 +410,7 @@ Another line in the right column.
     {
       const archive=page.waitForEvent('download',{timeout:6000});
       const ids=await page.evaluate(async()=>{
-        const {readerBuild}=await import('/static/js/reader-build.js?v=preview10');
+        const {readerBuild}=await import('/static/js/reader-build.js?v=preview11');
         const host=document.createElement('div');
         host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
         const controller=new AbortController(),ids=[];
@@ -452,7 +491,7 @@ Another line in the right column.
       console.log('PASS stop before the compilation ID arrives cancels exactly once');
     }
     assert.deepEqual(await page.evaluate(async()=>{
-      const {readerBuild}=await import('/static/js/reader-build.js?v=preview10');
+      const {readerBuild}=await import('/static/js/reader-build.js?v=preview11');
       const host=document.createElement('div'),controller=new AbortController();
       host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
       const interval=window.setInterval;

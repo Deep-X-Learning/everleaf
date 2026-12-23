@@ -5,7 +5,7 @@ import {workbench} from './agent-workbench.js?v=map3';
 import {promptPicker} from './agent-prompt.js?v=modal1';
 import {agentPanel,agentHeader} from './agent-panel.js?v=chats15';
 import {agentControls,reviewRequests} from './agent-controls.js?v=modal1';
-import {chatStore,reviewDiff,askPermission,context} from './chat-history.js?v=chats17';
+import {chatStore,reviewDiff,askPermission,context,moveDraft} from './chat-history.js?v=chats18';
 import {runHarness} from './harness.js?v=scope13';
 import {webProvider,sharedProviders} from './web-provider.js?v=audit2';
 import {projectTurn} from './project-agent.js?v=syncblank1';
@@ -373,8 +373,7 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
       const body={...local.snapshot,archived:false};
       const saving=store('save',{projectId,chat:copy,version:0,body}).then(()=>{
        if(unsaved.get(conflictKey)!==local)return;
-       if(drafts.has(conflictKey))drafts.set(cacheKey(copy),drafts.get(conflictKey));
-       drafts.delete(conflictKey);
+       moveDraft(drafts,conflictKey,cacheKey(copy));
        unsaved.delete(conflictKey);
        sessionStorage.setItem(activeKey,copy);
       });
@@ -532,7 +531,8 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
      unsaved.delete(draftKey());
      saveFailed=false;
      if(error.textContent===saveError)error.textContent='';
-     if(!version)drafts.delete(draftKey());
+     // Closing during a first-save retry may have stashed a follow-up prompt.
+     if(!version)moveDraft(drafts,draftKey(),cacheKey(chat));
      version=res.version;
      let row=rows.find(r=>r.chat===chat);
      if(!row){row={chat};rows.unshift(row)}

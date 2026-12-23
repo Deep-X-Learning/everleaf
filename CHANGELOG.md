@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Keep direct edits next to suggested deletions intact when a reviewer rejects the deletions.
+- Restore the active image or PDF after refresh and retain the saved tab list if a file temporarily fails to load.
+- Keep follow-up prompts and attachments when a new AI chat finishes retrying its first save after the panel closes.
+- Apply Viewer draft settings changed during compilation and queue build requests made while the initial preview loads.
+
 - Preserve adjacent suggestions, authors and UTF-16 ranges when rejecting only part of a review.
 - Serialize file moves, deletions and project settings with document sync. Replace the settings file atomically so readers never see a partial update.
 - Combine adjacent tracked edits before computing suggestion ranges so reviewers can save and reject them reliably.

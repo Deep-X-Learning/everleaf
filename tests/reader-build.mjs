@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readerBuild} from '../payload/fast/tinyleaf/static/js/reader-build.js';
+
+class Element {
+  classList={toggle(){}};
+  append(){}
+  before(){}
+  remove(){}
+  setAttribute(){}
+  removeAttribute(){}
+  getAttribute(){return ''}
+  closest(){return this}
+  querySelector(){return this}
+}
+const element=()=>new Element();
+globalThis.document={
+  body:element(),createElement:element,createElementNS:element,
+  createDocumentFragment:element,addEventListener(){}
+};
+globalThis.window={addEventListener(){}};
+
+function setup(t){
+  const button=element(),controller=new AbortController(),calls=[],shown=[];
+  button.parentElement=element();
+  t.after(()=>controller.abort());
+  const build=readerBuild({
+    button,signal:controller.signal,active:()=>true,t:en=>en,notice:assert.fail,
+    request:async params=>{
+      if(params.op==='forward')return Response.json({id:params.id});
+      calls.push(params);
+      return new Response(JSON.stringify({lines:[],id:calls.length})+'\n'+(params.draft?'draft':'full'));
+    },
+    display:async blob=>{shown.push(await blob.text())}
+  });
+  return {build,button,calls,shown,controller};
+}
+
+test('settings changed during a build apply once to the displayed PDF',async t=>{
+  const {build,calls,shown}=setup(t);
+  const compiling=build.run();
+  for(const mode of [true,false,true])build.set('draft',mode);
+  assert.equal(calls.length,1);
+  await compiling;
+  assert.deepEqual(shown,['full','draft']);
+  assert.equal(await build.locate('forward',{},()=>null).then(data=>data.id),2);
+});
+
+test('reverting draft mode before completion avoids redundant compilation',async t=>{
+  const {build,shown}=setup(t);
+  const compiling=build.run();
+  build.set('draft',true);
+  build.set('draft',false);
+  await compiling;
+  assert.deepEqual(shown,['full']);
+});
+
+test('initial PDF load defers draft and scratch requests until ready',async t=>{
+  const {build,button,calls,shown}=setup(t);
+  button.disabled=true;
+  await build.run(true);
+  build.set('draft',true);
+  assert.equal(calls.length,0);
+  button.disabled=false;
+  await build.ready();
+  assert.equal(calls[0].scratch,true);
+  assert.deepEqual(shown,['draft']);
+});
+
+test('leaving the viewer discards pending draft changes',async t=>{
+  const {build,controller,calls,shown}=setup(t);
+  const compiling=build.run();
+  build.set('draft',true);
+  controller.abort();
+  await compiling;
+  assert.equal(calls.length,1);
+  assert.deepEqual(shown,[]);
+});

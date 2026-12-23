@@ -2,7 +2,7 @@ import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=savegu
 import {assetPane,isFigure} from './project-asset.js?v=1';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=preview10'
+import {readerBuild} from './reader-build.js?v=preview11'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync27'
 import {fileDialog} from './add-files.js?v=copy25';
@@ -1491,7 +1491,7 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=scope13';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review26';
 import {collaboration} from './team.js?v=review26';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats17';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats18';
 import {sharedProviders} from './web-provider.js?v=audit2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
@@ -1606,8 +1606,8 @@ async function init() {
       const name=requested||projects[0].name;
       const saved=window.history.state?.source;
       const position=deepLink||saved;
-      await openProject(name);
-      if(position && (position.project===name||position.project===route?.[1]) &&
+      const failedTabs=await openProject(name);
+      if(position && !failedTabs?.includes(position.file) && (position.project===name||position.project===route?.[1]) &&
          S.files.includes(position.file)){
         await openFileAtLine(position.file,Math.max(1,position.line||1));
       }
@@ -2832,14 +2832,27 @@ async function openProject(name) {
   // Restore persisted tabs (drop paths that no longer exist).
   const persisted = loadPersistedTabs();
   const validTabs = persisted.tabs.filter((p) => S.files.includes(p));
+  const failedTabs=[];
   if (validTabs.length > 0) {
-    for (const p of validTabs) {
-      try { await openFile(p); } catch {}
-      if(epoch!==projectEpoch)return;
+    // Opening a tab normally saves the entire list. Do not replace the
+    // previous session with a partial list during a slow or failed restore.
+    restoringTabs = epoch;
+    try {
+      for (const path of validTabs) {
+        try { await openFile(path); } catch { failedTabs.push(path); }
+        if(epoch!==projectEpoch)return;
+      }
+      if(S.tabs.includes(persisted.active))switchTab(persisted.active);
+      if(!S.tabs.length && S.files.includes(S.mainFile) && !validTabs.includes(S.mainFile)){
+        try { await openFile(S.mainFile); } catch { failedTabs.push(S.mainFile); }
+        if(epoch!==projectEpoch)return;
+      }
+    } finally {
+      if(restoringTabs===epoch)restoringTabs=null;
     }
-    const desiredActive = persisted.active && validTabs.includes(persisted.active)
-      ? persisted.active : validTabs[validTabs.length - 1];
-    if (desiredActive && S.tabs.includes(desiredActive)) switchTab(desiredActive);
+    if(failedTabs.length){
+      showToast((currentLang==='zh'?'部分标签页未能恢复：':'Could not restore tabs: ')+failedTabs.join(', '),'warn');
+    }else persistTabs();
   } else if (S.files.includes(S.mainFile)) {
     await openFile(S.mainFile);
   } else if (S.files.length > 0) {
@@ -2873,6 +2886,7 @@ async function openProject(name) {
     localStorage.setItem("tinyleaf-shortcuts-seen", "1");
     showShortcutsPopup();
   }
+  return failedTabs;
 }
 
 // ══════════════════════════════════════════
@@ -3160,9 +3174,16 @@ function renderTabs() {
   }
 }
 
-// Persist open tabs + active tab per project (drop on project close).
+let restoringTabs=null;
 function persistTabs() {
-  if (!S.projectName) return;
+  if (!S.projectName || restoringTabs===projectEpoch) return;
+  // Asset tabs have no cursor event. Save the active file immediately so
+  // a reload cannot reopen a closed tab or jump back to a previous source.
+  if (S._ready && accountRoot.workspace && location.hash!=='#projects') {
+    const view=activeEditor();
+    const source=S.activeTab ? {project:S.projectName,file:S.activeTab,line:view?lineFromCursor(view):1} : null;
+    window.history.replaceState({...window.history.state,source},'');
+  }
   const key = treeStorageKey("tabs");
   try {
     localStorage.setItem(key, JSON.stringify({ tabs: S.tabs, active: S.activeTab }));

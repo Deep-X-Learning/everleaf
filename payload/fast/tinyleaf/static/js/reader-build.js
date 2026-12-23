@@ -122,8 +122,21 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
    if(seq===logRequest)output.update([t('Compilation log unavailable.','暂时无法读取编译日志。')],[])
   }
  }
+ // The guest viewer disables Recompile during its initial PDF load. Settings
+ // and menu actions can still request a build before that load finishes.
+ let pending=false
+ function ready(){
+  if(pending)return run()
+ }
  async function run(scratch=false){
-  if(signal.aborted||busy||button.disabled||!active())return
+  if(signal.aborted||busy||!active())return
+  if(button.disabled){
+   pending=true
+   if(scratch)fresh=true
+   return
+  }
+  pending=false
+  const draft=prefs.draft
   buildSequence++
   output.busy(true)
   busy=true;button.disabled=true;button.setAttribute('aria-busy','true')
@@ -143,7 +156,11 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
     previewId=meta.id;version=meta.version
    }
   }catch{if(active())notice(t('Could not compile this preview. Please retry.','预览编译失败，请重试。'))}
-  finally{output.busy(false);busy=false;button.disabled=false;button.removeAttribute('aria-busy')}
+  finally{
+   output.busy(false);busy=false;button.disabled=false;button.removeAttribute('aria-busy')
+   // Settings can change during compilation. Only rebuild for a net change.
+   if(prefs.draft!==draft)await run()
+  }
  }
  button.onclick=()=>run()
  const timer=setInterval(async()=>{
@@ -159,7 +176,7 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
   }catch{}finally{polling=false}
  },8000)
  signal.addEventListener('abort',()=>{clearInterval(timer);group.remove();menu.remove()},{once:true})
- return {prefs,set,run,restore,async locate(op,params,fallback){
+ return {prefs,set,run,ready,restore,async locate(op,params,fallback){
   const id=previewId
   if(!id)return fallback()
   const r=await request({op,id,...params})
