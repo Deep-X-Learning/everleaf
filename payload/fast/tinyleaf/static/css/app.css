@@ -450,7 +450,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 .search-match:hover { background: var(--bg-hover); color: var(--text); }
 .search-match .line-num { color: var(--accent); min-width: 32px; text-align: right; flex-shrink: 0; }
-.search-match .line-text { overflow: hidden; text-overflow: ellipsis; }
+.search-match .line-text { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-match mark[data-clipped]::after { content: "…"; }
 .search-match .line-text mark { background: rgba(255, 200, 0, 0.35); color: inherit; border-radius: 2px; padding: 0 1px; }
 
 /* ── Git panel ── */

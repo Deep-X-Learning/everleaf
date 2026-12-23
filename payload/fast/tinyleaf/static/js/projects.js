@@ -3342,7 +3342,7 @@ function latexCompletionSource(context) {
 // may take focus, including a click on a tab that is already open.
 const pendingReads=new Map();
 let fileNavigation=0;
-async function openFile(filePath,fromTree=false,reload=null) {
+async function openFile(filePath,fromTree=false,reload=null,signal=null) {
   const ticket=++fileNavigation, project=S.projectName;
   selectedTreeFolder=null;
   if (!S.projectName) return;
@@ -3394,14 +3394,14 @@ async function openFile(filePath,fromTree=false,reload=null) {
   let data,langExt;
   try{[data,langExt]=await read}
   catch(err){
-    if(ticket!==fileNavigation)return;
+    if(ticket!==fileNavigation||signal?.aborted)return;
     if(!fromTree)throw err;
     showToast(err.message,'error');
     return;
   }finally{
     if(pendingReads.get(filePath)===read)pendingReads.delete(filePath);
   }
-  if(ticket!==fileNavigation||project!==S.projectName)return;
+  if(ticket!==fileNavigation||project!==S.projectName||signal?.aborted)return;
 
   if(reload&&(S.activeTab!==filePath||S.editors.get(filePath)!==reload.entry||
       reload.doc!==reload.entry.view.state.doc||reload.version!==reload.entry.live?.version))return;
@@ -4710,6 +4710,7 @@ function switchSidebarTab(tabName) {
 // Project Search
 // ══════════════════════════════════════════
 let searchJob;
+const clippedHits=new WeakMap();
 function cancelProjectSearch(){
   searchJob?.abort();
   searchJob=null;
@@ -4737,7 +4738,7 @@ async function advancedSearch(project,source,flags,signal,subset){
   if(signal.aborted)return;
   files.sort(([a],[b])=>a.localeCompare(b));
   return new Promise((resolve,reject)=>{
-    const worker=new Worker('/static/js/project-search-worker.js?v=search1');
+    const worker=new Worker('/static/js/project-search-worker.js?v=search19');
     const stop=()=>{worker.terminate();clearTimeout(timer);signal.removeEventListener('abort',cancel)};
     const cancel=()=>{stop();resolve()};
     const timer=setTimeout(()=>{stop();reject(Error(currentLang==='zh'?'搜索超时，请简化表达式。':'Search timed out. Simplify the expression.'))},3500);
@@ -4772,7 +4773,8 @@ async function projectSearch(query){
       const literal=new RegExp(source,sensitive?'u':'iu');
       const refresh=new Set([...S.editors.keys()].filter(path=>S.files.includes(path)));
       for(const [path,rows] of Object.entries(data.results)){
-        if(rows.some(row=>!literal.test(row.text)))refresh.add(path);
+        // A saved snippet can contain the first match but omit later ones.
+        if(rows.some(row=>row.text.length>=300||!literal.test(row.text)))refresh.add(path);
       }
       if(refresh.size){
         const fresh=await advancedSearch(project,source,flags,job.signal,[...refresh]);
@@ -4806,6 +4808,7 @@ function renderSearchResults(data, query, caseSensitive) {
   statusEl.textContent = summary;
 
   const flags = caseSensitive ? "gu" : "giu";
+  const clipped=[];
   const highlightRe = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
 
   let html = "";
@@ -4822,9 +4825,10 @@ function renderSearchResults(data, query, caseSensitive) {
       const parts = [];
       let last = 0;
       const ranges=m.ranges??Array.from(m.text.matchAll(highlightRe),hit=>[hit.index,hit.index+hit[0].length]);
-      for (const [from,to] of ranges) {
+      for (const [from,to,full] of ranges) {
         if (from > last) parts.push(escapeHtml(m.text.slice(last, from)));
-        parts.push('<mark data-column="'+((m.offset??0)+from)+'">'+escapeHtml(m.text.slice(from,to))+'</mark>');
+        const index=full?' data-clipped="'+(clipped.push(full)-1)+'"':'';
+        parts.push('<mark data-column="'+((m.offset??0)+from)+'"'+index+'>'+escapeHtml(m.text.slice(from,to))+'</mark>');
         last = to;
       }
       if (last < m.text.length) parts.push(escapeHtml(m.text.slice(last)));
@@ -4835,10 +4839,15 @@ function renderSearchResults(data, query, caseSensitive) {
     html += `</div></div>`;
   }
   resultsEl.innerHTML = html;
+  for(const mark of resultsEl.querySelectorAll('mark[data-clipped]')){
+    clippedHits.set(mark,clipped[Number(mark.dataset.clipped)]);
+  }
 }
 
 async function openFileAtLine(filePath, lineNum, text, hit) {
-  if (filePath !== S.currentFile) await openFile(filePath);
+  if (filePath !== S.currentFile) await openFile(filePath,false,null,hit?.signal);
+  else if(hit)fileNavigation++; // Cancel an older jump still waiting on another file.
+  if(hit?.signal?.aborted)return;
   // PDFs and images open in the preview pane and keep the previous editor
   // active; only jump when the requested file is the active editor tab.
   if (S.currentFile === filePath && S.editorView) {
@@ -7340,7 +7349,7 @@ document.getElementById("search-results").addEventListener("click", (e) => {
   const match = e.target.closest(".search-match[data-file]");
   if(match){
     const mark=e.target.closest('mark')||match.querySelector('mark');
-    const hit=mark&&{column:Number(mark.dataset.column),text:mark.textContent};
+    const hit=mark&&{column:Number(mark.dataset.column),text:clippedHits.get(mark)??mark.textContent,signal:searchJob?.signal};
     openFileAtLine(match.dataset.file,Number(match.dataset.line),undefined,hit)
       .catch(err=>{if(match.isConnected)showToast(err.message,'error')});
   }
