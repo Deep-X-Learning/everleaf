@@ -760,7 +760,12 @@ def api_write_file(request, name, file_path):
 def api_delete_file(request, name, file_path):
     from tinyleaf.handlers import handle_delete_file
 
-    return handle_delete_file(_config, name, file_path)
+    from tinyleaf import live
+
+    with live.lock:
+        result = handle_delete_file(_config, name, file_path)
+        live.created += 1
+        return result
 
 
 @app.get("/api/projects/<name>/check/<path:file_path>")
@@ -781,7 +786,10 @@ def api_get_config(request, name):
 def api_put_config(request, name):
     from tinyleaf.handlers import handle_put_config
 
-    return handle_put_config(request.json(), _config, name)
+    from tinyleaf import live
+
+    with live.lock:
+        return handle_put_config(request.json(), _config, name)
 
 
 @app.post("/api/projects/<name>/compile")
@@ -902,7 +910,12 @@ def api_mkdir(request, name):
 def api_rename_path(request, name):
     from tinyleaf.handlers import handle_rename_path
 
-    return handle_rename_path(request.json(), _config, name)
+    from tinyleaf import live
+
+    with live.lock:
+        result = handle_rename_path(request.json(), _config, name)
+        live.created += 1
+        return result
 
 
 @app.post("/api/projects/<name>/new-asset/<path:file_path>")

@@ -67,12 +67,12 @@
   "fast/tinyleaf/cli.py": "3b94e4c049957285d6f6fc3849ba1016818d329fd5bc95684bdb4e0170bb476d",
   "fast/tinyleaf/compiler.py": "b6267261e38841482bebec02092cb2a0262c9bce0cbc930010933bff2f243708",
   "fast/tinyleaf/git_ops.py": "495b6b0b68c8a5dc90d5523193741600f9912e007a6ee4792aa2245d397fd9a0",
-  "fast/tinyleaf/handlers.py": "eac7b8c227f3a3da6eff7730db13da6af5d9374713607cd5790ae64043f891ec",
-  "fast/tinyleaf/live.py": "646e11aa4393e36725b65be1583e36a7b9070b0e33cee1b4e2f57f30bad072d1",
+  "fast/tinyleaf/handlers.py": "f4ef627776b9a284999250578f429870a1f985d936da1d599e111b8a723596c8",
+  "fast/tinyleaf/live.py": "989c714bce4a07876c17ef432246cfd5f451d4f602e840645b04b4bc9945f142",
   "fast/tinyleaf/projects.py": "bf0bca44ea0def85bffcd0d5d750284f29c97e752c98d8ce0e5c039569ed1f9e",
   "fast/tinyleaf/registry.py": "586c6a1425fcfe03cc37e61c82d127131a362af87550ee9c3ff297e1de6c6683",
   "fast/tinyleaf/revisions.py": "5f5a27b1e7712c878248c4777125b704be673891f57688ee4415dc0eede2e4a7",
-  "fast/tinyleaf/server.py": "4a8ee5abe68ef99cad86921f876b8a11bdc3a41c0583d72193f96661554b0d9f",
+  "fast/tinyleaf/server.py": "e87b8e30f604c15810de81a3091375e42c4e5703fe931a9ff792774a8d2c61ed",
   "fast/tinyleaf/static/assets/NotoSans-Bold.ttf": "d00e79e314c9400eeaacb4043c2f4b0a0cd6da0b5ba5c76ee921b5d1bfa9841b",
   "fast/tinyleaf/static/assets/NotoSans-LICENSE.txt": "2c65e7129b6c67ff503b1c65be981c73bf8cd8a0ec8772a31d66178f69cdfebd",
   "fast/tinyleaf/static/assets/NotoSans-Regular.ttf": "d78a4640e19e06c128e2041d480d5ddfd8db4fdecb3d582ca12b26aef1548bf9",
@@ -221,6 +221,6 @@
   "fast/tinyleaf/static/js/web-provider.js": "de6843572f3307bd8120cd6c661e551f87f52378938840893bce1f1536f9bd8b",
   "fast/tinyleaf/static/js/workspace-request.js": "28aad2dc0c2c86dae04201000c87188c83c652612823ef80c20f967866175652",
   "fast/tinyleaf/static/js/writing.js": "c0b2c87a127122d28ffb22ed12c2821f4de623098f3442873dfd48d81a506848",
-  "fast/tinyleaf/tracking.py": "99cb988ec2c4be74c6b4d9d59eec1d3c65bdd62ff69b76a8dce0fb71711d1e84",
+  "fast/tinyleaf/tracking.py": "a3de29f2083d7771f5076cce6871017720ec555fc285c634806c609f9930faff",
   "fast/tinyleaf/vendor.py": "fd1c507b6f6458e2e26e960c561186ff5851d0a1ae5f49956af9de2b07a5227e"
 }

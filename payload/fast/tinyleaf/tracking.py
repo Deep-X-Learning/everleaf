@@ -74,6 +74,9 @@ def revise(rows,edits,before,after,author,track):
                   'from':lo,'to':hi+delta,'old':old,'new':new})
         if same:raw=raw[:start*2]+text.encode("utf-16-le")+raw[end*2:]
         rows=sorted(rest,key=lambda r:(r['from'],r['to']))
+    return validate_rows(rows,after)
+
+def validate_rows(rows,after):
     raw=after.encode('utf-16-le')
     last=0;line=1
     for r in rows:
@@ -90,5 +93,14 @@ def decide(rows,decision):
     ids=set(ids)
     target=[r for r in rows if r['id'] in ids]
     if len(target)!=len(ids):abort(409,'Suggestions changed. Review the latest version.')
-    edits=[[r['from'],r['to'],r['old']] for r in target] if decision['action']=='reject' else []
-    return [r for r in rows if r['id'] not in ids],edits
+    # Rows are ordered and disjoint. Rejection restores only selected rows.
+    # A deletion has zero width and can share an endpoint with a replacement.
+    # Treating the undo as ordinary typing would merge that neighbor into it.
+    remaining=[];edits=[];shift=0
+    for r in rows:
+        if r['id'] not in ids:
+            remaining.append({**r,'from':r['from']+shift,'to':r['to']+shift})
+        elif decision['action']=='reject':
+            edits.append([r['from'],r['to'],r['old']])
+            shift+=units(r['old'])-(r['to']-r['from'])
+    return remaining,edits

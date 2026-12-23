@@ -31,6 +31,7 @@ printf '%s\n' "$password" | bash setup.sh auto --trial --password-stdin --host d
     venv/bin/python "$OLDPWD/tests/backup.py"
     venv/bin/python "$OLDPWD/tests/compile_cancel.py"
     venv/bin/python "$OLDPWD/tests/tracked_edits.py"
+    venv/bin/python "$OLDPWD/tests/project_mutations.py"
     venv/bin/python "$OLDPWD/tests/workspace_state.py"
     printf '%s\n' "$password" | venv/bin/python -c '
 import accounts, secrets, sys, time

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve adjacent suggestions, authors and UTF-16 ranges when rejecting only part of a review.
+- Serialize file moves, deletions and project settings with document sync. Replace the settings file atomically so readers never see a partial update.
 - Combine adjacent tracked edits before computing suggestion ranges so reviewers can save and reject them reliably.
 - Save edits made while compiler preferences are pending before starting a build. Ignore pending file jumps when the last tab closes.
 - Verify lost AI chat deletion receipts against the current project's session list without repeating the deletion.

@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import threading
+import tempfile
 import time
 import zipfile
 
@@ -62,8 +63,16 @@ def _read_project_config(project_dir):
 def _write_project_config(project_dir, config_data):
     """Write .tinyleaf.json to a project directory."""
     config_path = os.path.join(project_dir, CONFIG_FILE)
-    with open(config_path, "w") as f:
-        json.dump(config_data, f, indent=2, ensure_ascii=False)
+    # Readers (including compilation) must see a complete old or new file.
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=project_dir,
+                                      prefix=".config-", delete=False)
+    try:
+        with tmp:
+            json.dump(config_data, tmp, indent=2, ensure_ascii=False)
+        os.replace(tmp.name, config_path)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
 
 
 def _detect_main_file(project_dir):

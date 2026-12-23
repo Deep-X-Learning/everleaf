@@ -118,7 +118,10 @@ def sync(request,name):
             if meta.get('staleReview') and data.get('tracking'):abort(409,'File changed outside review. Check existing suggestions.')
             save_rows=bool(rows or data.get('tracking') or data.get('decision'))
             if save_rows:
-                rows=tracking.revise(rows,changes,before,updated,data['author'],data.get('tracking') is True)
+                if data.get('decision') is not None:
+                    rows=tracking.validate_rows(rows,updated)
+                else:
+                    rows=tracking.revise(rows,changes,before,updated,data['author'],data.get('tracking') is True)
                 if rows:records[key]={'hash':tracking.digest(updated),'rows':rows}
                 else:records.pop(key,None)
                 meta['suggestions']=rows

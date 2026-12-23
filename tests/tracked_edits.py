@@ -31,3 +31,23 @@ assert len(rows) == 1 and rows[0]['old'] == 'bc'
 _, undo = tracking.decide(rows, {'action': 'reject', 'ids': [rows[0]['id']]})
 assert apply(updated, undo) == original
 print('PASS adjacent changes inside another reviewer’s insertion preserve the original')
+
+# The inverse operation must keep the identity of unselected suggestions
+# when earlier rows restore multiple UTF-16 units and line breaks.
+original = '📝\nab'
+rows = []
+draft = original
+for author, edits in [('A', [[3, 4, 'X']]), ('B', [[0, 3, '']])]:
+    updated = apply(draft, edits)
+    rows = tracking.revise(rows, edits, draft, updated, author, True)
+    draft = updated
+for first in (0, 1):
+    left, undo = tracking.decide(rows, {'action': 'reject', 'ids': [rows[first]['id']]})
+    partial = apply(draft, undo)
+    tracking.validate_rows(left, partial)
+    assert left[0]['author'] == rows[1-first]['author']
+    assert left[0]['id'] == rows[1-first]['id']
+    assert left[0]['line'] == (2 if first == 0 else 1)
+    _, undo = tracking.decide(left, {'action': 'reject', 'ids': [left[0]['id']]})
+    assert apply(partial, undo) == original
+print('PASS partial rejections preserve IDs, line numbers and UTF-16 positions in either order')

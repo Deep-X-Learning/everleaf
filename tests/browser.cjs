@@ -2012,8 +2012,25 @@ Another line in the right column.
     await post(member, sync, reject, 403);
     await post(owner, sync, { ...reject, client: 'owner', base: initial.version }, 409);
     await post(owner, sync, { ...reject, client: 'owner' });
-    const restored = await post(member, sync, doc);
+    let restored = await post(member, sync, doc);
     assert.equal(restored.content, initial.content);
+    // Two reviewers edit adjacent ranges. Rejecting one must leave the
+    // other's zero-width suggestion intact, including its identifier.
+    const ownerRevision=await post(owner,sync,{...doc,client:'owner',base:restored.version,
+      tracking:true,tx:'adjacent-replace',changes:[[1,2,'📝']]});
+    const memberDeletion=await post(member,sync,{...doc,base:ownerRevision.version,
+      tx:'adjacent-delete',changes:[[0,1,'']]});
+    const remainingSuggestion=memberDeletion.suggestions.find(row=>row.new==='');
+    assert.ok(remainingSuggestion);
+    const partial=await post(owner,sync,{...doc,client:'owner',base:memberDeletion.version,
+      tx:'partial-reject',decision:{action:'reject',ids:[ownerRevision.suggestions[0].id]}});
+    assert.deepEqual(partial.suggestions,[remainingSuggestion]);
+    await post(owner,sync,{...doc,client:'owner',base:partial.version,
+      tx:'remaining-reject',decision:{action:'reject',ids:[remainingSuggestion.id]}});
+    restored=await post(member,sync,doc);
+    assert.equal(restored.content,initial.content);
+    assert.deepEqual(restored.suggestions,[]);
+    console.log('PASS partial rejection preserves adjacent collaborator deletion and restores original text');
     await setRole('edit');
     await role('edit');
     const note = { name, action: 'comment', deliveryId:require('node:crypto').randomUUID(), file: 'main.tex', line: 1, quote: '', body: 'Check text' };
