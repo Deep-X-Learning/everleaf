@@ -136,6 +136,29 @@ const [, , tmp, port] = process.argv;
       release();
       assert.equal(zipUploads,1);
       console.log('PASS ZIP retry does not upload twice and can be dismissed during lookup');
+
+      await page.reload();
+      const archive=await page.evaluate(async()=>{
+        const {outputZip}=await import('/static/js/compile-output.js?v=outputs3');
+        const tex=String.raw`\documentclass{article}
+\begin{document}Imported source\end{document}`;
+        return [...new Uint8Array(await outputZip([['paper.tex',new TextEncoder().encode(tex)]]).arrayBuffer())];
+      });
+      const builds=[];
+      await page.route('**/api/projects/AutoPaper/compile',route=>{
+        builds.push(route.request().postDataJSON().main_file);
+        return route.continue();
+      });
+      await page.locator('.new-project').click();
+      await page.getByText('Existing project (.zip)',{exact:true}).click();
+      await modal.locator('input[type=file]').setInputFiles({name:'AutoPaper.zip',mimeType:'application/zip',buffer:Buffer.from(archive)});
+      await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
+      assert.deepEqual(builds,['paper.tex']);
+      await page.reload();
+      await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
+      assert.deepEqual(builds,['paper.tex']);
+      await page.goto(base+'/#projects');
+      console.log('PASS ZIP import builds the detected source once and reload reuses its PDF');
     }
     await page.locator('.project-title-line a').filter({hasText:'Welcome'}).first().click();
     await page.locator('.cm-content').first().waitFor();
@@ -552,6 +575,7 @@ const [, , tmp, port] = process.argv;
     await modal.waitFor({state:'hidden',timeout:6000});
     await page.evaluate(()=>document.getElementById('btn-upload-file').click());
     const sent=[];
+    const uploadBuild=page.waitForRequest('**/api/projects/Welcome/compile',{timeout:15000});
     await page.route('**/new-asset/**',async route=>{
       sent.push(route.request().url());
       await route.continue();
@@ -566,6 +590,9 @@ const [, , tmp, port] = process.argv;
     await modal.waitFor({state:'hidden',timeout:6000});
     assert.equal(sent.length,1);
     await fileRow('upload.tex').waitFor();
+    assert.equal((await uploadBuild).postDataJSON().main_file,'main.tex');
+    await page.locator('#btn-compile.compiling').waitFor({state:'detached',timeout:30000});
+    console.log('PASS importing a TeX file rebuilds the existing main document');
     await page.unroute('**/new-asset/**');
     console.log('PASS folder collision blocks the full upload before any write and retry succeeds');
     {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Compile imported ZIP projects on first open and rebuild once after uploading LaTeX sources into an existing project.
 - Return to the originating tab when closing a newly restored file, if that tab is still open.
 - Retry interrupted bibliography saves without duplicate entries, verify lost import receipts, and resolve reference locations against the current document. Ignore commented BibTeX records and prevent citing keys renamed in open buffers.
 - Show distant matches on long source lines, select complete matches even when previews are clipped, and ignore canceled search jumps.

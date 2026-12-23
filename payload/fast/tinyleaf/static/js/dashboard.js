@@ -152,6 +152,15 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
     await refreshUrls();
     if(dialog.open)location.assign(url(name));
   }
+  // Carry the import across the dashboard navigation in this tab only.
+  const importKey='everleaf:import:'+JSON.stringify(accountRoot.workspace||null);
+  function takeImport(name){
+    try{
+      if(sessionStorage.getItem(importKey)!==name)return false;
+      sessionStorage.removeItem(importKey);
+      return true;
+    }catch{return false}
+  }
   function uploadProject(){
     const d=el(root,'dialog','home-modal zip-modal');
     const bar=el(d,'div','modal-heading');
@@ -212,6 +221,7 @@ export function projectDashboard({team,api,language,save,current,resume,theme,se
           return fail(xhr.status===413?t('Project too large.','项目过大。'):xhr.response?.error||t('Could not import the ZIP file.','无法导入该 ZIP 文件。'));
         }
         request=null;imported=name;
+        try{sessionStorage.setItem(importKey,name)}catch{/* Storage may be disabled. */}
         if(meta.tags.some(tag=>tag.id===category)){
           update(name,{[category]:true});localStorage.setItem(storage,JSON.stringify(meta));
         }
@@ -1002,5 +1012,5 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
     }
   });
   window.addEventListener('pageshow',e=>{if(e.persisted&&root.open)show()});
-  return {home,show,titleFor,downloadSource,copyCurrent,url,refreshUrls,projectById};
+  return {home,show,takeImport,titleFor,downloadSource,copyCurrent,url,refreshUrls,projectById};
 }

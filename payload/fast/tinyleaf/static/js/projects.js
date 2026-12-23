@@ -1484,7 +1484,7 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=bib20';
+import {projectDashboard} from './dashboard.js?v=import21';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=scope13';
@@ -2083,6 +2083,11 @@ function createUploader(dir){
       if(signal.aborted||!current())return;
       if(open)await openFile(batch[0].path);
       else showToast(t('uploaded').replace('{n}',completed),'success');
+      if(current()&&!signal.aborted&&treeWritable()&&S.files.includes(S.mainFile)&&
+         batch.some(({path,file})=>file.size&&/\.tex$/i.test(path))){
+        if(S.compiling)S.manualBuild=true;
+        else compile();
+      }
     }catch{
       if(current())showToast(tr('Files saved. Reload to refresh the file list.','文件已保存，请刷新页面更新文件列表。'),'error');
     }
@@ -2842,7 +2847,9 @@ async function openProject(name) {
   modeSelect().value = localStorage.getItem("tinyleaf-paper-mode") === "full" ? "full" : "body";
   updateMode();
   const pdfName = (compileOption('draft')&&!S.useDocker ? (bodyMode()?'build/draft-body/':'build/draft/') : bodyMode() ? "build/tinyleaf/" : "") + S.mainFile.replace(/\.tex$/, ".pdf");
-  if (S.files.includes(pdfName)) loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
+  if (dashboard.takeImport(name) && S.files.includes(S.mainFile) && treeWritable()) {
+    if(!S.compiling)compile();
+  } else if (S.files.includes(pdfName)) loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
   else if (bodyMode()||compileOption('draft')) compile();
   else if (S.mainFile&&S.files.includes(S.mainFile.replace(/\.tex$/, ".pdf"))) loadPDF(`/api/projects/${enc(name)}/output/${enc(pdfName)}`);
 
