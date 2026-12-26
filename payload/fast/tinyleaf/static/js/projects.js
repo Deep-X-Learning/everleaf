@@ -3748,11 +3748,12 @@ function startCompileUI() {
 
 /**
  * Restore the Compile button and show the result badge plus a toast.
- * @param {"success"|"failed"|"cancelled"} status
+ * @param {"success"|"failed"|"cancelled"|"detached"} status
+ * @param {{result: Promise<boolean|undefined>, ticket: number}} [preview]
  */
-function finishCompileUI(status) {
+async function finishCompileUI(status,preview) {
   activeCompile=null;
-  setTabBuild(status==='success'&&tabBuildProject===S.projectName?'success':'idle');
+  if(!preview)setTabBuild(status==='success'&&tabBuildProject===S.projectName?'success':'idle');
   updateMode();
   const epoch=projectEpoch;
   if(S.manualBuild && status!=="cancelled")setTimeout(()=>{if(epoch===projectEpoch&&!S.compiling)compile()},0);
@@ -3771,6 +3772,18 @@ function finishCompileUI(status) {
   S.compileStartedAt = 0;
 
   if(status==="detached")return;
+  setCompileStatus(S.projectName,status,elapsed);
+  if(preview){
+    // Keep Recompile available during the download. A late preview must
+    // never announce success on a newer build or in another project.
+    const serial=compileSerial, main=S.mainFile;
+    const loaded=await preview.result;
+    if(epoch!==projectEpoch||serial!==compileSerial)return;
+    if(preview.ticket!==pdfLoadId||main!==S.mainFile){setTabBuild('idle');return}
+    if(!loaded){setTabBuild('idle');setStatus(t('pdf_error'),'warning');return}
+    setTabBuild('success');
+    setStatus(t('compile_success'),'success');
+  }
   const ok = status === "success";
   const label = ok ? t("compile_success")
     : status === "cancelled" ? t("compile_cancelled") : t("compile_failed");
@@ -3784,7 +3797,6 @@ function finishCompileUI(status) {
     badge.title = `${label} · ${elapsedText}`;
     badge.setAttribute("aria-label", badge.title);
   }
-  setCompileStatus(S.projectName, status, elapsed);
   showToast(`${label} (${elapsedText})`, ok ? "success" : status === "cancelled" ? "info" : "error");
 }
 
@@ -3810,7 +3822,7 @@ function showToast(message, level = "info") {
 
 function optionKey(key){return 'paper-'+S.projectName+'-'+key}
 function compileOption(key){return localStorage.getItem(optionKey(key))==='1'}
-let activeCompile=null;
+let activeCompile=null,compileSerial=0;
 async function cancelBuild(job){
   if(!job||job.stopping)return;
   job.cancel=true;
@@ -3826,6 +3838,7 @@ async function cancelBuild(job){
 async function compile(scratch=false) {
   if(['view','review'].includes(team.room()?.access))return;
   if(S.compiling)return cancelBuild(activeCompile);
+  compileSerial++;
   const job=activeCompile={project:S.projectName};
   clearTimeout(S.autoCompileTimer);
   updateMode();
@@ -3891,6 +3904,15 @@ async function compile(scratch=false) {
         if(d.pdf_url.startsWith(prefix))
           d.pdf_url='/api/projects/'+enc(project)+'/output/'+d.pdf_url.slice(prefix.length).split('/').map(enc).join('/');
       }
+      if(epoch!==projectEpoch||buildStream!==evtSource)return;
+      // PDF transfer and first paint can overlap slow .log and .blg requests.
+      let preview;
+      if(current()&&d.status==='success'&&d.pdf_url){
+        S.lastScratch=scratch===true;
+        setStatus(t('loading_pdf'));
+        const loading=loadPDF(d.pdf_url,{preserveZoom:true,compileId:result.compile_id,current});
+        preview={result:loading,ticket:pdfLoadId};
+      }
       if(current() && d.status!=='cancelled'){
         const lines=pending.map(entry=>entry.line);
         const ranTeX=lines.some(line=>/^This is (pdfTeX|Lua|XeTeX|TeX)/.test(line));
@@ -3920,9 +3942,9 @@ async function compile(scratch=false) {
       if(!current()){finishCompileUI('detached');return}
       if (d.status==='success'||d.status==='error')document.dispatchEvent(new Event('compile-output-ready'));
       if (d.status === "success") {
-        setStatus(t("compile_success"), "success");
+        if(!preview)setStatus(t("compile_success"), "success");
         document.getElementById("log-status").innerHTML = `<span class="badge success">OK</span>`;
-        finishCompileUI("success");
+        finishCompileUI("success",preview);
       } else if (d.status === "cancelled") {
         setStatus(t("compile_cancelled"), "warning");
         document.getElementById("log-status").innerHTML = `<span class="badge warning">CANCELLED</span>`;
@@ -3932,11 +3954,7 @@ async function compile(scratch=false) {
         document.getElementById("log-status").innerHTML = `<span class="badge error">FAILED</span>`;
         finishCompileUI("failed");
       }
-      if (d.status === "success" && d.pdf_url) {
-        S.lastScratch=scratch===true;
-        loadPDF(d.pdf_url,{preserveZoom:true,compileId:result.compile_id});
-      }
-      else if (d.status === "error") openLog();
+      if (d.status === "error") openLog();
       refreshFiles().catch(err=>{if(current())showToast(err.message,'warn')});
       refreshGit();
     });
@@ -3993,7 +4011,7 @@ function releasePdfDocument() {
   if (previous) previous.destroy().catch(() => {});
 }
 
-async function loadPDF(url, {preserveZoom=false,readerBytes,compileId} = {}) {
+async function loadPDF(url, {preserveZoom=false,readerBytes,compileId,current=()=>true} = {}) {
   const container = document.getElementById("pdf-container");
   const id=++pdfLoadId;
   S.loadingPreview=true;updatePreviewBusy();
@@ -4007,12 +4025,26 @@ async function loadPDF(url, {preserveZoom=false,readerBytes,compileId} = {}) {
   try {
     const pdfUrl = url.startsWith("blob:") ? url : url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
     const doc = await pdfjsLib.getDocument(readerBytes?{data:readerBytes,isEvalSupported:false}:pdfUrl).promise;
-    if (id!==pdfLoadId) {await doc.destroy();return false}
+    if (id!==pdfLoadId||!current()) {await doc.destroy();return false}
     // Validate page geometry before releasing a still usable preview.
-    let pages;
-    try { pages=await pdfPages(doc); }
+    let pages,ready;
+    try {
+      // Render the reading page off-screen first, retaining the old canvas
+      // until the replacement is ready. Other pages only need geometry.
+      const n=Math.min(doc.numPages,visiblePdfPage(container)||1);
+      const width=container.clientWidth-40;
+      if((keep||compileId)&&width>0&&container.clientHeight&&!document.hidden){
+        const page=await doc.getPage(n);
+        if(id!==pdfLoadId||!current()){await doc.destroy();return false}
+        const scale=width/page.getViewport({scale:1}).width*S.pdfZoom;
+        const canvas=document.createElement('canvas');
+        paintPdfPage(page,page.getViewport({scale}),canvas);
+        ready={n,scale,canvas,hd:S.pdfRenderHD};
+        [pages]=await Promise.all([pdfPages(doc),canvas.task.promise]);
+      }else pages=await pdfPages(doc);
+    }
     catch (err) { await doc.destroy(); throw err; }
-    if (id!==pdfLoadId) {await doc.destroy();return false}
+    if (id!==pdfLoadId||!current()) {await doc.destroy();return false}
     if (keep) releasePdfDocument();
     if(!url.startsWith('blob:')&&team.room()?.access==='view')viewerBuild?.restore();
     if(compileId)S.localPreviewId=compileId;
@@ -4023,7 +4055,7 @@ async function loadPDF(url, {preserveZoom=false,readerBytes,compileId} = {}) {
     clearPdfSearchHighlights();
     updatePdfSearchCount();
     updateZoomLabel();
-    await renderPDF(pages);
+    await renderPDF(pages,ready);
     if (doc===S.pdfDoc) extractPdfText().catch(() => {
       if (doc===S.pdfDoc) pdfIndexFailed=true;
     }).then(() => {
@@ -4031,7 +4063,7 @@ async function loadPDF(url, {preserveZoom=false,readerBytes,compileId} = {}) {
     });
     return doc===S.pdfDoc;
   } catch (err) {
-    if (id!==pdfLoadId) return false;
+    if (id!==pdfLoadId||!current()) return false;
     if (keep) {showToast(t("pdf_error"),"warn");return false}
     container.innerHTML = `<div class="pdf-placeholder">${t("pdf_error")}: ${escapeHtml(err.message)}</div>`;
     setPdfStatus(t("pdf_error"));
@@ -4163,7 +4195,15 @@ function pdfPages(doc) {
   return Promise.all(Array.from({length:doc.numPages},(_,i)=>doc.getPage(i+1)));
 }
 
-async function renderPDF(loadedPages) {
+function paintPdfPage(page,viewport,canvas){
+  const dpr=S.pdfRenderHD?(window.devicePixelRatio||2):1;
+  const ratio=Math.min(dpr,Math.sqrt(10000000/(viewport.width*viewport.height)));
+  canvas.width=viewport.width*ratio;canvas.height=viewport.height*ratio;
+  const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);
+  canvas.task=page.render({canvasContext:ctx,viewport});
+}
+
+async function renderPDF(loadedPages,ready) {
   if (!S.pdfDoc || S.pdfPreview !== "pdf") return;
   const gen = ++S.pdfRenderGen;
   const doc = S.pdfDoc;
@@ -4203,15 +4243,14 @@ async function renderPDF(loadedPages) {
   pageInput.max = doc.numPages;
   document.getElementById("pdf-page-total").textContent = `/ ${doc.numPages}`;
 
-  const dpr = S.pdfRenderHD ? (window.devicePixelRatio || 2) : 1;
-
   for (let i = 1; i <= doc.numPages; i++) {
     const page=pages[i-1];
     const baseScale = width / page.getViewport({ scale: 1 }).width;
     const scale = baseScale * S.pdfZoom;
     const viewport = page.getViewport({ scale });
-    const canvas = document.createElement("canvas");
-    canvas.width=canvas.height=1;
+    const reuse=ready?.n===i&&ready.scale===scale&&ready.hd===S.pdfRenderHD;
+    const canvas=reuse?ready.canvas:document.createElement('canvas');
+    if(!reuse)canvas.width=canvas.height=1;
     canvas.style.width = viewport.width + "px";
     canvas.style.height = viewport.height + "px";
     canvas.dataset.pageNum = i;
@@ -4236,10 +4275,7 @@ async function renderPDF(loadedPages) {
     wrapper.appendChild(canvas);
     fragment.append(wrapper);
     canvas.paint=()=>{
-      const ratio=Math.min(dpr,Math.sqrt(10000000/(viewport.width*viewport.height)));
-      canvas.width=viewport.width*ratio;canvas.height=viewport.height*ratio;
-      const ctx=canvas.getContext('2d');ctx.scale(ratio,ratio);
-      canvas.task=page.render({canvasContext:ctx,viewport});
+      paintPdfPage(page,viewport,canvas);
       canvas.task.promise.catch(e=>{if(e.name!=='RenderingCancelledException')console.warn(e.message)});
     };
     links.watch(page,viewport,wrapper);
@@ -4259,6 +4295,10 @@ async function renderPDF(loadedPages) {
     container.scrollLeft=left;
   }
   setupPdfPageObserver();
+  // Start visual work before link and search indexing, without waiting for
+  // the first IntersectionObserver delivery.
+  const visible=container.children[(visiblePdfPage(container)||1)-1]?.firstElementChild;
+  if(visible&&!visible.task)visible.paint();
   links.prepare();
   // Re-apply search highlights after re-render (e.g. zoom change)
   if (S.pdfSearchMatches.length > 0) {

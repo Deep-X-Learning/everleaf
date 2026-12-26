@@ -390,6 +390,56 @@ Another line in the right column.
       await page.evaluate(() => document.querySelector('#btn-pdf-search-close').click());
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
+    {
+      const original=await page.locator('#pdf-container canvas').first().elementHandle();
+      const url=await page.evaluate(()=>performance.getEntriesByType('resource')
+        .filter(e=>e.name.includes('/output/')&&e.name.includes('.pdf?')).at(-1)?.name);
+      assert.ok(url);
+      const output=new URL(url).pathname;
+      const log=output.replace('build/tinyleaf/','build/tinyleaf/work/').replace('/output/','/files/').replace('.pdf','.blg');
+      const stream='**/compile/slowreport/stream';
+      let releaseReport;
+      const gate=new Promise(resolve=>{releaseReport=resolve});
+      await page.route('**/Welcome/compile',route=>route.fulfill({json:{compile_id:'slowreport'}}));
+      await page.route(stream,route=>route.fulfill({contentType:'text/event-stream',body:
+        'event: log\ndata: {"line":"This is pdfTeX with BibTeX","level":"info"}\n\n'+
+        'event: done\ndata: '+JSON.stringify({status:'success',pdf_url:output})+'\n\n'}));
+      await page.route('**'+log,async route=>{
+        await gate;
+        await route.fulfill({json:{content:'Warning--late report'}});
+      });
+      const report=page.waitForRequest('**'+log,{timeout:5000});
+      const started=Date.now();
+      await page.click('#btn-compile');
+      await report;
+      try{
+        await page.waitForFunction(old=>!old.isConnected&&document.querySelector('#pdf-container canvas')?.width>1,
+          original,{timeout:3500});
+        assert.ok(await page.locator('#btn-compile.compiling').count());
+        console.log('PASS PDF painted before delayed report in '+(Date.now()-started)+'ms');
+      }finally{releaseReport()}
+      await page.locator('#btn-compile:not(.compiling)').waitFor();
+      assert.match(await page.locator('#log-content').textContent(),/late report/);
+      await page.unroute('**'+log);
+      await page.unroute(stream);
+      await page.unroute('**/Welcome/compile');
+      const before=await page.locator('#pdf-container canvas').first().elementHandle();
+      let releasePDF;
+      const hold=new Promise(resolve=>{releasePDF=resolve});
+      const pattern='**'+output+'?*';
+      await page.route(pattern,async route=>{await hold;await route.continue()});
+      const fetching=page.waitForRequest(pattern,{timeout:15000});
+      await page.click('#btn-compile');
+      await fetching;
+      try{
+        await page.locator('#btn-compile:not(.compiling)').waitFor();
+        assert.ok(await before.evaluate(canvas=>canvas.isConnected&&canvas.width>1));
+        assert.ok(await page.locator('#compile-badge').evaluate(el=>el.hidden));
+      }finally{releasePDF()}
+      await page.waitForFunction(old=>!old.isConnected&&!document.querySelector('#compile-badge').hidden,before);
+      await page.unroute(pattern);
+      console.log('PASS slow PDF retains old canvas until replacement and success badge');
+    }
     assert.deepEqual(await page.evaluate(async () => {
       const { readerBuild } = await import('/static/js/reader-build.js?v=preview13');
       const host = document.createElement('div');
