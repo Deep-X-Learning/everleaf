@@ -677,9 +677,10 @@ This document contains a numbered equation. See Equation~\eqref{eq:sum}.
   }
   function draw(){
     const scroll=sidebar.querySelector('nav')?.scrollTop||0;
-    sidebar.replaceChildren();menu.hidden=true;
-    create.setAttribute('aria-expanded','false');
+    sidebar.replaceChildren();
     create.hidden=['archive','trash'].includes(category);
+    if(create.hidden)menu.hidden=true;
+    create.setAttribute('aria-expanded',String(!menu.hidden));
     const filters=el(sidebar,'nav');
     const group=(parent,key,label,symbol='',count=null)=>{
       const b=btn(parent,label,()=>{toggleRail(false);choose(key)},symbol?'nav-item':'nav-item nested');

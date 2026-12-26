@@ -1,3 +1,4 @@
+import {latexCompletions} from './latex-completion.js?v=1';
 import {sourceSearch} from './source-search.js?v=1'
 import {searchPdfText} from './pdf-search.js?v=2';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
@@ -804,7 +805,7 @@ const [
   { EditorState, RangeSet, StateField, StateEffect, EditorSelection, Compartment, ChangeSet, Transaction },
   { defaultKeymap, history, historyKeymap, indentWithTab, indentMore, indentLess, undo, redo, deleteLine, selectAll, cursorDocStart, cursorDocEnd },
   { HighlightStyle, syntaxHighlighting, bracketMatching, foldGutter, foldKeymap },
-  { closeBrackets, closeBracketsKeymap, autocompletion, startCompletion },
+  { closeBrackets, closeBracketsKeymap, startCompletion },
   { searchKeymap, highlightSelectionMatches, openSearchPanel, gotoLine },
   { tags },
 ] = await Promise.all([
@@ -939,7 +940,7 @@ function editorOptions(path){
   const extensions=[
     keyMode,
     EditorView.contentAttributes.of({spellcheck:String(language!=='off'),...(language==='off'?{}:{lang:language})}),
-    autocompletion({override:[latexCompletionSource],activateOnTyping:prefEnabled('complete')})
+    latexCompletions(S,prefEnabled('complete'))
   ];
   if(/\.tex$/i.test(path))extensions.push(team.tracks.writing(ViewPlugin));
   if(prefEnabled('brackets'))extensions.push(closeBrackets(),latexAutoCloseEnv());
@@ -1486,7 +1487,7 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=import24';
+import {projectDashboard} from './dashboard.js?v=import25';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft5';
@@ -3367,43 +3368,6 @@ function scheduleSymbolRefresh() {
   _symbolRefreshTimer = setTimeout(fetchProjectSymbols, 800);
 }
 
-// CodeMirror completion source for \ref{}, \cite{}, etc.
-function latexCompletionSource(context) {
-  const refBefore = context.matchBefore(
-    /\\(?:ref|eqref|autoref|pageref|nameref|cref|Cref)\{[^}]*/
-  );
-  const citeBefore = context.matchBefore(
-    /\\(?:cite|citet|citep|citeauthor|citeyear|nocite|textcite|parencite)\{[^}]*/
-  );
-  if (!refBefore && !citeBefore) {
-    const word=context.matchBefore(/\\[A-Za-z]*$/);
-    if(!context.explicit&&(!word||word.text.length<2))return null;
-    const commands="begin end section subsection paragraph textbf textit emph cite citep citet ref eqref label includegraphics caption item frac sqrt sum alpha beta gamma input".split(" ");
-    return {from:word?.from??context.pos,options:commands.map(c=>({label:"\\"+c,type:"keyword"}))};
-  }
-
-  const match = refBefore || citeBefore;
-  const braceIdx = match.text.indexOf("{");
-  const from = match.from + braceIdx + 1;
-
-  if (refBefore) {
-    const options = S.projectSymbols.labels.map((l) => ({
-      label: l.key,
-      detail: `${l.file}:${l.line}`,
-      type: "variable",
-    }));
-    return { from, options };
-  } else {
-    const options = S.projectSymbols.citations.map((c) => ({
-      label: c.key,
-      detail: `${c.year ? c.year + " " : ""}${c.title}`.slice(0, 60),
-      info: c.author || undefined,
-      type: "text",
-    }));
-    return { from, options };
-  }
-}
-
 // Open `filePath` as a tab. If already open, just focuses it (no re-fetch).
 // PDFs / images / other binaries are routed to preview, not the editor.
 // Share an in-flight read, never an editor instance. Only the last navigation
@@ -3605,7 +3569,7 @@ async function saveCurrentFile(forCompile = false,file = S.currentFile) {
   renderTabs();renderFileTree();
   if(!S.modified.has(file)&&file===S.currentFile)setStatus(`${t("saved")} ${file}`, "success");
   // Refresh symbols for autocomplete when .tex or .bib files change
-  if (file.endsWith(".tex") || file.endsWith(".bib")) {
+  if (/\.(tex|ltx|bib|sty|cls)$/i.test(file)) {
     scheduleSymbolRefresh();
   }
   // Refresh outline if the outline tab is visible

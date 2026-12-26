@@ -137,6 +137,13 @@ const [, , tmp, port] = process.argv;
       assert.equal(zipUploads,1);
       console.log('PASS ZIP retry does not upload twice and can be dismissed during lookup');
 
+      // Finish the initial list refresh while the user has the import menu open.
+      let releaseList;
+      const listGate=new Promise(resolve=>{releaseList=resolve});
+      await page.route('**/account/project-urls',async route=>{
+        await listGate;
+        await route.continue();
+      },{times:1});
       await page.reload();
       const archive=await page.evaluate(async()=>{
         const {outputZip}=await import('/static/js/compile-output.js?v=outputs3');
@@ -167,6 +174,9 @@ Another line in the right column.
         return route.continue();
       });
       await page.locator('.new-project').click();
+      releaseList();
+      await page.locator('.project-title-line a').filter({hasText:'ExampleRetry'}).waitFor();
+      assert.equal(await page.locator('.new-project').getAttribute('aria-expanded'),'true');
       await page.getByText('Existing project (.zip)',{exact:true}).click();
       await modal.locator('input[type=file]').setInputFiles({name:'AutoPaper.zip',mimeType:'application/zip',buffer:Buffer.from(archive)});
       await page.locator('#pdf-container canvas').first().waitFor({timeout:30000});
@@ -1902,7 +1912,7 @@ Another line in the right column.
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=import24');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=import25');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},

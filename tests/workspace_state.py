@@ -37,6 +37,17 @@ with TemporaryDirectory() as tmp:
     info = project.stat()
     me = dict(id=1, state='owner')
     config = dict(server._config, mode='single')
+    (project / 'macros.sty').write_text(r'''\RequirePackage[unicode]{hyperref,newtxmath}
+\newcommand{\myPair}[2]{#1#2}
+\newcommand{\withDefault}[2][x]{#1#2}
+\newtheorem{claim}{Claim}
+% \newcommand{\commented}{unused}
+''')
+    symbols = handlers.handle_project_symbols(config, 'Welcome')
+    assert symbols['packages'] == ['hyperref','newtxmath']
+    assert [(m['name'], m['args'], m['optional'], m['environment']) for m in symbols['definitions']] == [
+        ('myPair',2,False,False), ('withDefault',1,True,False), ('claim',0,False,True)]
+    print('PASS project completion metadata includes packages and custom definitions')
     with accounts.connect() as db:
         tid = db.execute("INSERT INTO project_discussions(owner,project,device,inode) VALUES(1,'Welcome',?,?)",
                          (info.st_dev, info.st_ino)).lastrowid

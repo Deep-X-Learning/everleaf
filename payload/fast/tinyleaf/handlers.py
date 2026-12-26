@@ -1305,17 +1305,38 @@ def handle_project_symbols(config, name):
 
     labels = []
     citations = []
+    definitions = []
+    packages = set()
 
     for root, dirs, files in os.walk(project_dir):
-        dirs[:] = [d for d in dirs if d not in _SYMBOLS_SKIP_DIRS]
+        dirs[:] = [d for d in dirs if d not in _SYMBOLS_SKIP_DIRS and not os.path.islink(os.path.join(root, d))]
         for fname in files:
             full = os.path.join(root, fname)
             rel = os.path.relpath(full, project_dir)
 
-            if fname.endswith(".tex"):
+            if os.path.islink(full) or not os.path.isfile(full):
+                continue
+            if fname.lower().endswith((".tex", ".sty", ".cls", ".ltx")):
                 try:
                     with open(full, encoding="utf-8", errors="replace") as fh:
                         for i, line in enumerate(fh, 1):
+                            source = re.split(r"(?<!\\)%", line, 1)[0]
+                            for package in re.finditer(r"\\(?:usepackage|RequirePackage|documentclass)\s*(?:\[[^]]*\]\s*)?\{([^}]+)\}", source):
+                                packages.update(name.strip() for name in package[1].split(",")
+                                                if re.fullmatch(r"[-+.\w]{1,80}", name.strip()))
+                            if len(definitions) < 4000:
+                                for macro in re.finditer(
+                                    r"\\(newcommand|renewcommand|providecommand|DeclareMathOperator|newtheorem|newenvironment|renewenvironment|def|gdef)\*?"
+                                    r"\s*\{?\s*(\\?[A-Za-z]+[*]?)\s*\}?\s*(?:\[([1-9])\](\s*\[)?|((?:#[1-9])+))?", source
+                                ):
+                                    if len(definitions) >= 4000:
+                                        break
+                                    kind, key, argc, optional, params = macro.groups()
+                                    env = kind.endswith(("environment", "theorem"))
+                                    if env == key.startswith("\\") or len(key) > 100:
+                                        continue
+                                    definitions.append({"name": key.lstrip("\\"), "environment": env,
+                                                        "optional": bool(optional), "args": int(argc or 0) - bool(optional) + len(params or "") // 2, "file": rel})
                             for m in re.finditer(r"\\label\{([^}]+)\}", line):
                                 labels.append(
                                     {
@@ -1352,7 +1373,7 @@ def handle_project_symbols(config, name):
                         }
                     )
 
-    return {"labels": labels, "citations": citations}
+    return {"labels": labels, "citations": citations, "definitions": definitions, "packages": sorted(packages)}
 
 
 # ── Git ──
