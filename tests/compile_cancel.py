@@ -14,6 +14,11 @@ async def check(root, validate):
     job.texlive = 'System'
     job.options = {'validate'} if validate else set()
     spawn = asyncio.create_subprocess_exec
+    pdf = Path(root, 'main.pdf')
+    plain = Path(root, 'main.synctex')
+    compressed = Path(root, 'main.synctex.gz')
+    pdf.write_bytes(b'original')
+    plain.write_bytes(b'mapping')
     started = asyncio.Event()
     release = asyncio.Event()
     child = None
@@ -23,6 +28,10 @@ async def check(root, validate):
         assert cmd[0] == ('chktex' if validate else 'latexmk')
         assert bool(options.get('start_new_session')) == (not validate)
         child = await spawn(sys.executable, '-c', 'import time;time.sleep(8)', **options)
+        if not validate:
+            pdf.write_bytes(b'partial')
+            plain.unlink()
+            compressed.write_bytes(b'partial mapping')
         started.set()
         await release.wait()
         return child
@@ -36,6 +45,8 @@ async def check(root, validate):
             await asyncio.wait_for(task, 3)
             assert child.returncode < 0
             assert job.status == 'cancelled'
+            assert pdf.read_bytes() == b'original'
+            assert plain.read_bytes() == b'mapping' and not compressed.exists()
         finally:
             release.set()
             if child and child.returncode is None:
@@ -127,3 +138,31 @@ with TemporaryDirectory() as root:
     asyncio.run(nested_main(root))
     asyncio.run(long_line(root))
 print('PASS nested direct compiler and multiline Unicode logs exceeding the stream limit')
+
+
+async def preview_recovery(root):
+    source = Path(root, 'main.tex')
+    pdf = source.with_suffix('.pdf')
+    sync = source.with_suffix('.synctex.gz')
+
+    async def build(text, halt=False):
+        source.write_text('\\documentclass{article}\n\\begin{document}\n' + text + '\n\\end{document}\n')
+        job = compiler.CompileJob('test', root, 'main.tex', 'latexmk', False, '')
+        job.texlive, job.options = 'System', {'halt'} if halt else set()
+        await compiler._run_compile(job)
+        return job
+
+    assert (await build('Original')).status == 'success'
+    original = pdf.read_bytes(), sync.read_bytes()
+    for halt in (True, False):
+        job = await build(r'\badEverleafCommand Partial ' + str(halt), halt)
+        assert job.status == 'error' and not job.pdf_path
+        assert 'Undefined control sequence' in source.with_suffix('.log').read_text()
+        assert (pdf.read_bytes(), sync.read_bytes()) == original
+    assert (await build('\n\nUpdated manuscript')).status == 'success'
+    assert pdf.read_bytes() != original[0] and sync.read_bytes() != original[1]
+
+
+with TemporaryDirectory() as root:
+    asyncio.run(preview_recovery(root))
+print('PASS failed builds preserve PDF and SyncTeX until the next successful compile')

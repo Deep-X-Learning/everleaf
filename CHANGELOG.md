@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep the previous PDF and its SyncTeX mapping together after a failed or cancelled compile, while showing the new error log.
+
 - Load the PDF alongside compile reports and paint the current page before replacing the previous preview.
 - Use Overleaf’s public command tables and common snippet scores. Adapt suggestions to the active document and remember recent built-in command choices per account in the current browser.
 - Expand LaTeX autocomplete with fuzzy command matching, paired environments, tab stops, package suggestions and project-defined commands.

@@ -344,6 +344,31 @@ Another line in the right column.
       await page.locator('#btn-compile.compiling').waitFor({state:'detached',timeout:30000});
       await page.unroute('**/AutoPaper/config');
       console.log('PASS edits during pending compiler preferences are saved before submission');
+      await page.evaluate(async()=>{
+        const {EditorView}=await import('/vendor/cm-view.js');
+        const view=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content'));
+        localStorage.setItem('paper-AutoPaper-halt','1');
+        view.dispatch({changes:{from:0,insert:'\\invalidEverleafCommand '},selection:{anchor:0}});
+        document.getElementById('btn-compile').click();
+      });
+      await page.locator('#log-status .badge.error').waitFor({state:'attached',timeout:30000});
+      await page.locator('.back-pdf').evaluate(el=>el.click());
+      await paper.waitFor();
+      const bounds=await paper.boundingBox(), zoom=Number(await paper.getAttribute('data-scale'));
+      await page.mouse.dblclick(bounds.x+112*zoom,bounds.y+132*zoom);
+      await page.waitForFunction(async()=>{
+        const {EditorView}=await import('/vendor/cm-view.js');
+        const state=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content')).state;
+        // The two comment lines added before the last good build shift line 3 to 5.
+        return state.doc.lineAt(state.selection.main.head).number===5;
+      },null,{timeout:5000});
+      for(const [button,path] of [['right','synctex/forward'],['left','synctex']]){
+        const located=page.waitForResponse(r=>r.url().includes('/AutoPaper/'+path+'?'),{timeout:5000});
+        await page.locator('.desk-arrows .'+button).evaluate(el=>el.click());
+        assert.ok((await located).ok());
+      }
+      await page.evaluate(()=>localStorage.removeItem('paper-AutoPaper-halt'));
+      console.log('PASS PDF double click and both SyncTeX arrows after a failed build');
       await page.goto(base+'/#projects');
       console.log('PASS ZIP import builds the detected source once and reload reuses its PDF');
     }

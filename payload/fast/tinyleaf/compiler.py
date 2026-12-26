@@ -7,6 +7,7 @@ import asyncio
 import codecs
 import os
 import signal
+import shutil
 import stat
 import time
 import uuid
@@ -293,7 +294,88 @@ def _pdf_stamp(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+class _PreviewBackup:
+    """Protect the displayed PDF and its source map, never the error log."""
+
+    def __init__(self, root, output):
+        self.pdf = Path(output)
+        self.root = Path(root).resolve()
+        self.directory = self.pdf.parent.resolve()
+        self.directory.relative_to(self.root)
+        self.identity = self.directory.stat()
+        self.saved = {}
+        self.temp = None
+
+    def save(self):
+        sync = self.pdf.with_suffix(".synctex.gz")
+        plain = self.pdf.with_suffix(".synctex")
+        if not _pdf_stamp(self.pdf) or not (_pdf_stamp(sync) or _pdf_stamp(plain)):
+            return
+        if any(path.is_symlink() for path in (self.pdf, sync, plain)):
+            return
+        # TeX can truncate files in place, so a hard link is not a snapshot.
+        self.temp = tempfile.TemporaryDirectory(prefix="everleaf-preview-")
+        for path in (self.pdf, sync, plain):
+            stamp = _pdf_stamp(path)
+            if stamp:
+                shutil.copy2(path, Path(self.temp.name, path.name))
+            self.saved[path] = stamp
+
+    def close(self, restore):
+        if not self.temp:
+            return
+        try:
+            if not restore or not self.directory.exists():
+                return
+            if (self.pdf.parent.resolve() != self.directory or
+                    not os.path.samestat(self.identity, self.directory.stat())):
+                return
+            for path, stamp in self.saved.items():
+                if path.is_symlink() or (path.exists() and not path.is_file()):
+                    continue
+                if not stamp:
+                    # A newly generated gzip map would shadow a saved plain map.
+                    if path.suffix == ".gz":
+                        path.unlink(missing_ok=True)
+                    continue
+                if _pdf_stamp(path) == stamp:
+                    continue
+                with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as out:
+                    staged = Path(out.name)
+                try:
+                    shutil.copy2(Path(self.temp.name, path.name), staged)
+                    os.replace(staged, path)
+                finally:
+                    staged.unlink(missing_ok=True)
+        finally:
+            self.temp.cleanup()
+
+
 async def _run_compile(job: CompileJob):
+    # Owner and team workers can mount the same project under different paths.
+    # Serialize writers on the directory inode so rollback cannot undo a newer build.
+    fd = None
+    try:
+        if os.name == "posix":
+            import fcntl
+            fd = os.open(job.project_dir, os.O_RDONLY | os.O_DIRECTORY)
+            while not job.is_cancelled:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    await asyncio.sleep(0.1)
+        if not job.is_cancelled:
+            await _run_locked(job)
+    except OSError as exc:
+        job.append_log(f"Preview storage error: {exc}", level="error")
+        job.finish("error")
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+async def _run_locked(job: CompileJob):
     """Run the compilation as an async task.
 
     Cancellation is cooperative via job._cancelled flag + proc.kill(),
@@ -301,6 +383,7 @@ async def _run_compile(job: CompileJob):
     the except handler.
     """
     temporary = None
+    preview = None
     cwd = job.project_dir
     docker_cwd = "/workspace"
     try:
@@ -412,6 +495,9 @@ async def _run_compile(job: CompileJob):
         # A failed build may leave the previous PDF untouched. Only advertise
         # partial output if this run actually updated the file.
         previous_pdf = _pdf_stamp(pdf_full)
+        if not temporary and previous_pdf:
+            preview = _PreviewBackup(job.project_dir, pdf_full)
+            await asyncio.to_thread(preview.save)
         last_rc = 0
         for cmd in cmds:
             if job.is_cancelled:
@@ -461,7 +547,7 @@ async def _run_compile(job: CompileJob):
                 f"Compilation failed (exit code {last_rc})",
                 level="error",
             )
-            if not temporary and current_pdf and current_pdf != previous_pdf:
+            if not temporary and not (preview and preview.saved) and current_pdf and current_pdf != previous_pdf:
                 job.finish("error", pdf_path=pdf_name)
             else:
                 job.finish("error")
@@ -474,6 +560,8 @@ async def _run_compile(job: CompileJob):
     finally:
         if temporary:
             temporary.cleanup()
+        if preview:
+            preview.close(job.status != "success")
 
 
 def _classify_log_line(line):
