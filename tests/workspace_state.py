@@ -43,8 +43,15 @@ with TemporaryDirectory() as tmp:
 \newtheorem{claim}{Claim}
 % \newcommand{\commented}{unused}
 ''')
+    (project / 'preamble.tex').write_text(r'''\usepackage[
+    margin=0pt
+]{geometry, % two packages
+    graphicx}
+% \usepackage{ignored}
+''')
     symbols = handlers.handle_project_symbols(config, 'Welcome')
-    assert symbols['packages'] == ['hyperref','newtxmath']
+    assert symbols['packages'] == ['geometry','graphicx','hyperref','newtxmath']
+    assert symbols['packageFiles']['preamble.tex'] == ['geometry','graphicx']
     assert [(m['name'], m['args'], m['optional'], m['environment']) for m in symbols['definitions']] == [
         ('myPair',2,False,False), ('withDefault',1,True,False), ('claim',0,False,True)]
     print('PASS project completion metadata includes packages and custom definitions')

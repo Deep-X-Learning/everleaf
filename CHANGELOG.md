@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Use Overleaf’s public command tables and common snippet scores. Adapt suggestions to the active document and remember recent built-in command choices per account in the current browser.
 - Expand LaTeX autocomplete with fuzzy command matching, paired environments, tab stops, package suggestions and project-defined commands.
 - Add a source search bar with selection-scoped replacements, match navigation and project search. Show only find controls in read-only editors and continue viewer searches past unavailable files.
 - Allow a new confirmation immediately after dismissing the previous one while still blocking concurrent dialogs.

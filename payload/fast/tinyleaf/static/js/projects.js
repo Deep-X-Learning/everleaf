@@ -1,4 +1,4 @@
-import {latexCompletions} from './latex-completion.js?v=1';
+import {latexCompletions} from './latex-completion.js?v=2';
 import {sourceSearch} from './source-search.js?v=1'
 import {searchPdfText} from './pdf-search.js?v=2';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
@@ -940,7 +940,7 @@ function editorOptions(path){
   const extensions=[
     keyMode,
     EditorView.contentAttributes.of({spellcheck:String(language!=='off'),...(language==='off'?{}:{lang:language})}),
-    latexCompletions(S,prefEnabled('complete'))
+    latexCompletions(S,prefEnabled('complete'),path)
   ];
   if(/\.tex$/i.test(path))extensions.push(team.tracks.writing(ViewPlugin));
   if(prefEnabled('brackets'))extensions.push(closeBrackets(),latexAutoCloseEnv());

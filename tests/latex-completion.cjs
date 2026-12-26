@@ -15,39 +15,59 @@ test('LaTeX completion menu, snippets, project context and read-only mode',async
   const styles=fs.readFileSync(root+'/fast/tinyleaf/static/index.html','utf8').match(/<link rel="stylesheet".*?>/g).join('')
   await page.route('**/*',route=>{
     const url=new URL(route.request().url()).pathname
-    if(url==='/')return route.fulfill({contentType:'text/html',body:'<html data-shade="dark">'+styles+'<style>.cm-editor{height:300px;width:100%;font:12px/1.6 monospace}</style><body class="desk"><div id="host" style="width:100%"></div></body></html>'})
+    if(url==='/')return route.fulfill({contentType:'text/html',body:'<html data-shade="dark" data-workspace="test-a">'+styles+'<style>.cm-editor{height:300px;width:100%;font:12px/1.6 monospace}</style><body class="desk"><div id="host" style="width:100%"></div></body></html>'})
     return route.fulfill({path:root+(url.startsWith('/vendor/')?'/config':'/fast/tinyleaf')+url})
   })
   await page.goto('http://localhost/')
-  await page.evaluate(async()=>{
-    const {EditorView,keymap}=await import('/vendor/cm-view.js')
+  const initialize=()=>page.evaluate(async()=>{
+    const {EditorView}=await import('/vendor/cm-view.js')
     const {EditorState,Compartment}=await import('/vendor/cm-state.js')
     const {latexCompletions}=await import('/static/js/latex-completion.js')
     const {closeBrackets}=await import('/vendor/cm-autocomplete.js')
     const mode=new Compartment()
-    const project={projectSymbols:{packages:['hyperref','newtxmath'],labels:[{key:'eq:main',file:'main.tex',line:3}],
+    const project=window.project={projectSymbols:{packages:['hyperref','newtxmath'],labels:[{key:'eq:main',file:'main.tex',line:3}],
       citations:[{key:'first'},{key:'second'}],definitions:[{name:'ourMacro',args:2}]},files:['main.tex','figures/plot.pdf']}
     window.editor=new EditorView({parent:document.getElementById('host'),extensions:[
-      mode.of([]),latexCompletions(project,true),closeBrackets()
+      mode.of([]),latexCompletions(project,true,'main.tex'),closeBrackets()
     ]})
     window.readOnly=()=>editor.dispatch({effects:mode.reconfigure(EditorState.readOnly.of(true))})
     editor.focus()
   })
+  await initialize()
   const menu=page.locator('.latex-suggestions:not(.cm-tooltip-autocomplete-disabled)')
   const labels=menu.locator('.cm-completionLabel')
   const doc=()=>page.evaluate(()=>editor.state.doc.toString())
   async function type(text,id){
     await page.keyboard.press('Escape')
     await page.evaluate(()=>editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:''},selection:{anchor:0}}))
-    await page.keyboard.type(text)
+    if(text.length>100)await page.keyboard.insertText(text)
+    else await page.keyboard.type(text)
     await labels.first().waitFor()
     if(process.env.CAPTURE){
       console.log(id,(await labels.allTextContents()).slice(0,9))
       await page.screenshot({path:path.join(process.env.CAPTURE,id+'.png')})
     }
   }
+  const totals=await page.evaluate(async()=>{
+    const {packageCommands,commonCommands}=await import('/static/js/latex-packages.js?v=1')
+    return [Object.keys(packageCommands).length,Object.values(packageCommands).flat().length,commonCommands.length]
+  })
+  assert.deepEqual(totals,[538,11753,116])
+  await type('\\','default')
+  assert.deepEqual((await labels.allTextContents()).slice(0,4),['\\usepackage{}','\\begin{}','\\end{}','\\usepackage[]{}'])
+  for(const command of ['begin','mathbb','usepackage','tag','ast','ul']){
+    await type('\\'+command,command)
+    const signature=['begin','mathbb','usepackage','tag'].includes(command)?'{}':''
+    const target=labels.filter({hasText:new RegExp('^\\\\'+command+(signature?'\\{\\}':'')+'$')}).first()
+    await target.click()
+  }
+  await page.reload()
+  await initialize()
   await type('\\','slash')
   assert.deepEqual((await labels.allTextContents()).slice(0,6),['\\ul','\\ast','\\tag{}','\\usepackage{}','\\mathbb{}','\\begin{}'])
+  await page.evaluate(()=>document.documentElement.dataset.workspace='test-b')
+  await type('\\','other-account')
+  assert.equal(await labels.first().textContent(),'\\usepackage{}')
   await type('\\be','begin')
   assert.deepEqual((await labels.allTextContents()).slice(0,6),['\\begin{}','\\beta','\\begin{}','\\begin{}[]','\\begin{}{}','\\begin{abstract} …'])
   await page.keyboard.press('Tab')
@@ -84,6 +104,18 @@ test('LaTeX completion menu, snippets, project context and read-only mode',async
   await type('\\usepackage{hyperre','package')
   await page.keyboard.press('Tab')
   assert.equal(await doc(),'\\usepackage{hyperref}')
+  assert.ok(!await page.evaluate(()=>localStorage.getItem('everleaf:latex-picks:test-b')?.includes('ourMacro')))
+  await type('\\usepackage{siunitx}\\qty','siunitx')
+  assert.ok((await labels.allTextContents()).includes('\\qty{}{}'))
+  await type('\\usepackage{amsmath}\\usepackage{amsm','used')
+  assert.ok(!(await labels.allTextContents()).includes('amsmath'))
+  await type('\\mySymbol{x}'.repeat(40)+'\\','frequent')
+  assert.equal(await labels.first().textContent(),'\\mySymbol{}')
+  await page.evaluate(()=>{project.projectSymbols.packageFiles={'main.tex':['hyperref'],'other.tex':['newtxmath']}})
+  await type('\\be','removed')
+  assert.ok(!(await menu.locator('.cm-completionDetail').allTextContents()).includes('hyperref-cmd'))
+  await type('\\vs','other-file')
+  assert.ok((await menu.locator('.cm-completionDetail').allTextContents()).includes('newtxmath-cmd'))
   await page.evaluate(()=>readOnly())
   await page.keyboard.press('Control+Space')
   await page.waitForTimeout(180)

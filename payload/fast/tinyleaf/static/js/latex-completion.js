@@ -1,7 +1,8 @@
+import {commonCommands,packageCommands,popularPackages} from './latex-packages.js?v=1'
 import {commands,classes,packages,environments} from './latex-data.js?v=1'
-import {snippet,acceptCompletion,autocompletion} from '/vendor/cm-autocomplete.js'
+import {pickedCompletion,startCompletion,snippet,acceptCompletion,autocompletion} from '/vendor/cm-autocomplete.js'
 import {Prec} from '/vendor/cm-state.js'
-import {keymap} from '/vendor/cm-view.js'
+import {EditorView,keymap} from '/vendor/cm-view.js'
 
 const words=s=>s.trim().split(/\s+/)
 const core=words(`
@@ -51,39 +52,122 @@ function expansion(name){
   const body=['itemize','enumerate','description'].includes(name)?'\\item ':''
   return template(prefix,false)+'\n\t'+body+'#{0}\n\\end{'+name+'}'
 }
-function option(signature,detail,boost=0){
+function option(signature,detail,boost=0,insert=signature,builtin=true){
   const label='\\'+signature
   const item={label,detail,boost}
-  if(/[{\[|]/.test(signature)){
+  if(builtin)item.catalogKey=detail+':'+signature
+  if(insert!==signature||/[{\[|]/.test(signature)){
     item.follow=follow.test(label)
-    const apply=snippet(template(label))
+    const apply=snippet(template('\\'+insert))
     item.apply=(view,completion,from,to)=>{
       const head=label.search(/[{\[|]/)
-      if(view.state.sliceDoc(to,to+1)===label[head]){
-        view.dispatch({changes:{from,to,insert:label.slice(0,head)},selection:{anchor:from+head+1},userEvent:'input.complete'})
+      if(head>=0&&view.state.sliceDoc(to,to+1)===label[head]){
+        view.dispatch({changes:{from,to,insert:label.slice(0,head)},selection:{anchor:from+head+1},userEvent:'input.complete',annotations:pickedCompletion.of(completion)})
       }else apply(view,completion,from,to)
     }
   }
   return item
 }
-const base=[...new Set([...core,...commands])].map((s,i)=>option(s,types.get(s.split('{')[0])||'cmd',i<core.length?(i<14?Math.max(6,18-i):1):0))
-const packageList=[...new Set([...Object.keys(extras),...packages])].map(label=>({label,detail:'pkg'}))
+// Preserve the editor's math tie-breakers for ambiguous fuzzy abbreviations.
+const mathOrder=new Map(words('vspace{} vdots varsigma varlimsup varepsilon overset{}{}').map((sig,i)=>[sig,Math.max(6,10-i)]))
+const common=new Map(commonCommands.map(([sig,insert,detail,score])=>[sig,option(sig,detail,score,insert)]))
+common.set('usepackage{}',option('usepackage{}','pkg',10))
+const fallback=[...new Set([...core,...commands])].filter(s=>!common.has(s)).map(s=>option(s,types.get(s.split('{')[0])||'cmd',-1))
+const packageList=[...new Set([...popularPackages,...Object.keys(packageCommands),...Object.keys(extras),...packages])].map(label=>({label,detail:'pkg'}))
+const catalog=new Map()
+function packageOptions(name){
+  if(!catalog.has(name)){
+    const entries=Object.hasOwn(packageCommands,name)?packageCommands[name]:[]
+    const options=new Map()
+    for(const row of entries){
+      const [sig,insert,detail]=typeof row==='string'?[row,row,name+'-cmd']:row
+      options.set(sig,option(sig,detail,0,insert))
+    }
+    if(Object.hasOwn(extras,name))for(const sig of words(extras[name])){
+      if(!options.has(sig))options.set(sig,option(sig,name+'-cmd'))
+    }
+    catalog.set(name,[...options.values()])
+  }
+  return catalog.get(name)
+}
+
+// Only built-in command choices are eligible for browser-local personalization.
+function historyKey(){
+  const account=document.documentElement.dataset.workspace
+  return account?'everleaf:latex-picks:'+account:null
+}
+function recent(){
+  try{
+    const key=historyKey()
+    const values=key&&JSON.parse(localStorage.getItem(key))
+    if(Array.isArray(values))return values.filter(s=>typeof s==='string').slice(0,12)
+  }catch{}
+  return []
+}
+function remember(item){
+  if(!item?.catalogKey)return
+  const key=historyKey()
+  if(!key)return
+  const picks=[item.catalogKey,...recent().filter(k=>k!==item.catalogKey)].slice(0,12)
+  try{localStorage.setItem(key,JSON.stringify(picks))}catch{}
+}
+
+// Skip comments and the incomplete command at the cursor. Count distinct
+// signatures, including optional arguments, without interpreting TeX.
+function documentHints(state,pos){
+  const used=new Set(),counts=new Map()
+  const current=state.doc.lineAt(pos)
+  const lines=[]
+  let number=0
+  for(const raw of state.doc.iterLines()){
+    number++
+    const line=raw.replace(/(^|[^\\])(?:\\\\)*%.*/, '$1')
+    lines.push(line.padEnd(raw.length))
+    for(const m of line.matchAll(/\\\\|\\([a-zA-Z]+\*?)/g)){
+      if(!m[1]||number===current.number&&m.index+m[0].length===pos-current.from)continue
+      let i=m.index+m[0].length,sig=m[1]
+      for(let n=0;n<9&&(line[i]==='{'||line[i]==='[');n++){
+        const close=line[i]==='{'?'}':']'
+        sig+=line[i]+close
+        i=line.indexOf(close,i+1)
+        if(i<0)break
+        i++
+      }
+      counts.set(sig,(counts.get(sig)||0)+1)
+    }
+  }
+  for(const match of lines.join('\n').matchAll(/\\(?:usepackage|RequirePackage|documentclass)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g)){
+    if(match.index<=pos&&match.index+match[0].length>pos)continue
+    for(const name of match[1].split(','))used.add(name.trim())
+  }
+  return {used,counts}
+}
+
+function availablePackages(used,files){
+  const choices=new Map(packageList.map(item=>[item.label,item]))
+  for(const file of files)if(file.endsWith('.sty')){
+    const label=file.slice(0,-4)
+    choices.set(label,{label,detail:'pkg'})
+  }
+  for(const label of used)choices.delete(label)
+  return [...choices.values()]
+}
 const classList=classes.map(label=>({label,detail:'class'}))
 const styles=words('plain unsrt alpha abbrv acm apalike ieeetr siam IEEEtran plainnat abbrvnat unsrtnat ACM-Reference-Format').map(label=>({label,detail:'bst'}))
 function environment(name,partial){
   const text=expansion(name)
   const apply=snippet(partial?text.slice(7):text)
-  return {label:partial?name:'\\begin{'+name+'} …',detail:'env',boost:1,apply(view,item,from,to){
+  return {label:partial?name:'\\begin{'+name+'} …',detail:'env',boost:0,apply(view,item,from,to){
     if(partial&&view.state.sliceDoc(to,to+1)==='}')to++
     const after=view.state.sliceDoc(to,to+512).trimStart()
     if(after.startsWith('\\end{'+name+'}')){
-      view.dispatch({changes:{from,to,insert:(partial?'':'\\begin{')+name+'}'},userEvent:'input.complete'})
+      view.dispatch({changes:{from,to,insert:(partial?'':'\\begin{')+name+'}'},userEvent:'input.complete',annotations:pickedCompletion.of(completion)})
     }else apply(view,item,from,to)
   }}
 }
 const blocks=envs.map(name=>environment(name,false))
 const names=envs.map(name=>environment(name,true))
-function suggestions(context,S){
+function suggestions(context,S,path){
   const {state,pos}=context
   if(state.readOnly)return null
   const line=state.sliceDoc(state.doc.lineAt(pos).from,pos)
@@ -108,7 +192,11 @@ function suggestions(context,S){
       }
       return result([...new Set([...stack.reverse(),...envs,...customEnvs.map(e=>e.name)])].map((label,i)=>({label,detail:'env',boost:i===0&&stack.length?90:0})))
     }
-    if(['usepackage','RequirePackage'].includes(kind))return result(packageList)
+    if(['usepackage','RequirePackage'].includes(kind)){
+      const {used}=documentHints(state,pos)
+      for(const name of value.split(',').slice(0,-1))used.add(name.trim())
+      return result(availablePackages(used,S.files))
+    }
     if(kind==='documentclass')return result(classList)
     if(kind==='bibliographystyle')return result(styles)
     if(/^(?:eq|auto|page|name|v|V|c|C|cpage|sub)?ref$/i.test(kind))
@@ -122,27 +210,69 @@ function suggestions(context,S){
     return null
   }
   if(cmd&&/(?:^|[^\\])(?:\\\\)*\\$/.test(line.slice(0,-cmd[0].length)))return null
-  // Avoid duplicate symbols and defer starred variants until their base
-  // command is typed. Keep commands with different argument signatures.
-  const options=base.filter(item=>{
-    if(item.label==='\\vdots'&&symbols.packages?.includes('newtxmath'))return false
-    const star=item.label.indexOf('*')
-    return star<0||cmd?.[0].length>=star
-  })
-  for(const name of symbols.packages||[]){
-    if(Object.hasOwn(extras,name))for(const s of words(extras[name]))options.push(option(s,name+'-cmd',s==='vdots'?9:2))
+  const {used,counts}=documentHints(state,pos)
+  // The open buffer supersedes its last saved preamble, including removals.
+  const active=new Set(used)
+  if(symbols.packageFiles&&path){
+    for(const [file,list] of Object.entries(symbols.packageFiles)){
+      if(file!==path)for(const name of list)active.add(name)
+    }
+  }else for(const name of symbols.packages||[])active.add(name)
+  const options=[...common.values()]
+  const provided=new Set()
+  for(const name of active){
+    if(!Object.hasOwn(packageCommands,name)&&!Object.hasOwn(extras,name))continue
+    for(const item of packageOptions(name)){
+      if(!provided.has(item.label)){
+        options.push(item)
+      }
+      provided.add(item.label)
+    }
   }
+  for(const item of fallback)if(!provided.has(item.label))options.push(item)
+  const known=new Set(options.map(item=>item.label.match(/^\\[A-Za-z]+/)?.[0]))
   for(const d of definitions){
-    if(!d.environment)options.push(option(d.name+(d.optional?'[]':'')+'{}'.repeat(d.args),'doc-cmd',6))
+    if(!d.environment){
+      const sig=d.name+(d.optional?'[]':'')+'{}'.repeat(d.args)
+      options.push(option(sig,'doc-cmd',0,sig,false))
+      known.add('\\'+d.name)
+    }
   }
-  options.push(...blocks,...customEnvs.map(e=>environment(e.name,false)))
-  return {from:cmd?pos-cmd[0].length:pos,options}
+  const picks=recent()
+  const prefix=cmd?.[0]||''
+  const ranked=options.filter(item=>!item.label.includes('*')||prefix.length>=item.label.indexOf('*')).map(item=>{
+    const count=counts.get(item.label.slice(1))||0
+    const index=picks.indexOf(item.catalogKey)
+    const math=cmd?.[0].length>1?mathOrder.get(item.label.slice(1)):0
+    const boost=index>=0?24-index:Math.max(item.boost,math||-1,Math.min(90,count-10))
+    return boost===item.boost?item:{...item,boost}
+  })
+  for(const [sig,count] of counts){
+    if(!known.has('\\'+sig.match(/^[a-zA-Z]+/)[0]))
+      ranked.push(option(sig,'cmd',Math.min(90,Math.max(0,count-10)),sig,false))
+  }
+  if(cmd&&/^\\use/i.test(cmd[0])){
+    for(const {label} of availablePackages(used,S.files))ranked.push({label:'\\usepackage{'+label+'}',detail:'pkg'})
+  }
+  ranked.push(...blocks,...customEnvs.map(e=>environment(e.name,false)))
+  const result={from:cmd?pos-cmd[0].length:pos,options:ranked}
+  // Refresh as soon as a starred variant or package list becomes eligible.
+  if(prefix.length>1&&!/^\\us?$/i.test(prefix)){
+    const stars=options.filter(item=>item.label.includes('*')).map(item=>item.label.split('*')[0])
+    result.validFor=text=>/^\\[A-Za-z]+$/.test(text)&&text.startsWith(prefix)&&
+      !stars.some(name=>text.startsWith(name)&&!prefix.startsWith(name))
+  }
+  return result
 }
 
-export function latexCompletions(S,enabled){
+export function latexCompletions(S,enabled,path){
   return [
-    Prec.highest(keymap.of([{key:'Tab',run:acceptCompletion}])),
-    autocompletion({override:[context=>suggestions(context,S)],activateOnTyping:enabled,
+    EditorView.updateListener.of(update=>{
+      for(const tr of update.transactions)remember(tr.annotation(pickedCompletion))
+    }),
+    Prec.highest(keymap.of([{key:'Tab',run:acceptCompletion},{key:'Enter',run:acceptCompletion}])),
+    Prec.high(keymap.of([{key:'Alt-Space',run:startCompletion}])),
+    autocompletion({override:[context=>suggestions(context,S,path)],activateOnTyping:enabled,
       activateOnCompletion:item=>!!item.follow,icons:false,interactionDelay:0,
       tooltipClass:()=>'latex-suggestions',activateOnTypingDelay:55})
   ]

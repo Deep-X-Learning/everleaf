@@ -1307,6 +1307,7 @@ def handle_project_symbols(config, name):
     citations = []
     definitions = []
     packages = set()
+    package_files = {}
 
     for root, dirs, files in os.walk(project_dir):
         dirs[:] = [d for d in dirs if d not in _SYMBOLS_SKIP_DIRS and not os.path.islink(os.path.join(root, d))]
@@ -1319,11 +1320,10 @@ def handle_project_symbols(config, name):
             if fname.lower().endswith((".tex", ".sty", ".cls", ".ltx")):
                 try:
                     with open(full, encoding="utf-8", errors="replace") as fh:
+                        lines = []
                         for i, line in enumerate(fh, 1):
                             source = re.split(r"(?<!\\)%", line, 1)[0]
-                            for package in re.finditer(r"\\(?:usepackage|RequirePackage|documentclass)\s*(?:\[[^]]*\]\s*)?\{([^}]+)\}", source):
-                                packages.update(name.strip() for name in package[1].split(",")
-                                                if re.fullmatch(r"[-+.\w]{1,80}", name.strip()))
+                            lines.append(source)
                             if len(definitions) < 4000:
                                 for macro in re.finditer(
                                     r"\\(newcommand|renewcommand|providecommand|DeclareMathOperator|newtheorem|newenvironment|renewenvironment|def|gdef)\*?"
@@ -1346,6 +1346,16 @@ def handle_project_symbols(config, name):
                                         "context": line.strip()[:80],
                                     }
                                 )
+                        declared = set()
+                        for package in re.finditer(
+                            r"\\(?:usepackage|RequirePackage|documentclass)\s*(?:\[[^]]*\]\s*)?\{([^{}]+)\}",
+                            " ".join(lines)
+                        ):
+                            declared.update(part.strip() for part in package[1].split(",")
+                                            if re.fullmatch(r"[-+.\w]{1,80}", part.strip()))
+                        if declared:
+                            packages.update(declared)
+                            package_files[rel] = sorted(declared)
                 except OSError:
                     continue
 
@@ -1373,7 +1383,8 @@ def handle_project_symbols(config, name):
                         }
                     )
 
-    return {"labels": labels, "citations": citations, "definitions": definitions, "packages": sorted(packages)}
+    return {"labels": labels, "citations": citations, "definitions": definitions, "packages": sorted(packages),
+            "packageFiles": package_files}
 
 
 # ── Git ──
