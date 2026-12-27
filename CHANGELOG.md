@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Align the New folder and Add files dialogs and support local BibTeX exports from ReadCube, Zotero and Mendeley.
+
 - Start file uploads on selection, drop or paste. Show transfer progress and close the dialog once all files are confirmed. Keep failed files available for retry.
 - Keep the previous PDF and its SyncTeX mapping together after a failed or cancelled compile, while showing the new error log.
 

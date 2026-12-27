@@ -8,7 +8,7 @@ import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview13'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync28'
-import {fileDialog} from './add-files.js?v=upload26';
+import {fileDialog} from './add-files.js?v=dialog27';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
@@ -92,9 +92,9 @@ const I18N = {
     create: "Create",
     cancel: "Cancel",
     new_file_title: "New File",
-    new_folder_title: "New Folder",
+    new_folder_title: "New folder",
     filename: "filename.tex",
-    foldername: "folder-name",
+    foldername: "Folder name",
     git_commit_title: "Git Commit",
     commit_message: "Commit message",
     saved: "Saved",
@@ -2424,11 +2424,14 @@ function showNewFolderInDirModal(dirPath) {
   if(!treeWritable())return;
   const createFolder=treeAction(null,(root,signal,name)=>
     api('POST',root+'/mkdir',{path:dirPath?dirPath+'/'+name:name},signal));
-  showModal(t("new_folder_title"), `<input id="inp-newfolder" placeholder="${t("foldername")}" autofocus>`, [
+  showModal(t("new_folder_title"), `<label class="af-folder">${t("foldername")}<input id="inp-newfolder" autocomplete="off" required></label>`, [
     { label: t("cancel"), action: closeModal },
     { label: t("create"), primary: true, action: async () => {
       const fname = document.getElementById("inp-newfolder").value.trim();
-      if (!fname) return;
+      if (!fname) {
+        document.getElementById('inp-newfolder').focus();
+        return;
+      }
       if(fname.startsWith('.')||/[\\/]/.test(fname)){
         showToast(currentLang==='zh'?'无效文件夹名称':'Invalid folder name','error');
         return;
@@ -2436,7 +2439,14 @@ function showNewFolderInDirModal(dirPath) {
       await createFolder(fname);
     }},
   ]);
-  setTimeout(() => document.getElementById("inp-newfolder")?.focus(), 50);
+  const input=document.getElementById('inp-newfolder');
+  input.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing&&!e.repeat){
+      e.preventDefault();
+      document.querySelector('#modal-actions .primary').click();
+    }
+  };
+  input.focus();
 }
 
 // ══════════════════════════════════════════

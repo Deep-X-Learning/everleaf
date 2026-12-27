@@ -747,6 +747,27 @@ Another line in the right column.
     const fileRow = name => page.locator('#file-tree .file-item[title="'+name+'"]');
     {
       await page.evaluate(()=>document.getElementById('btn-new-file').click());
+      const tabs=modal.locator('.af-layout nav button');
+      assert.deepEqual(await tabs.allTextContents(),['New file','Upload','From another project','From external URL',
+        'From ReadCube','From Zotero','From Mendeley']);
+      assert.equal(await page.locator('#inp-newfile').evaluate(el=>getComputedStyle(el).outlineColor),'rgb(152, 185, 228)');
+      const selection=()=>page.locator('#inp-newfile').evaluate(el=>[el===document.activeElement,el.value,el.selectionStart,el.selectionEnd]);
+      assert.deepEqual(await selection(),[true,'name.tex',0,4]);
+      const box=await modal.locator('.modal').boundingBox();
+      assert.equal(box.width,960);
+      assert.equal(box.y,24);
+      if(process.env.DIALOG_SCREENSHOT)await modal.screenshot({path:process.env.DIALOG_SCREENSHOT+'/files.png'});
+      await tabs.nth(5).click();
+      await page.locator('#af-bib').setInputFiles({name:'source.bib',mimeType:'text/plain',buffer:Buffer.from('@book{example,title={Open}')});
+      assert.equal(await page.inputValue('#af-bib-name'),'source.bib');
+      assert.ok(await submit.isEnabled());
+      await submit.click();
+      await page.locator('#af-error').filter({hasText:'complete BibTeX'}).waitFor({timeout:4000});
+      await tabs.nth(6).click();
+      assert.ok(await submit.isDisabled());
+      await tabs.first().click();
+      assert.deepEqual(await selection(),[true,'name.tex',0,4]);
+      console.log('PASS file dialog tabs, default filename selection and isolated BibTeX choices');
       await page.locator('.af-layout nav button').filter({hasText:'From another project'}).click();
       const project=page.locator('#af-project');
       await page.route('**/AutoPaper/files',route=>route.fulfill({status:503,json:{error:'List unavailable'}}),{times:1});
@@ -906,8 +927,14 @@ Another line in the right column.
     console.log('PASS review draft follows rename and stays recoverable after deletion');
     console.log('PASS delayed rename saves edits once and deletion returns to original tab');
     await page.evaluate(()=>document.getElementById('btn-new-folder').click());
+    assert.equal(await modal.locator('#modal-title').textContent(),'New folder');
+    assert.equal((await modal.locator('.modal').boundingBox()).width,640);
+    assert.ok(await page.getByLabel('Folder name',{exact:true}).evaluate(el=>document.activeElement===el));
+    if(process.env.DIALOG_SCREENSHOT)await modal.screenshot({path:process.env.DIALOG_SCREENSHOT+'/folder.png'});
+    await page.keyboard.press('Enter');
+    assert.ok(await modal.isVisible());
     await page.fill('#inp-newfolder','test-folder');
-    await submit.click();
+    await page.keyboard.press('Enter');
     await modal.waitFor({state:'hidden',timeout:6000});
     await page.evaluate(()=>document.getElementById('btn-upload-file').click());
     {

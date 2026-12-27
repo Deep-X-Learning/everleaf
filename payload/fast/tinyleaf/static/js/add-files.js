@@ -1,11 +1,14 @@
+import {importRecords} from './references-panel.js?v=bib20'
 import {workspaceFetch} from './workspace-request.js?v=1';
 import {uploadPane} from './upload-pane.js?v=auto4'
 
+const libraries = ['ReadCube','Zotero','Mendeley']
 const icons = [
- 'M6 2h8l5 5v15H4V2zm7 1v6h6M8 13h8M8 17h6',
+ 'M6 1h8l6 6v14q0 2-2 2H6q-2 0-2-2V3q0-2 2-2zm7 1v6h6ZM8 12v2h8v-2zm0 4v2h8v-2z',
  'M12 16V3m-6 6 6-6 6 6M4 16v5h16v-5',
- 'M2 19V5h7l2 2h10v3M2 19l3-9h18l-3 9z',
- 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2v5H8v5h7v5h5'
+ 'M1 19V6q0-2 2-2h6l2 2h9q2 0 2 2v1H7q-2 0-3 2L2 19h1l3-8h18l-3 9H2z',
+ 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2v5H8v5h7v5h5',
+ 'M0 4Q6 1 12 4Q18 1 24 4V21Q18 18 12 21Q6 18 0 21ZM13 5v13q4-2 9-1V6q-5-2-9-1zm2 3q3-1 6 0v1q-3-1-6 0zm0 3q3-1 6 0v1q-3-1-6 0zm0 3q3-1 6 0v1q-3-1-6 0z'
 ]
 function external(url,signal,tr){
   return new Promise((resolve,reject)=>{
@@ -71,6 +74,10 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
         <label>${tr('URL to fetch the file from','文件来源网址')}<input type="url" id="af-url" placeholder="https://example.com/my-file.png"></label>
         <label>${tr('File Name In This Project','当前项目中的文件名')}<input id="af-name" placeholder="my_file"></label>
       </section>
+      <section hidden>
+        <label><span id="af-library"></span><input type="file" id="af-bib" accept=".bib"></label>
+        <label>${tr('File Name In This Project','当前项目中的文件名')}<input id="af-bib-name" placeholder="references.bib"></label>
+      </section>
       <div role="alert" id="af-error"></div>
     </div></div>`,[
       {label:tr('Cancel','取消'),action:closeModal},
@@ -80,6 +87,13 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
   const panels=layout.querySelectorAll('section'),submit=by('modal-actions').querySelector('.primary')
   const project=by('af-project'),file=by('af-file'),url=by('af-url'),name=by('af-name'),copy=by('af-copy')
   const input=by('inp-newfile'),toggle=by('af-switch').querySelector('button')
+  const bib=by('af-bib'),bibName=by('af-bib-name')
+  bib.onchange=()=>{
+    const source=bib.files[0]
+    bibName.value=source?.name||''
+    error(source&&!/\.bib$/i.test(source.name)?tr('Select a BibTeX (.bib) file.','请选择 BibTeX (.bib) 文件。'):'')
+    update()
+  }
   const alert=by('af-error')
   const error=msg=>{if(!signal.aborted)alert.textContent=msg}
   const cleanup=uploadPane(panels[1],tr,save,error,closeModal)
@@ -91,10 +105,11 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
       if(u.protocol==='https:'&&!u.username&&!u.password)return u
     }catch{}
   }
-  function target(){return [input,null,copy,name][mode]?.value.trim()}
+  function target(){return [input,null,copy,name,bibName][Math.min(mode,4)]?.value.trim()}
   function update(){
     submit.disabled=busy||!target()||/^[.]|[\\/]/.test(target())||
-      (mode===2&&!file.value)||(mode===3&&!validURL())
+      (mode===2&&!file.value)||(mode===3&&!validURL())||
+      (mode>=4&&(!/\.bib$/i.test(bib.files[0]?.name||'')||!/.+\.bib$/i.test(target())))
   }
   function list(){
     toggle.textContent=outputs?tr('select from project files','从项目文件中选择'):tr('select from output files','从输出文件中选择')
@@ -137,13 +152,19 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
   }
   layout.oninput=()=>{error('');update()}
   layout.onkeydown=e=>{
-    if(e.target.tagName==='INPUT'&&e.key==='Enter'&&!e.isComposing&&mode!==1){
+    if(e.target.tagName==='INPUT'&&e.target.type!=='file'&&e.key==='Enter'&&!e.isComposing&&mode!==1){
       e.preventDefault();submit.click()
     }
   }
   async function change(i){
     mode=i
-    panels.forEach((p,j)=>{p.hidden=i!==j;nav.children[j].setAttribute('aria-pressed',String(j===i))})
+    panels.forEach((p,j)=>{p.hidden=Math.min(i,4)!==j})
+    Array.from(nav.children).forEach((button,j)=>button.setAttribute('aria-pressed',String(j===i)))
+    if(i>=4){
+      const library=libraries[i-4]
+      by('af-library').textContent=tr(`Select a BibTeX (.bib) file exported from ${library}`,`选择从 ${library} 导出的 BibTeX (.bib) 文件`)
+      bib.value=bibName.value=''
+    }
     submit.hidden=i===1
     error('');update()
     if(i===0){input.focus();input.setSelectionRange(0,input.value.lastIndexOf('.')>0?input.value.lastIndexOf('.'):input.value.length)}
@@ -161,6 +182,13 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
     busy=true;nav.inert=true;layout.inert=!entries;update();error('')
     try{
       const data=entries||[{path:target(),file:new Blob()}]
+      if(!entries&&mode>=4){
+        const source=bib.files[0]
+        if(!source||source.size>2000000)throw Error(tr('Choose a .bib file up to 2 MB.','请选择不超过 2 MB 的 .bib 文件。'))
+        if(!importRecords(await source.text(),source.name).length)
+          throw Error(tr('Choose a file with complete BibTeX records.','请选择含有完整 BibTeX 条目的文件。'))
+        data[0].file=source
+      }
       if(!entries&&mode===3)data[0].file=await external(url.value,signal,tr)
       if(!entries&&mode===2){
         const path=file.value.split('/').map(encodeURIComponent).join('/')
@@ -173,9 +201,10 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
     finally{if(!signal.aborted){busy=false;nav.inert=false;layout.inert=false;update()}}
   }
   function create(){return save()}
-  ;[tr('New file','新建文件'),tr('Upload','上传'),tr('From another project','从其他项目导入'),tr('From external URL','从外部网址导入')].forEach((label,i)=>{
+  ;[tr('New file','新建文件'),tr('Upload','上传'),tr('From another project','从其他项目导入'),tr('From external URL','从外部网址导入'),
+    ...libraries.map(library=>tr('From '+library,'从 '+library+' 导入'))].forEach((label,i)=>{
     const button=document.createElement('button')
-    button.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[i]}"/></svg>`
+    button.innerHTML=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[Math.min(i,4)]}"/></svg>`
     button.append(label)
     button.onclick=()=>change(i)
     nav.append(button)
