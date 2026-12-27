@@ -68,3 +68,48 @@
   color: #8994a5;
   opacity: 1;
 }
+
+#modal-overlay .upload-drop[hidden], #modal-overlay .upload-live[hidden] { display:none }
+#modal-overlay .upload-live {
+  height:min(400px,55vh);
+  display:grid;
+  grid-template-rows:50px minmax(0,1fr) 2px 44px;
+  background:#202020;
+  color:#ebebeb;
+  border-radius:5px;
+  overflow:hidden;
+  font:400 14px/20px var(--font);
+}
+#modal-overlay .upload-live button {
+  background:none;
+  padding:0;
+  border:0;
+  color:#00caff;
+  font:inherit;
+  cursor:pointer;
+}
+.upload-heading { position:relative; display:grid; place-items:center; border-bottom:1px solid #343434 }
+.upload-heading strong { font-weight:400 }
+.upload-heading button { position:absolute; left:15px }
+.upload-card { width:min(370px,90%); height:calc(100% - 50px); margin:auto; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 25px 16px; gap:3px }
+.upload-art { position:relative; display:grid; place-items:center; background:#203853; border-radius:3px; overflow:hidden }
+.upload-art.pdf { background:#4c1c18 }
+.upload-art:not(.pdf) path { display:none }
+.upload-art:not(.pdf)::after { content:attr(data-kind); position:absolute; bottom:16%; font-weight:600; color:#eee }
+.upload-art svg { position:absolute; height:75%; width:90% }
+#modal-overlay .upload-art button { position:absolute; width:49px; height:49px; border-radius:50%; border:3px solid #eee }
+.upload-art button::before,.upload-art button::after {
+  content:""; position:absolute; inset:50% auto auto 50%; height:2px; width:19px;
+  transform:translate(-50%,-50%) rotate(45deg); background:#eee;
+}
+.upload-art button::after { transform:translate(-50%,-50%) rotate(-45deg) }
+.upload-name { align-self:end; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.upload-live small { display:block; font:400 11px/14px var(--font); color:#bbb }
+.upload-meter { background:linear-gradient(to right,#1369ce var(--uploaded),#383838 var(--uploaded)) }
+.upload-status { display:flex; align-items:center; gap:10px; padding:0 11px 0 15px; font:400 12px/14px var(--font) }
+.upload-status span { width:14px; height:14px; border:1px solid #1369ce; border-top-color:transparent; border-radius:50%; animation:upload-spin 1s linear infinite }
+@keyframes upload-spin { to { transform:rotate(360deg) } }
+@media(prefers-reduced-motion:reduce){ .upload-status span { animation:none } }
+#modal-overlay .upload-status button { margin-left:auto; min-height:0; min-width:0; box-sizing:border-box; display:grid; place-items:center; background:#828282; border:2px solid #86b3ce; color:#eee; font:700 16px/16px var(--font); width:20px; height:20px; border-radius:50% }
+#modal-overlay .upload-live button:hover { filter:brightness(1.3) }
+@media(max-width:430px){ .upload-heading strong { margin-left:56px } }

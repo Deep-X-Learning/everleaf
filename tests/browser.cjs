@@ -910,6 +910,63 @@ Another line in the right column.
     await submit.click();
     await modal.waitFor({state:'hidden',timeout:6000});
     await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+    {
+      let release;
+      const gate=new Promise(resolve=>{release=resolve});
+      const url='**/Welcome/new-asset/picker.pdf';
+      await page.route(url,async route=>{await gate;await route.continue()});
+      const started=page.waitForRequest(url,{timeout:6000});
+      await page.locator('.upload-drop input').first().setInputFiles({
+        name:'picker.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')
+      });
+      await started;
+      try{
+        await page.locator('.upload-live .upload-art.pdf').waitFor({timeout:3000});
+        assert.equal(await page.locator('.upload-heading strong').textContent(),'Uploading 1 file');
+        assert.equal(await page.locator('.upload-name').textContent(),'picker.pdf');
+        assert.ok(await page.locator('.upload-submit').isDisabled());
+        assert.ok(await page.locator('.upload-art button').isEnabled());
+        const closeSize=await page.locator('.upload-status button').boundingBox();
+        assert.equal(closeSize.width,closeSize.height);
+        if(process.env.UPLOAD_SCREENSHOT)await page.locator('.modal:has(.af-layout)').screenshot({path:process.env.UPLOAD_SCREENSHOT});
+      }finally{release()}
+      await modal.waitFor({state:'hidden',timeout:6000});
+      await fileRow('picker.pdf').waitFor();
+      await page.unroute(url);
+      await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+      console.log('PASS picker starts upload immediately and closes after server acknowledgement');
+    }
+    {
+      const transfer=kind=>page.evaluate(kind=>{
+        const data=new DataTransfer();
+        data.items.add(new File(['example'],kind+'.txt',{type:'text/plain'}));
+        const drop=document.querySelector('.upload-drop');
+        drop.dispatchEvent(kind==='paste'?
+          new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}):
+          new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}));
+      },kind);
+      await transfer('drop');
+      await modal.waitFor({state:'hidden',timeout:6000});
+      await fileRow('drop.txt').waitFor();
+      await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+      const url='**/Welcome/new-asset/paste.txt';
+      let release;
+      const gate=new Promise(resolve=>{release=resolve});
+      await page.route(url,async route=>{await gate;await route.abort()});
+      const started=page.waitForRequest(url,{timeout:6000});
+      await transfer('paste');
+      const request=await started;
+      try{
+        const stopped=page.waitForEvent('requestfailed',{predicate:r=>r===request,timeout:5000});
+        await page.click('.upload-art button');
+        release();
+        await stopped;
+        await modal.waitFor({state:'hidden',timeout:3000});
+      }finally{release()}
+      await page.unroute(url);
+      await page.evaluate(()=>document.getElementById('btn-upload-file').click());
+      console.log('PASS drop uploads automatically and cancelling a paste stops its request');
+    }
     const sent=[];
     const uploadBuild=page.waitForRequest('**/api/projects/Welcome/compile',{timeout:15000});
     await page.route('**/new-asset/**',async route=>{
@@ -918,7 +975,6 @@ Another line in the right column.
     });
     await page.locator('.upload-drop input').first().setInputFiles(
       ['upload.tex','test-folder'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('x'.repeat(400)+' searchNeedle\nsecond searchNeedle\nwindowTest'+' '.repeat(400)+'windowTest')})));
-    await page.click('.upload-submit');
     await page.locator('#af-error').filter({hasText:'test-folder'}).waitFor({timeout:4000});
     assert.equal(sent.length,0);
     await page.locator('.upload-drop li').filter({hasText:'test-folder'}).locator('button').click();
@@ -955,7 +1011,6 @@ Another line in the right column.
       await page.evaluate(()=>document.getElementById('btn-upload-file').click());
       await page.locator('.upload-drop input').first().setInputFiles(
         ['section-retry.tex','retry.txt'].map(name=>({name,mimeType:'text/plain',buffer:Buffer.from('section')})));
-      await page.click('.upload-submit');
       await page.locator('#af-error').filter({hasText:'Try again'}).waitFor({timeout:5000});
       assert.deepEqual(builds,[]);
       assert.equal(await page.locator('.upload-drop li').count(),1);
@@ -993,7 +1048,6 @@ Another line in the right column.
       const files=[{name:'receipt.bin',mimeType:'application/octet-stream',buffer:Buffer.from([0,1,2,255])},
         {name:'after-receipt.tex',mimeType:'text/plain',buffer:Buffer.from('next')}];
       await page.locator('.upload-drop input').first().setInputFiles(files);
-      await page.click('.upload-submit');
       await page.locator('#af-error').filter({hasText:'Upload unconfirmed'}).waitFor({timeout:5000});
       await page.click('.upload-submit');
       await page.locator('#af-error').filter({hasText:'Could not verify'}).waitFor({timeout:5000});

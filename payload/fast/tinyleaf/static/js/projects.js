@@ -8,14 +8,14 @@ import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview13'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync28'
-import {fileDialog} from './add-files.js?v=copy25';
+import {fileDialog} from './add-files.js?v=upload26';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
 import {messages,artifacts,renderMessages,fillOutputs} from './compile-output.js?v=outputs3';
 import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke2';
 const accountRoot=document.documentElement.dataset;
-import {workspaceFetch} from './workspace-request.js?v=1';
+import {bindWorkspace,workspaceFetch} from './workspace-request.js?v=1';
 // ══════════════════════════════════════════
 // i18n
 // ══════════════════════════════════════════
@@ -2011,6 +2011,26 @@ function addFiles(dir,upload=false){
   });
 }
 
+// The picker needs browser upload progress. Other imports still use fetch.
+function uploadWithProgress(url,file,signal,progress){
+  return new Promise((resolve,reject)=>{
+    signal.throwIfAborted();
+    const xhr=new XMLHttpRequest();
+    const abort=()=>xhr.abort();
+    xhr.open('POST',url);
+    bindWorkspace(xhr);
+    xhr.setRequestHeader('Content-Type','application/octet-stream');
+    xhr.timeout=120000;
+    xhr.upload.onprogress=e=>progress(e.loaded);
+    xhr.responseType='json';
+    xhr.onload=()=>resolve({status:xhr.status,ok:xhr.status>=200&&xhr.status<300,json:()=>xhr.response});
+    xhr.onabort=xhr.ontimeout=xhr.onerror=()=>reject(Error('Upload interrupted'));
+    xhr.onloadend=()=>signal.removeEventListener('abort',abort);
+    signal.addEventListener('abort',abort,{once:true});
+    xhr.send(file);
+  });
+}
+
 // Capture the destination when opening the picker, before the OS returns files.
 function createUploader(dir){
   const tr=(en,zh)=>currentLang==='zh'?zh:en;
@@ -2026,7 +2046,7 @@ function createUploader(dir){
     check();
     await refreshFiles();
     check();
-    const batch=entries.map(({file,path,uploaded})=>({file,uploaded,path:dir?dir+'/'+path:path}));
+    const batch=entries.map(({file,path,uploaded,progress})=>({file,uploaded,progress,path:dir?dir+'/'+path:path}));
     const root='/api/projects/'+enc(name);
     const paths=new Set(S.files),folders=new Set(),verified=new Set();
     async function verify(path,file){
@@ -2060,12 +2080,13 @@ function createUploader(dir){
     }
     let completed=0;
     try{
-      for(const {file,path,uploaded} of batch){
+      for(const {file,path,uploaded,progress} of batch){
         check();
         if(!verified.has(path)){
           let result;
           try{
-            result=await workspaceFetch(root+'/new-asset/'+path.split('/').map(enc).join('/'),{
+            const url=root+'/new-asset/'+path.split('/').map(enc).join('/');
+            result=progress?await uploadWithProgress(url,file,signal,progress):await workspaceFetch(url,{
               method:'POST',body:file,signal:AbortSignal.any([signal,AbortSignal.timeout(120000)]),
               redirect:'error',headers:{'Content-Type':'application/octet-stream'}
             });
@@ -2084,7 +2105,7 @@ function createUploader(dir){
         completed++;
       }
     }catch(err){
-      if((completed||uncertain.size)&&current())await refreshFiles().catch(()=>{});
+      if((signal.aborted||completed||uncertain.size)&&current())await refreshFiles().catch(()=>{});
       throw err;
     }
     if(!current()||signal.aborted)return;

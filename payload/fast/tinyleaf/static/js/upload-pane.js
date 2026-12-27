@@ -32,7 +32,7 @@ async function transferredFiles(data) {
   return files;
 }
 
-export function uploadPane(panel, tr, send, showError) {
+export function uploadPane(panel, tr, send, showError, cancel) {
   const queue = new Map();
   let busy = false;
   let disposed = false;
@@ -49,7 +49,73 @@ export function uploadPane(panel, tr, send, showError) {
   const list = drop.querySelector('ul');
   const submit = panel.querySelector('.upload-submit');
 
-  let pending = 0;
+  let pending = 0, blocked = false;
+  const progressBox = document.createElement('div');
+  progressBox.className = 'upload-live';
+  progressBox.hidden = true;
+  progressBox.innerHTML = `
+    <div class="upload-heading"><button type="button">${tr('Cancel','取消')}</button><strong></strong></div>
+    <div class="upload-card">
+      <div class="upload-art">
+        <svg viewBox="0 0 116 152" aria-hidden="true">
+          <rect width="116" height="152" rx="6" fill="#595959"/>
+          <path d="M55 72C42 43 59 39 58 58S36 108 31 101C23 89 89 76 86 91Q83 102 55 72Z" fill="none" stroke="#4c1c18" stroke-width="4"/>
+        </svg>
+        <button type="button" aria-label="${tr('Cancel upload','取消上传')}"></button>
+      </div>
+      <div class="upload-name"></div><small></small>
+    </div>
+    <div class="upload-meter" role="progressbar" aria-label="${tr('Uploading','正在上传')}"></div>
+    <div class="upload-status"><span></span><div><div></div><small></small></div>
+      <button type="button" aria-label="${tr('Cancel upload','取消上传')}">×</button>
+    </div>`;
+  drop.after(progressBox);
+  progressBox.querySelectorAll('button').forEach(button => button.onclick = cancel);
+  const find = selector => progressBox.querySelector(selector);
+  const format = bytes => bytes < 1024 ? bytes+' B' : bytes < 1048576 ?
+    Math.round(bytes/1024)+' KB' : (bytes/1048576).toFixed(1)+' MB';
+
+  function start() {
+    if (busy || disposed || panel.hidden || pending || !queue.size) return;
+    const count = queue.size;
+    const total = Array.from(queue.values()).reduce((n,file)=>n+file.size,0);
+    const started = performance.now();
+    let done = 0, active;
+    find('strong').textContent = tr('Uploading '+count+(count===1?' file':' files'),'正在上传 '+count+' 个文件');
+    function display(path,file,loaded) {
+      if (disposed) return;
+      if (active !== path) {
+        active = path;
+        const name = find('.upload-name');
+        name.title = path;
+        const chars = Array.from(path);
+        name.textContent = chars.length>28 ? chars.slice(0,14).join('')+'…'+chars.slice(-11).join('') : path;
+        find('.upload-card small').textContent = format(file.size);
+        find('.upload-art').dataset.kind = file.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toUpperCase() || '';
+        find('.upload-art').classList.toggle('pdf',/\.pdf$/i.test(path));
+      }
+      const bytes = done + Math.min(file.size,loaded);
+      const percent = total ? Math.floor(100*bytes/total) : queue.size ? 0 : 100;
+      const seconds = bytes ? Math.ceil((performance.now()-started)*(total-bytes)/bytes/1000) : null;
+      const bar = find('.upload-meter');
+      bar.style.setProperty('--uploaded',percent+'%');
+      bar.setAttribute('aria-valuenow',percent);
+      find('.upload-status div div').textContent = tr('Uploading: ','正在上传：')+percent+'%';
+      find('.upload-status small').textContent = format(bytes)+tr(' of ',' / ')+format(total)+
+        (seconds===null?'':tr(' · '+seconds+'s left',' · 剩余 '+seconds+' 秒'));
+    }
+    const entries = Array.from(queue, ([path,file]) => ({
+      path,file,progress:loaded=>display(path,file,loaded),
+      uploaded:()=>{
+        queue.delete(path);
+        display(path,file,file.size);
+        done += file.size;
+      }
+    }));
+    entries[0].progress(0);
+    run(() => send(entries));
+  }
+
   function render() {
     list.replaceChildren();
     list.hidden = !queue.size;
@@ -75,7 +141,9 @@ export function uploadPane(panel, tr, send, showError) {
   async function run(action) {
     if (busy || disposed) return;
     busy = true;
-    panel.querySelectorAll('button').forEach(button => button.disabled = true);
+    drop.hidden = true;
+    progressBox.hidden = false;
+    submit.disabled = true;
     try {
       await action();
     } catch (error) {
@@ -83,21 +151,34 @@ export function uploadPane(panel, tr, send, showError) {
     } finally {
       busy = false;
       if (!disposed) {
-        panel.querySelectorAll('button').forEach(button => button.disabled = false);
+        drop.hidden = false;
+        progressBox.hidden = true;
         render();
       }
     }
   }
 
   function add(files) {
+    if (disposed) return;
+    let added = false;
     for (const {path, file} of files) {
       if (path.includes('/') && path.split('/').some(part => part.startsWith('.'))) continue;
       if (queue.has(path)) {
+        blocked = true;
         showError(tr('Already queued. Remove the first file to replace it: ', '该文件已在列表中，如需替换请先移除：') + path);
         continue;
       }
       queue.set(path, file);
+      added = true;
     }
+    if (!added) blocked = true;
+  }
+
+  function ready() {
+    if (disposed || pending) return;
+    render();
+    if (!blocked) start();
+    blocked = false;
   }
 
   const inputs = drop.querySelectorAll('input');
@@ -106,8 +187,9 @@ export function uploadPane(panel, tr, send, showError) {
     button.onclick = () => input.click();
     input.onchange = () => {
       if (!busy) {
+        if (queue.size) blocked = true;
         add(selectedFiles(input.files));
-        render();
+        ready();
       }
       input.value = '';
     };
@@ -119,13 +201,15 @@ export function uploadPane(panel, tr, send, showError) {
     if (!data || (!data.files.length && !Array.from(data.items || []).some(item => item.kind === 'file'))) return;
     event.preventDefault();
     if (busy) return;
+    if (!pending && queue.size) blocked = true;
     pending++;
     submit.disabled = true;
     transferredFiles(data).then(add).catch(e => {
+      blocked = true;
       if (!disposed) showError(e.message);
     }).finally(() => {
       pending--;
-      if (!disposed) render();
+      ready();
     });
   }
 
@@ -142,7 +226,7 @@ export function uploadPane(panel, tr, send, showError) {
     receive(event);
   };
   document.addEventListener('paste', receive);
-  submit.onclick = () => run(() => send(Array.from(queue, ([path, file]) => ({path, file, uploaded: () => queue.delete(path)}))));
+  submit.onclick = start;
   return () => {
     disposed = true;
     document.removeEventListener('paste', receive);

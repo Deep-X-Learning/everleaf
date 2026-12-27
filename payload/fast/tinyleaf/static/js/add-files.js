@@ -1,5 +1,5 @@
 import {workspaceFetch} from './workspace-request.js?v=1';
-import {uploadPane} from './upload-pane.js?v=audit3'
+import {uploadPane} from './upload-pane.js?v=auto4'
 
 const icons = [
  'M6 2h8l5 5v15H4V2zm7 1v6h6M8 13h8M8 17h6',
@@ -82,7 +82,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
   const input=by('inp-newfile'),toggle=by('af-switch').querySelector('button')
   const alert=by('af-error')
   const error=msg=>{if(!signal.aborted)alert.textContent=msg}
-  const cleanup=uploadPane(panels[1],tr,save,error)
+  const cleanup=uploadPane(panels[1],tr,save,error,closeModal)
   let mode,outputs=false,paths=[],loaded=false,busy=false
   const root=()=>'/api/projects/'+encodeURIComponent(project.value)
   function validURL(){
@@ -158,7 +158,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
   }
   async function save(entries){
     if(busy||signal.aborted)return
-    busy=true;layout.inert=true;update();error('')
+    busy=true;nav.inert=true;layout.inert=!entries;update();error('')
     try{
       const data=entries||[{path:target(),file:new Blob()}]
       if(!entries&&mode===3)data[0].file=await external(url.value,signal,tr)
@@ -170,7 +170,7 @@ export function fileDialog({tr,upload,dir,showModal,closeModal,projects,api,isAr
       await send(data,signal,!entries)
       if(!signal.aborted)closeModal()
     }catch(e){if(!signal.aborted)error(e.message)}
-    finally{if(!signal.aborted){busy=false;layout.inert=false;update()}}
+    finally{if(!signal.aborted){busy=false;nav.inert=false;layout.inert=false;update()}}
   }
   function create(){return save()}
   ;[tr('New file','新建文件'),tr('Upload','上传'),tr('From another project','从其他项目导入'),tr('From external URL','从外部网址导入')].forEach((label,i)=>{
