@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cancel obsolete PDF downloads and retry interrupted transfers once, showing progress while the first preview loads.
+
 ## 0.2.0
 
 This release improves LaTeX editing, PDF navigation and collaboration on self-hosted Everleaf instances.

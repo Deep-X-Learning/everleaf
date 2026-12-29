@@ -2773,6 +2773,7 @@ function leaveProject(){
   document.getElementById("git-log-list").replaceChildren();
   if(document.getElementById("diff-pane").classList.contains("open"))closeDiffPane();
   closeContextMenu();closeModal();
+  previewTransfer?.abort();
   projectEpoch++;
   configPending=new Map();
   clearTimeout(S.autoCompileTimer);
@@ -4042,8 +4043,61 @@ function releasePdfDocument() {
   if (previous) previous.destroy().catch(() => {});
 }
 
+let previewTransfer;
+
+// A stalled PDF.js URL reader can outlive the tab or a newer compilation.
+// Fetch one complete revision, cancel superseded transfers and retry a
+// broken connection once. The idle timeout resets on every received chunk.
+async function downloadPreview(url,signal,notify){
+  for(let attempt=0;attempt<2;attempt++){
+    const idle=new AbortController();
+    let timer,permanent=false;
+    const touch=()=>{
+      clearTimeout(timer);
+      timer=setTimeout(()=>idle.abort(),20000);
+    };
+    try{
+      touch();
+      const target=new URL(url,location.href);
+      if(target.origin!==location.origin)throw Error('Invalid PDF URL');
+      target.searchParams.set('t',Date.now());
+      const response=await workspaceFetch(target.pathname+target.search,{
+        signal:AbortSignal.any([signal,idle.signal]),cache:'no-store',redirect:'error'
+      });
+      if(response.status!==200||response.headers.has('content-range')){
+        permanent=response.status>=400&&response.status<500&&response.status!==408;
+        response.body?.cancel().catch(()=>{});
+        throw Error('HTTP '+response.status);
+      }
+      const total=response.headers.has('content-encoding')?0:Number(response.headers.get('content-length'));
+      const reader=response.body.getReader(),chunks=[];
+      let bytes=0,last=0;
+      for(;;){
+        const {done,value}=await reader.read();
+        if(done)break;
+        touch();
+        chunks.push(value);
+        bytes+=value.byteLength;
+        if(performance.now()-last>200){
+          last=performance.now();
+          notify(total?Math.min(100,Math.floor(100*bytes/total))+'%':(bytes/1048576).toFixed(1)+' MB');
+        }
+      }
+      if(!bytes||(total&&bytes!==total))throw Error('Incomplete PDF');
+      return await new Blob(chunks).arrayBuffer();
+    }catch(error){
+      if(signal.aborted||permanent||attempt)throw error;
+      notify(currentLang==='zh'?'正在重试…':'Retrying…');
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }finally{clearTimeout(timer)}
+  }
+}
+
 async function loadPDF(url, {preserveZoom=false,readerBytes,compileId,current=()=>true} = {}) {
   const container = document.getElementById("pdf-container");
+  previewTransfer?.abort();
+  const transfer=previewTransfer=new AbortController();
+  delete container.dataset.pdfProgress;
   const id=++pdfLoadId;
   S.loadingPreview=true;updatePreviewBusy();
   const keep=preserveZoom && S.pdfPreview==="pdf" && !!S.pdfDoc;
@@ -4054,8 +4108,14 @@ async function loadPDF(url, {preserveZoom=false,readerBytes,compileId,current=()
     setPdfStatus(t("loading_pdf"));
   }
   try {
-    const pdfUrl = url.startsWith("blob:") ? url : url + (url.includes("?") ? "&" : "?") + "t=" + Date.now();
-    const doc = await pdfjsLib.getDocument(readerBytes?{data:readerBytes,isEvalSupported:false}:pdfUrl).promise;
+    const notify=label=>{
+      if(id===pdfLoadId&&!keep&&current())container.dataset.pdfProgress=t('loading_pdf')+' '+label;
+    };
+    const data=readerBytes || (url.startsWith('blob:')?await (await fetch(url,{signal:transfer.signal})).arrayBuffer():
+      await downloadPreview(url,transfer.signal,notify));
+    if(id!==pdfLoadId||!current())return false;
+    delete container.dataset.pdfProgress;
+    const doc=await pdfjsLib.getDocument({data,isEvalSupported:false}).promise;
     if (id!==pdfLoadId||!current()) {await doc.destroy();return false}
     // Validate page geometry before releasing a still usable preview.
     let pages,ready;
@@ -4099,6 +4159,10 @@ async function loadPDF(url, {preserveZoom=false,readerBytes,compileId,current=()
     container.innerHTML = `<div class="pdf-placeholder">${t("pdf_error")}: ${escapeHtml(err.message)}</div>`;
     setPdfStatus(t("pdf_error"));
   } finally {
+    if(previewTransfer===transfer){
+      delete container.dataset.pdfProgress;
+      previewTransfer=null;
+    }
     if(id===pdfLoadId){S.loadingPreview=false;updatePreviewBusy();if(!S.pdfDoc)updatePdfSearchCount()}
   }
 }

@@ -464,6 +464,15 @@ Another line in the right column.
       await page.waitForFunction(old=>!old.isConnected&&!document.querySelector('#compile-badge').hidden,before);
       await page.unroute(pattern);
       console.log('PASS slow PDF retains old canvas until replacement and success badge');
+      const visible=await page.locator('#pdf-container canvas').first().elementHandle();
+      let attempts=0;
+      await page.route(pattern,route=>++attempts===1?route.abort('connectionreset'):route.continue());
+      await page.evaluate(()=>document.getElementById('btn-pdf-refresh').click());
+      await page.waitForFunction(old=>!old.isConnected&&document.querySelector('#pdf-container canvas')?.width>1,
+        visible,{timeout:8000});
+      assert.equal(attempts,2);
+      await page.unroute(pattern);
+      console.log('PASS transient PDF transfer failures retry without another compilation');
     }
     assert.deepEqual(await page.evaluate(async () => {
       const { readerBuild } = await import('/static/js/reader-build.js?v=preview13');
