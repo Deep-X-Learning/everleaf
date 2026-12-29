@@ -4051,7 +4051,10 @@ let previewTransfer;
 async function downloadPreview(url,signal,notify){
   for(let attempt=0;attempt<2;attempt++){
     const idle=new AbortController();
-    let timer,permanent=false;
+    const requestSignal=AbortSignal.any([signal,idle.signal]);
+    let timer,reader,permanent=false;
+    const stop=()=>reader?.cancel().catch(()=>{});
+    requestSignal.addEventListener('abort',stop,{once:true});
     const touch=()=>{
       clearTimeout(timer);
       timer=setTimeout(()=>idle.abort(),20000);
@@ -4062,7 +4065,7 @@ async function downloadPreview(url,signal,notify){
       if(target.origin!==location.origin)throw Error('Invalid PDF URL');
       target.searchParams.set('t',Date.now());
       const response=await workspaceFetch(target.pathname+target.search,{
-        signal:AbortSignal.any([signal,idle.signal]),cache:'no-store',redirect:'error'
+        signal:requestSignal,cache:'no-store',redirect:'error'
       });
       if(response.status!==200||response.headers.has('content-range')){
         permanent=response.status>=400&&response.status<500&&response.status!==408;
@@ -4070,10 +4073,12 @@ async function downloadPreview(url,signal,notify){
         throw Error('HTTP '+response.status);
       }
       const total=response.headers.has('content-encoding')?0:Number(response.headers.get('content-length'));
-      const reader=response.body.getReader(),chunks=[];
+      reader=response.body.getReader();
+      const chunks=[];
       let bytes=0,last=0;
       for(;;){
         const {done,value}=await reader.read();
+        requestSignal.throwIfAborted();
         if(done)break;
         touch();
         chunks.push(value);
@@ -4089,7 +4094,10 @@ async function downloadPreview(url,signal,notify){
       if(signal.aborted||permanent||attempt)throw error;
       notify(currentLang==='zh'?'正在重试…':'Retrying…');
       await new Promise(resolve=>setTimeout(resolve,400));
-    }finally{clearTimeout(timer)}
+    }finally{
+      clearTimeout(timer);
+      requestSignal.removeEventListener('abort',stop);
+    }
   }
 }
 
