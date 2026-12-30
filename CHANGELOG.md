@@ -3,6 +3,11 @@
 ## Unreleased
 
 - Cancel obsolete PDF downloads and retry interrupted transfers once, showing progress while the first preview loads.
+- Keep the previous PDF and SyncTeX map together if a clean build produces incomplete output or fails to publish it.
+- Match PDF ligatures and composed accents while keeping highlights aligned with the original text.
+- Use consistent main document detection in the editor, viewer and scheduled backups. Reject backup snapshots that could mistake a temporary hard link for a deletion.
+- Restore the original source if a review suggestion cannot be saved. Keep failed uploads out of the file tree and tolerate files disappearing during a refresh.
+- Finish Claude Code and Codex turns when the stream sends a complete terminal event, even if the connection stays open.
 
 ## 0.2.0
 

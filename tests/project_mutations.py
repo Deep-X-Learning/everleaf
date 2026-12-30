@@ -1,11 +1,12 @@
 """Exercise concurrent project mutations on a disposable project."""
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from tinyleaf import handlers, live, server, tracking
 
@@ -58,3 +59,96 @@ with TemporaryDirectory() as tmp:
         assert not tracking.read(store)
         assert live.created == revision + 2
     print('PASS rename, compiler preferences and deletion preserve review and file tree consistency')
+
+# A reviewer edit must not become an ordinary direct edit if review storage
+# fails. A retry from the same base should apply and record the change once.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source = root / 'main.tex'
+    original = b'hello\r\n'
+    source.write_bytes(original)
+    config = {'config_dir': root}
+    store = tracking.location(config, root)
+    history = MagicMock()
+    def sync(**opts):
+        payload = dict(file='main.tex', client='test', author='member@example.org',
+                       uid=2, access='review', **opts)
+        return live.sync(SimpleNamespace(json=lambda: payload, body=b'{}'), 'demo')
+
+    with patch.object(server, '_config', config), patch.object(handlers, '_get_project_dir', return_value=root), \
+            patch.object(server, 'project_history', return_value=history):
+        base = sync()['version']
+        change = dict(base=base, tx='test-tx', changes=[[5, 5, '!']])
+        with patch.object(tracking, 'write', side_effect=OSError('Review storage full')):
+            try:
+                sync(**change)
+            except OSError:
+                pass
+            else:
+                raise AssertionError('Expected a storage failure')
+        assert source.read_bytes() == original, 'Failed suggestion changed the document'
+        assert sync()['version'] == base
+        history.checkpoint.assert_not_called()
+        assert not list(root.glob('.save-*'))
+        sync(**change)
+        assert source.read_text() == 'hello!\n'
+        assert len(tracking.read(store)['main.tex']['rows']) == 1
+        history.checkpoint.assert_called_once()
+        assert not list(root.glob('.save-*'))
+print('PASS failed suggestion leaves exact source and version intact for retry')
+
+# A failed upload must not leave a truncated file that blocks create-only retries.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    req = SimpleNamespace(headers={'content-type':'application/octet-stream'}, body=b'full bytes')
+    with patch.object(handlers, '_get_project_dir', return_value=root):
+        fdopen = os.fdopen
+        def fail_write(fd, mode):
+            with fdopen(fd, mode) as f:
+                f.write(b'half')
+            raise OSError('No space left')
+        revision = live.created
+        with patch.object(os, 'fdopen', side_effect=fail_write):
+            try:
+                server.api_new_asset(req, 'demo', 'figure.pdf')
+            except OSError:
+                pass
+            else:
+                raise AssertionError('Expected a storage failure')
+        assert not list(root.iterdir()), 'Partial upload still present'
+        assert live.created == revision
+        server.api_new_asset(req, 'demo', 'figure.pdf')
+        assert (root/'figure.pdf').read_bytes() == req.body
+        try:
+            server.api_new_asset(SimpleNamespace(headers=req.headers, body=b'other'), 'demo', 'figure.pdf')
+        except server.APIError:
+            pass
+        else:
+            raise AssertionError('Existing upload overwritten')
+        assert (root/'figure.pdf').read_bytes() == req.body
+        assert len(list(root.iterdir())) == 1
+        text = SimpleNamespace(json=lambda: {'content':'📝\n'})
+        live.create_file(text, 'demo', 'notes.tex')
+        assert (root/'notes.tex').read_text() == '📝\n'
+        assert len(list(root.iterdir())) == 2
+print('PASS partial upload cleaned up, create-only retry and Unicode text creation')
+
+# latexmk and collaborating users can remove entries after listdir returns.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root/'main.tex').write_text('ok')
+    (root/'linked.tex').symlink_to('main.tex')
+    (root/'out').mkdir()
+    (root/'linked-dir').symlink_to('out')
+    (root/'out'/'main.aux').write_bytes(b'')
+    listdir = os.listdir
+    def racing_listdir(path):
+        entries = listdir(path)
+        if Path(path) == root/'out':
+            (root/'out'/'main.aux').unlink()
+        return entries
+    with patch.object(os, 'listdir', side_effect=racing_listdir):
+        tree = handlers._build_file_tree(root, root)
+    assert [e['name'] for e in tree] == ['linked-dir', 'out', 'linked.tex', 'main.tex']
+    assert tree[0]['children'] == tree[1]['children'] == []
+print('PASS disappearing compiler output does not break project listing')

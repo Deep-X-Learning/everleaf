@@ -536,9 +536,18 @@ async def _run_locked(job: CompileJob):
                 break
 
         if temporary and last_rc == 0:
-            for ext in (".log", ".synctex.gz", ".pdf"):
-                os.replace(os.path.join(temporary.name,base+ext),
-                           os.path.join(job.project_dir,"build",variant,base+ext))
+            # A missing PDF or failed final rename must not leave a new
+            # SyncTeX map paired with an older, still displayed document.
+            outputs = [Path(temporary.name, base + ext) for ext in (".log", ".synctex.gz", ".pdf")]
+            if any(p.is_symlink() or not _pdf_stamp(p) for p in outputs):
+                raise ValueError("Incomplete clean build output")
+            if previous_pdf:
+                preview = _PreviewBackup(job.project_dir, pdf_full)
+                await asyncio.to_thread(preview.save)
+                if job.is_cancelled:
+                    return
+            for path in outputs:
+                os.replace(path, Path(job.project_dir, "build", variant, path.name))
         current_pdf = _pdf_stamp(pdf_full)
         if last_rc == 0 and current_pdf:
             job.finish("success", pdf_path=pdf_name)

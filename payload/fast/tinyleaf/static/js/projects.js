@@ -1,6 +1,6 @@
 import {latexCompletions} from './latex-completion.js?v=2';
 import {sourceSearch} from './source-search.js?v=1'
-import {searchPdfText} from './pdf-search.js?v=2';
+import {searchPdfText} from './pdf-search.js?v=3';
 import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=saveguard8';
 import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
@@ -1494,8 +1494,8 @@ import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.j
 import {invalidateAttachments} from './ai-context.js?v=scope15';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
 import {collaboration} from './team.js?v=review29';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats21';
-import {sharedProviders} from './web-provider.js?v=audit2';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats22';
+import {sharedProviders} from './web-provider.js?v=terminal1';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
  render:()=>{renderTabs();renderFileTree()},save:saveDirtyTabs});

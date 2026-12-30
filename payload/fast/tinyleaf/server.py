@@ -945,10 +945,7 @@ def api_new_asset(request, name, file_path):
                     child = os.open(part, flags, dir_fd=parent)
                     os.close(parent)
                     parent = child
-                fd = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=parent)
-                with os.fdopen(fd, "wb") as out:
-                    out.write(request.body)
+                live.publish_new(parent, parts[-1], request.body)
             finally:
                 os.close(parent)
         except FileExistsError:

@@ -166,3 +166,40 @@ async def preview_recovery(root):
 with TemporaryDirectory() as root:
     asyncio.run(preview_recovery(root))
 print('PASS failed builds preserve PDF and SyncTeX until the next successful compile')
+
+async def incomplete_scratch(root, fail_move):
+    # A successful process exit does not guarantee a complete output set.
+    target = Path(root, 'build', 'scratch')
+    target.mkdir(parents=True)
+    pdf = target / 'main.pdf'
+    sync = target / 'main.synctex.gz'
+    pdf.write_bytes(b'old PDF')
+    sync.write_bytes(b'old mapping')
+    job = compiler.CompileJob('scratch', root, 'main.tex', 'latexmk', False, '')
+    job.texlive, job.options = 'System', {'scratch'}
+    spawn = asyncio.create_subprocess_exec
+    replace = compiler.os.replace
+
+    async def run(*cmd, **kwargs):
+        folder = Path(root, next(arg.split('=', 1)[1] for arg in cmd if arg.startswith('-outdir=')))
+        (folder/'main.log').write_bytes(b'new log')
+        (folder/'main.synctex.gz').write_bytes(b'new mapping')
+        if fail_move:
+            (folder/'main.pdf').write_bytes(b'new PDF')
+        return await spawn(sys.executable, '-c', 'pass', **kwargs)
+
+    def move(src, dst):
+        if fail_move and Path(dst) == pdf and Path(src).name == pdf.name:
+            raise OSError('PDF publication failed')
+        replace(src, dst)
+
+    with patch.object(asyncio, 'create_subprocess_exec', run), patch.object(compiler.os, 'replace', move):
+        await compiler._run_compile(job)
+    assert job.status == 'error'
+    assert pdf.read_bytes() == b'old PDF' and sync.read_bytes() == b'old mapping'
+
+
+for fail_move in (False, True):
+    with TemporaryDirectory() as root:
+        asyncio.run(incomplete_scratch(root, fail_move))
+print('PASS incomplete clean builds and failed publication preserve the previous source map')

@@ -78,6 +78,13 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    pending=frames.pop();
    for(const frame of frames)event(frame);
    if(done){if(pending)event(pending);break}
+   // A complete terminal frame ends this turn even on a persistent socket.
+   // Never forward the beginning of an unfinished trailing frame to the CLI.
+   if(complete){
+    if(native&&pending)raw=raw.slice(0,-pending.length);
+    reader.cancel().catch(()=>{});
+    break;
+   }
   }
   if(!complete||(!native&&!result))throw failed();
   validate(result);
@@ -85,6 +92,6 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   onUsage?.(result?.usage);
   if(native)await review(result.content||[...new Map([...output,...(result.output||[])].filter(Boolean).map(item=>[JSON.stringify(item),item])).values()]);
   return native?raw:result;
- }catch(error){await reader.cancel().catch(()=>{});throw error}
+ }catch(error){reader.cancel().catch(()=>{});throw error}
  finally{reader.releaseLock()}
 }

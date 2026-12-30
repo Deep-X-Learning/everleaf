@@ -11,14 +11,14 @@ import aiohttp
 import workspaces
 import accounts
 import collaboration
-from tinyleaf import compiler
+from tinyleaf import compiler, handlers
 from tinyleaf._vendor.httpserver import JSONResponse, Response
 
 SOURCE = {'.tex', '.bib', '.cls', '.sty', '.bst', '.bbx', '.cbx', '.dbx', '.lbx'}
 ASSETS = {'.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.pdf':'application/pdf'}
 DIR = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
-def content(root, name, limit, header=False):
+def content(root, name, limit, header=False, *, prefix=None):
     # Walk with directory handles, keeping each lookup below this project.
     fd = os.dup(root)
     try:
@@ -34,7 +34,7 @@ def content(root, name, limit, header=False):
         info = os.fstat(file)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:
             raise ValueError()
-        data = stream.read(5 if header else limit+1)
+        data = stream.read(5 if header else prefix or limit+1)
         if len(data)>limit:
             raise ValueError()
         return data
@@ -59,9 +59,7 @@ def main_file(root, files):
             return main
     except (OSError,ValueError,AttributeError,RecursionError):
         pass
-    if 'main.tex' in files:
-        return 'main.tex'
-    return next((f for f in files if '/' not in f and f.endswith('.tex')),None)
+    return handlers.select_main_file(files,lambda name: content(root,name,32*1024*1024,prefix=16384))
 
 def render(row, root, data, path):
     if data.get('kind') in ('source','asset'):

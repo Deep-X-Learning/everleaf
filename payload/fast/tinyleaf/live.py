@@ -29,6 +29,18 @@ def stamp(path):
     st=path.stat()
     return st.st_mtime_ns,st.st_ino,st.st_size
 
+def publish_new(parent, name, data):
+    # Publish only after close (including delayed write errors). A hard link
+    # in the same directory preserves create-only semantics even in a race.
+    tmp='.save-'+secrets.token_hex(12)
+    fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=parent)
+    try:
+        with os.fdopen(fd,'wb') as out:
+            out.write(data)
+        os.link(tmp,name,src_dir_fd=parent,dst_dir_fd=parent,follow_symlinks=False)
+    finally:
+        os.unlink(tmp,dir_fd=parent)
+
 @server.app.put('/api/projects/<name>/create-text/<path:file_path>')
 def create_file(request,name,file_path):
     global created
@@ -38,10 +50,12 @@ def create_file(request,name,file_path):
     if not isinstance(text,str):abort(400,'Invalid text')
     with lock:
         path.parent.mkdir(parents=True,exist_ok=True)
+        parent=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
         try:
-            with path.open('x',encoding='utf-8') as f:f.write(text)
+            publish_new(parent,path.name,text.encode('utf-8'))
         except FileExistsError:abort(409,'File already exists')
-    created+=1
+        finally:os.close(parent)
+        created+=1
     return dict(saved=True,path=file_path)
 
 @server.app.post('/api/projects/<name>/sync')
@@ -128,13 +142,31 @@ def sync(request,name):
             history=server.project_history(name)
             with history.lock:
                 tmp=path.with_name('.save-'+secrets.token_hex(12))
+                backup=None
                 try:
-                    tmp.write_text(updated,encoding='utf-8')
+                    with tmp.open('x',encoding='utf-8') as out:
+                        out.write(updated)
                     if stamp(path)!=doc['stamp']:abort(409,'Document changed')
+                    # Keep the original inode until the atomic review write
+                    # succeeds. Rollback needs no new data blocks on a full disk.
+                    if save_rows:
+                        old=tmp.with_suffix('.old')
+                        os.link(path,old)
+                        backup=old
+                    replacement=stamp(tmp)
                     os.replace(tmp,path)
-                finally:tmp.unlink(missing_ok=True)
+                    if save_rows:
+                        try:
+                            tracking.write(store,records)
+                        except Exception:
+                            # Do not overwrite a concurrent external change.
+                            if stamp(path)==replacement:
+                                os.replace(backup,path)
+                            raise
+                finally:
+                    tmp.unlink(missing_ok=True)
+                    if backup is not None:backup.unlink(missing_ok=True)
                 doc['digest']=tracking.digest(updated)
-                if save_rows:tracking.write(store,records)
                 doc['stamp']=stamp(path)
                 doc['version']=secrets.token_hex(12)
                 events.append(dict(base=base,tx=tx,changes=changes,size=len(request.body)))

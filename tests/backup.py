@@ -1,5 +1,6 @@
 """Exercise scheduled backups using only temporary local data."""
 import asyncio
+import os
 import json, time
 from types import SimpleNamespace
 from pathlib import Path
@@ -28,9 +29,25 @@ with TemporaryDirectory() as tmp:
                       VALUES(1,?,'Welcome','test','Missing/Zone','daily','10:00',0)""", (pid,))
         row = dict(db.execute('SELECT * FROM github_sync').fetchone())
     assert set(sync.snapshot(row)[1]) == {'main.tex', 'chapter/one.tex'}
+    # The compiled document is excluded, but an unrelated figure must stay.
+    (project / 'paper.tex').write_text(r'\documentclass{article}')
+    (project / 'paper.pdf').write_bytes(b'compiled')
+    (project / 'main.pdf').write_bytes(b'figure')
+    snapshot = sync.snapshot(row)[1]
+    assert 'paper.pdf' not in snapshot and snapshot['main.pdf'] == b'figure'
+    for name in ('paper.tex','paper.pdf','main.pdf'):
+        (project / name).unlink()
+    os.link(project/'main.tex', project/'.save-test.old')
+    try:
+        sync.snapshot(row)
+    except ValueError as error:
+        assert 'Linked file' in str(error)
+    else:
+        raise AssertionError('Backup treated a temporary link as a deletion')
+    (project/'.save-test.old').unlink()
     read = sync.viewer.content
-    def concurrent_read(*args):
-        content = read(*args)
+    def concurrent_read(*args, **kwargs):
+        content = read(*args, **kwargs)
         if args[1] == 'main.tex':
             replacement = project / '.saving'
             replacement.write_text('Changed')

@@ -151,3 +151,34 @@ for (const native of [true, false]) {
   assert.deepEqual(await read(valid), native ? JSON.stringify(valid) : valid);
   assert.equal(approvals, Number(native));
 }
+
+// A proxy may keep the HTTP stream open after the last protocol event.
+// Do not wait for EOF or for cancellation of the upstream socket.
+for (const native of [true, false]) {
+  for (const frames of [
+    [{type: 'message_start', message: {}}, {type: 'message_stop'}],
+    [{type: 'response.completed', response: {output: []}}],
+  ]) {
+    let cancelled = false;
+    const wire = frames.map(frame => 'data: ' + JSON.stringify(frame) + '\r\n\r\n').join('');
+    const response = new Response(new ReadableStream({
+      start(controller) {
+        const bytes = new TextEncoder().encode(wire);
+        controller.enqueue(bytes.slice(0, -1));
+        controller.enqueue(bytes.slice(-1));
+      },
+      cancel() { cancelled = true; return new Promise(() => {}); },
+    }), { headers: { 'Content-Type': 'text/event-stream' } });
+    let timer;
+    try {
+      const reply = await Promise.race([
+        readEvents(response, native, () => {}, tr),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error('Waiting for EOF after terminal event')), 1000);
+        }),
+      ]);
+      assert.equal(cancelled, true);
+      if (native) assert.equal(reply, wire);
+    } finally { clearTimeout(timer); }
+  }
+}

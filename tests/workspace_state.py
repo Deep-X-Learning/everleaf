@@ -1,5 +1,6 @@
 """Check restart and directory replacement against disposable workspace state."""
 import importlib
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -97,3 +98,24 @@ with TemporaryDirectory() as tmp:
                 raise AssertionError('Old link accepted for replacement directory')
         seen.assert_not_called()
     print('PASS revoked viewer cannot refresh presence or build replacement project')
+
+# A chapter sorted before the actual document must not determine the PDF.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root/'appendix.tex').write_text('An appendix')
+    (root/'paper.tex').write_text(r'\documentclass{article}')
+    fd = os.open(root, viewer.DIR)
+    try:
+        def assert_main(name):
+            assert viewer.main_file(fd, viewer.sources(fd)) == name
+            assert handlers._detect_main_file(root) == name
+        assert_main('paper.tex')
+        (root/'main.tex').write_text(r'% \documentclass{book}')
+        assert_main('paper.tex')
+        (root/'main.tex').write_text(r'\documentclass{book}')
+        assert_main('main.tex')
+        (root/'.tinyleaf.json').write_text('{"main_file":"paper.tex"}')
+        assert viewer.main_file(fd, viewer.sources(fd)) == 'paper.tex'
+    finally:
+        os.close(fd)
+print('PASS viewer and editor agree on main document and honor explicit viewer selection')

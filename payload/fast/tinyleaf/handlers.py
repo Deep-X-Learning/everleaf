@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import threading
 import tempfile
@@ -75,26 +76,32 @@ def _write_project_config(project_dir, config_data):
             os.unlink(tmp.name)
 
 
-def _detect_main_file(project_dir):
-    """Auto-detect the main .tex file by looking for \\documentclass."""
-    candidates = []
-    for fname in os.listdir(project_dir):
-        if not fname.endswith(".tex"):
-            continue
-        fpath = os.path.join(project_dir, fname)
+def select_main_file(files, read_start):
+    """Use the same root document in the editor, read-only views and backups."""
+    candidates = sorted(
+        (name for name in files if '/' not in name and name.endswith('.tex') and not name.startswith('.')),
+        key=lambda name: (name != 'main.tex', name),
+    )
+    fallback = None
+    for name in candidates:
         try:
-            with open(fpath, encoding="utf-8", errors="ignore") as f:
-                content = f.read(4096)
-            if "\\documentclass" in content:
-                candidates.append(fname)
-        except OSError:
+            text = read_start(name).decode('utf-8-sig', errors='ignore')[:4096]
+        except (OSError, ValueError):
             continue
+        fallback = fallback or name
+        if re.search(r'^[^%\n]*\\documentclass\b', text, re.MULTILINE):
+            return name
+    return fallback
 
-    if len(candidates) == 1:
-        return candidates[0]
-    if "main.tex" in candidates:
-        return "main.tex"
-    return candidates[0] if candidates else "main.tex"
+
+def _detect_main_file(project_dir):
+    def read_start(name):
+        with open(os.path.join(project_dir, name), 'rb') as stream:
+            return stream.read(16384)
+
+    with os.scandir(project_dir) as entries:
+        files = (entry.name for entry in entries if entry.is_file(follow_symlinks=False))
+        return select_main_file(files, read_start) or 'main.tex'
 
 
 def _read_settings(config_dir):
@@ -503,29 +510,21 @@ def _build_file_tree(base_dir, current_dir):
         full = os.path.join(current_dir, item)
         rel = os.path.relpath(full, base_dir)
 
-        if os.path.islink(full):
-            # Never follow symlinks: a self-referential link would recurse
-            # forever, and a link can point outside the project. Present a
-            # symlinked directory as an empty directory.
-            if os.path.isdir(full):
-                dirs_list.append({"name": item, "path": rel, "type": "dir", "children": []})
-            else:
-                files_list.append(
-                    {
-                        "name": item,
-                        "path": rel,
-                        "type": "file",
-                        "mtime": os.lstat(full).st_mtime,
-                    }
-                )
+        # A save, rename or compiler cleanup can remove a path between
+        # listdir and lstat. Keep the rest of the tree usable in that case.
+        try:
+            info = os.lstat(full)
+        except (FileNotFoundError, NotADirectoryError):
             continue
-
-        if os.path.isdir(full):
+        if stat.S_ISDIR(info.st_mode):
             children = _build_file_tree(base_dir, full)
             dirs_list.append({"name": item, "path": rel, "type": "dir", "children": children})
+        elif stat.S_ISLNK(info.st_mode) and os.path.isdir(full):
+            # Preserve the folder icon but never descend into a linked directory.
+            dirs_list.append({"name": item, "path": rel, "type": "dir", "children": []})
         else:
             files_list.append(
-                {"name": item, "path": rel, "type": "file", "mtime": os.path.getmtime(full)}
+                {"name": item, "path": rel, "type": "file", "mtime": info.st_mtime}
             )
 
     return dirs_list + files_list
@@ -541,7 +540,10 @@ def handle_read_file(config, name, file_path):
     try:
         with open(full_path, encoding="utf-8") as f:
             content = f.read()
-        return {"path": file_path, "content": content, "mtime": os.path.getmtime(full_path)}
+            mtime = os.fstat(f.fileno()).st_mtime
+        return {"path": file_path, "content": content, "mtime": mtime}
+    except (FileNotFoundError, NotADirectoryError):
+        abort(404, "File not found")
     except UnicodeDecodeError:
         abort(400, "Binary file, cannot read as text")
 

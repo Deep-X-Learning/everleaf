@@ -79,7 +79,10 @@ def snapshot(row):
                         if entry.startswith('.') or Path(entry).suffix[1:].lower() not in ALLOWED:continue
                         if re.search(r'[\\\x00-\x1f]|(?:^|/)(?:credentials?|secrets?|passwords?|tokens?|id_rsa)(?:[._-]|$)',p,re.I):continue
                         st=os.stat(entry,dir_fd=fd,follow_symlinks=False)
-                        if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1:continue
+                        if not stat.S_ISREG(st.st_mode):continue
+                        # A concurrent save may temporarily link an existing
+                        # source to its rollback copy. Never publish a deletion.
+                        if st.st_nlink!=1:raise ValueError('Linked file during backup')
                         total+=st.st_size
                         if len(stamps)>=2000 or total>100*1024**2:raise ValueError()
                         stamps[p]=(st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
@@ -88,9 +91,9 @@ def snapshot(row):
             for p,stamp in before.items():
                 files[p]=viewer.content(root,p,50*1024**2)
                 if len(files[p])!=stamp[2]:raise ValueError()
+            main=viewer.main_file(root,sorted(files))
             # An editor can atomically replace a file without changing its size.
             if before!=inventory():raise ValueError('Project changed during backup')
-            main=viewer.main_file(root,sorted(files))
             if main:files.pop(main[:-4]+'.pdf',None)
             if not files:raise ValueError()
             hashes={p:hashlib.sha256(data).hexdigest() for p,data in files.items()}
