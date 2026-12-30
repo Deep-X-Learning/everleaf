@@ -2193,6 +2193,7 @@ Another line in the right column.
     });
     assert.deepEqual(previewLoads,['first.pdf','first.pdf','second.pdf']);
     console.log('PASS collaboration retries failed previews and skips successfully loaded versions');
+    await require("./paper-api.cjs")(page,base,password,pw,tmp);
     await page.close();
     const context = () =>
       pw.request.newContext({

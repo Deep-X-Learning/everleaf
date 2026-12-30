@@ -139,6 +139,16 @@ tbody .text-link{margin-top:4px;text-align:left}
 #change:has(input[aria-describedby=rules]:focus:placeholder-shown) #rules{display:block;margin-top:4px}
 #change p{margin:10px 0 0;font-size:13px}
 @media(max-width:700px){#change{margin-top:26px}}
+#paper-api{border-top:1px solid var(--line);padding:24px 0}
+#paper-api form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+#paper-api label{margin:0;width:min(100%,320px)}
+#paper-api input{margin-top:4px}
+#paper-api code{overflow-wrap:anywhere}
+#paper-revoke{background:none;color:var(--err);border:1px solid}
+#paper-secret{padding:16px;margin-top:14px;background:var(--hover);border-radius:6px}
+#paper-secret input{font:14px monospace;margin:0 0 12px}
+#paper-secret button{margin-right:12px}
+#paper-api [hidden]{display:none}
 </style>
 <body>
 <header>
@@ -216,6 +226,24 @@ tbody .text-link{margin-top:4px;text-align:left}
 <p id="change-note" data-cn="仅修改本站 Everleaf（papers.example.org）的密码，其他设备将退出本站。">This changes only your Everleaf password on papers.example.org and signs out other sessions.</p>
 </form>
 </div>
+<section id="paper-api">
+<h2 data-cn="个人 API 密钥">Personal API key</h2>
+<p data-cn="允许 Agent 以你的身份导入 ZIP、读取和修改你拥有的项目源码，包括已分享的项目。密钥有效期 90 天，修改密码后失效。">Let an agent import ZIPs and read or change source files in projects you own, including shared projects. Keys expire after 90 days or a password change.</p>
+<p><code id="paper-endpoint"></code></p>
+<p id="paper-state" aria-live="polite"></p>
+<form id="paper-form">
+<label><span data-cn="当前密码">Current password</span><input id="paper-password" type="password" required autocomplete="current-password" maxlength="128"></label>
+<button id="paper-generate" disabled data-cn="生成密钥">Generate key</button>
+<button id="paper-revoke" type="button" hidden data-cn="撤销">Revoke</button>
+</form>
+<div id="paper-secret" hidden>
+<p data-cn="仅显示这一次。请保存至 Agent 的密钥管理器，不要粘贴到聊天记录或提交到仓库。">Shown only once. Save it in your agent’s secret manager. Keep it out of chats and source control.</p>
+<input id="paper-value" readonly aria-label="API key" autocomplete="off" spellcheck="false">
+<button id="paper-copy" data-cn="复制密钥">Copy key</button>
+<button id="paper-hide" class="text-link" data-cn="隐藏">Hide</button>
+</div>
+<output id="paper-result" role="status"></output>
+</section>
 <section>
 <h2 data-cn="会话">Sessions</h2>
 <details><summary data-cn="管理会话">Manage sessions</summary>
@@ -269,6 +297,54 @@ async function request(path,data){
  if(!res.ok)throw Error(accountError(result.error)||t('Request failed.','请求失败。'));
  return result;
 }
+function setupPaperKey(){
+ const form=$('#paper-form'),generate=$('#paper-generate'),revoke=$('#paper-revoke');
+ const secret=$('#paper-secret'),value=$('#paper-value'),feedback=$('#paper-result');
+ const password=$('#paper-password');
+ let key=null,busy=false;
+ $('#paper-endpoint').textContent=window.location.origin+'/api/v1/papers/';
+ function hide(){value.value='';secret.hidden=true;status(feedback,'')}
+ $('#paper-hide').onclick=hide;
+ window.addEventListener('pagehide',()=>{hide();password.value=''});
+ window.addEventListener('paper-key-reset',()=>{
+  hide();key=null;revoke.hidden=true;password.value='';
+  generate.textContent=t('Generate key','生成密钥');
+  $('#paper-state').textContent=t('No active key.','没有有效密钥。');
+ });
+ $('#paper-copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(value.value);status(feedback,t('Copied.','已复制。'))}
+  catch{value.select();status(feedback,t('Copy the selected key manually.','请手动复制选中的密钥。'),true)}
+ };
+ async function act(op){
+  if(busy)return;
+  busy=true;
+  try{
+   if(key&&op!=='status'&&!await everConfirm(
+     t('The current key will stop working immediately.','当前密钥将立即失效。'),
+     op==='revoke'?t('Revoke key','撤销密钥'):t('Replace key','更换密钥'),{danger:true}))return;
+   generate.disabled=revoke.disabled=true;
+   const result=await request('/account/paper-key',op==='status'?null:
+    {op,tag:key?.tag,password:op==='generate'?password.value:undefined});
+   hide();key=result.key;
+   const date=n=>new Date(n*1000).toLocaleString(zh?'zh-CN':'en');
+   $('#paper-state').textContent=key?'••••'+key.tag+' · '+
+    (key.expires*1000>Date.now()?t('Expires ','到期时间 '):t('Expired ','已过期 '))+date(key.expires)+' · '+
+    (key.used?t('Last used ','上次使用 ')+date(key.used):t('Never used','尚未使用')):t('No active key.','没有有效密钥。');
+   generate.textContent=key?t('Replace key','更换密钥'):t('Generate key','生成密钥');
+   generate.disabled=false;revoke.hidden=!key;
+   if(result.token){value.value=result.token;secret.hidden=false;value.focus();value.select()}
+   if(op==='revoke')status(feedback,t('Key revoked.','密钥已撤销。'));
+  }catch(e){
+   if(op!=='status')generate.disabled=false;
+   const errors={'Incorrect password.':'当前密码不正确。','Key changed. Reload settings.':'密钥已更改，请刷新设置页。','Please try again later.':'请稍后再试。'};
+   status(feedback,zh?errors[e.message]||e.message:e.message,true);
+  }finally{if(op!=='status')password.value='';revoke.disabled=false;busy=false}
+ }
+ form.onsubmit=e=>{e.preventDefault();act('generate')};
+ revoke.onclick=()=>act('revoke');
+ act('status');
+}
+if(window.location)setupPaperKey();
 let issued=0,shown=0,loggingOut=false,otherCount=0;
 function sessions(data,ticket=++issued){
  if(ticket<shown)return;
@@ -509,6 +585,7 @@ change.onsubmit=async e=>{
  try{
   await request('/account/password',{password:currentPw.value,new:newPw.value});
   change.reset();sessions({others:0});
+  window.dispatchEvent(new Event('paper-key-reset'));
   if($('#closure-status')?.textContent)location.reload();
  }catch(e){failureMessage=e.message}
  finally{

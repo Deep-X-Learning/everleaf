@@ -33,6 +33,7 @@ printf '%s\n' "$password" | bash setup.sh auto --trial --password-stdin --host d
     venv/bin/python "$OLDPWD/tests/tracked_edits.py"
     venv/bin/python "$OLDPWD/tests/project_mutations.py"
     venv/bin/python "$OLDPWD/tests/workspace_state.py"
+    venv/bin/python "$OLDPWD/tests/paper_keys.py"
     printf '%s\n' "$password" | venv/bin/python -c '
 import accounts, secrets, sys, time
 now = int(time.time())
@@ -43,7 +44,7 @@ with accounts.connect() as db:
         ("local:"+secrets.token_hex(16),"waiting@example.org","","pending",now,now))
     accounts.reset(db,uid,accounts.hasher.hash(sys.stdin.readline().strip()))'
 )
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 \
     -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
 "$site/run" >"$tmp/server.log" 2>&1 &
 pid=$!

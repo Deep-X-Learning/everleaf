@@ -79,6 +79,7 @@ Writing, collaboration and compilation work without an AI key or GitHub account.
 
 | Integration | What it does |
 | --- | --- |
+| [Personal API key](docs/paper-api.md) | Let an agent import a ZIP or update paper sources with version checks. |
 | GitHub | Back up project files manually, every six hours or daily. Scheduled checks run on the server even when the browser is closed. |
 | ModelScope | Ask for writing suggestions on selected text or project files. |
 | Claude Code and Codex | Work with project context, inspect proposed edits and review changes before applying them. CLI runtimes require separate installation. |

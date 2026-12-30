@@ -1,0 +1,41 @@
+# 个人 API 密钥
+
+[English](paper-api.md)
+
+进入 **账户设置 → 个人 API 密钥**（`/user/settings`），输入当前密码，点击「生成密钥」。完整密钥只显示一次，请将它保存到可信 Agent 的密钥管理器，通过环境变量 `EVERLEAF_API_KEY` 注入。另设 `EVERLEAF_URL` 为本站 HTTPS 地址，例如 `https://papers.example.org`。不要把密钥放到聊天、命令行参数、仓库或网址中。
+
+管理员和已获批准的用户每人同时可用一把密钥，有效期 90 天。更换、撤销、修改或重置密码、禁用或注销账户后，旧密钥不能再发起新请求。服务器只保存摘要及末八位用于识别。设置页显示过期时间和最近一次认证的大致时间，即使后续操作失败也可能更新。
+
+密钥可导入新项目，并读写**你拥有的所有项目**中的指定类型源码，包括你已分享的项目。其他人拥有的项目、回收站、账户管理、编译和删除不在权限范围内。协作者能看到更新。编译外部来源的论文前请先检查源码。
+
+## 交给 Agent 操作
+
+使用 Python 3.10 或更高版本，在仓库根目录执行，无需安装依赖或登录浏览器。
+
+```sh
+python3 tools/paper.py import "我的论文" manuscript.zip
+python3 tools/paper.py read "我的论文" main.tex
+python3 tools/paper.py create "我的论文" sections/method.tex --from-file method.tex
+python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --version "$VERSION"
+```
+
+导入也支持单个本地 `.tex` 文件，会命名为 `main.tex`。读取操作返回 JSON，包含正文 `content` 和版本号 `version`。请把本次读取的版本号作为 `VERSION`，和基于该正文修改的文件一起提交。更新只替换指定文件的全文。客户端以 JSON 输出结果，注意保护论文内容。
+
+可以直接交给 Agent 的指令
+
+> 用已配置的环境变量和 tools/paper.py，读取「我的论文」中的 main.tex，只润色引言，保存本地副本。用读取时拿到的版本号提交修改。如果冲突，重新读取并合并，保留协作者的修改。遇到未解决的审阅建议就暂停。提交后读回核对。不要输出密钥。
+
+## HTTP 接口
+
+通过 HTTPS 发送 POST 请求，设置请求头 `Authorization: Bearer <key>`。项目使用本人拥有的完整项目名，无需填写网址中的 ID。
+
+| 接口 | 请求体 | 成功响应 |
+| --- | --- | --- |
+| `/api/v1/papers/import?name=My%20paper` | `application/zip` 原始 ZIP，最大 25 MiB，须包含 TeX 文件 | 201，项目名 |
+| `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200，正文和版本号 |
+| `/api/v1/papers/create` | 同上，增加 `content` | 201，项目和文件名 |
+| `/api/v1/papers/update` | 同上，增加 `content` 和读取时的 `version` | 200，新版本号及是否变更 |
+
+文件操作使用 `application/json`。单个 UTF-8 源文件上限 1,000,000 字节，换行统一为 LF。支持 tex、ltx、bib、bst、cls、sty、md、txt、csv 和 tikz。不允许隐藏路径和顶层 build 目录。ZIP 沿用网页导入规则，自动去掉共同的最外层目录。
+
+401 表示密钥无效或过期，404 表示项目或文件不存在或不可用，409 表示同名、版本冲突或存在待处理的审阅建议。导入和新建都不会覆盖已有内容。请求超时后先读回确认，再决定是否重试。工作进程重启也可能导致版本号失效。多文件更新按文件分别提交。

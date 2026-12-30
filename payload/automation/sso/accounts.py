@@ -19,6 +19,7 @@ import json
 from tinyleaf import live
 import preferences
 import chat_history
+import paper_api
 from tinyleaf import server
 from tinyleaf._vendor.httpserver import JSONResponse, Response
 
@@ -67,6 +68,7 @@ def setup():
         CREATE TABLE IF NOT EXISTS decisions (
           id INTEGER PRIMARY KEY, actor INTEGER, target INTEGER, action TEXT, stamp INTEGER);
         """)
+        paper_api.schema(db)
 
 import hashlib, re, secrets
 from argon2 import PasswordHasher
@@ -126,6 +128,7 @@ def hash_if_valid(encoded,password,new):
     return hasher.hash(new) if new else encoded
 
 def reset(db,uid,encoded):
+    db.execute('DELETE FROM paper_keys WHERE user_id=?',(uid,))
     closure.invalidate(db,uid,'password')
     recovery.clear(db,uid)
     db.execute('DELETE FROM address_checks WHERE user_id=?',(uid,))
@@ -232,6 +235,8 @@ def finish_note_move(req,response):
 
 async def handle(req,token):
     path=req.path
+    if path.startswith(paper_api.PREFIX):
+        return await paper_api.handle(req)
     project_page=re.fullmatch(r"/project/([a-f0-9]{24})/?",path)
     post=req.method=='POST'
     read=req.method in ('GET','HEAD')
@@ -359,6 +364,8 @@ async def handle(req,token):
     if path in ('/account','/user/settings') or (path in ('/','/index.html') and role not in ('owner','approved')):
         return themed_page('account.html')
     if role not in ('owner','approved'):return failed('需要管理员批准后才能使用工作区。')
+    if path=='/account/paper-key':
+        return await paper_api.manage(req,me,sid)
     if 'x-extension-project' in req.headers:
         target=re.fullmatch(r'/api/projects/([^/]+)/new-asset/.+',path)
         if not post or not target or workspace!=str(me['id']):return failed('Project access denied')
