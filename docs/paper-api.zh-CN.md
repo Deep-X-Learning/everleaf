@@ -5,6 +5,8 @@
 
 用这套接口，Agent 可以上传整篇论文，也可以只修改现有项目中的一个文件。首次上传用 `import`，之后用 `read` 和 `update`。添加新文件用 `create`。
 
+接口只保存源码。命令行工具新增或更新文件、导入不超过 1,000,000 字节的单个 TeX 文件时会回读核对，一致时才返回 `verified: true`。导入 ZIP 后，请查看返回的主文件路径 `main_file`，再用 `read` 核对需要确认的文件。首次打开导入的项目时会编译并生成定位数据。后续修改若未启用自动编译，请点击**重新编译**。
+
 ## 1. 生成密钥
 
 进入 **账户设置 → 个人 API 密钥**（`/user/settings`），输入当前密码，点击「生成密钥」。完整密钥只显示一次，请将它保存到可信 Agent 的密钥管理器，通过环境变量 `EVERLEAF_API_KEY` 注入。另设 `EVERLEAF_URL` 为本站 HTTPS 地址，例如 `https://papers.example.org`。不要把密钥放到聊天、命令行参数、仓库或网址中。
@@ -68,15 +70,15 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 
 ## 5. HTTP 接口
 
-通过 HTTPS 发送 POST 请求，设置请求头 `Authorization: Bearer <key>`。项目使用本人拥有的完整项目名，无需填写网址中的 ID。
+通过 HTTPS 发送 POST 请求，设置请求头 `Authorization: Bearer <key>`。项目可填写项目列表中显示的名称或最初的项目名。若名称对应多个项目，请先改成唯一的名称。不支持填写网址中的项目 ID。
 
 | 接口 | 请求体 | 成功响应 |
 | --- | --- | --- |
-| `/api/v1/papers/import?name=My%20paper` | `application/zip` 原始 ZIP，最大 25 MiB，须包含 TeX 文件 | 201，项目名 |
+| `/api/v1/papers/import?name=My%20paper` | `application/zip` 原始 ZIP，最大 25 MiB，须包含 TeX 文件 | 201，项目名和主文件路径 `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200，正文和版本号 |
 | `/api/v1/papers/create` | 同上，增加 `content` | 201，项目和文件名 |
 | `/api/v1/papers/update` | 同上，增加 `content` 和读取时的 `version` | 200，新版本号及是否变更 |
 
-文件操作使用 `application/json`。单个 UTF-8 源文件上限 1,000,000 字节，换行统一为 LF。支持 tex、ltx、bib、bst、cls、sty、md、txt、csv 和 tikz。不允许隐藏路径和顶层 build 目录。ZIP 沿用网页导入规则，自动去掉共同的最外层目录。
+文件操作使用 `application/json`。单个 UTF-8 源文件上限 1,000,000 字节，JSON 请求体上限 3,000,000 字节。换行统一为 LF。请先将 UTF-16 文件转换为 UTF-8，文件中不能包含 NUL 字符。支持 tex、ltx、bib、bst、cls、sty、md、txt、csv 和 tikz。不允许隐藏路径和顶层 build 目录。ZIP 沿用网页导入规则，自动去掉共同的最外层目录。
 
-401 表示密钥无效或过期，404 表示项目或文件不存在或不可用，409 表示同名、版本冲突或存在待处理的审阅建议。导入和新建都不会覆盖已有内容。请求超时后先读回确认，再决定是否重试。工作进程重启也可能导致版本号失效。多文件更新按文件分别提交。
+401 表示密钥无效或过期，404 表示项目或文件不存在或不可用，409 表示同名、版本冲突或存在待处理的审阅建议。导入和新建都不会覆盖已有内容。请求超时或收到 503 时，先读回确认，再决定是否重试。工作进程重启也可能导致版本号失效。多文件更新按文件分别提交。

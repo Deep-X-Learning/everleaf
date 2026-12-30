@@ -58,6 +58,7 @@ class CompileJob:
         registry_mirror=None,
     ):
         self.compile_id = compile_id
+        self.started_us = time.time_ns() // 1000
         self.project_dir = project_dir
         self.main_file = main_file
         self.engine = engine
@@ -503,6 +504,12 @@ async def _run_locked(job: CompileJob):
         # partial output if this run actually updated the file.
         previous_pdf = _pdf_stamp(pdf_full)
         if not temporary and previous_pdf:
+            # A PDF packaged with a ZIP may have latexmk state but no usable
+            # source map. A no-op run would keep navigation broken.
+            if not any(_pdf_stamp(Path(pdf_full).with_suffix(ext)) for ext in ('.synctex.gz','.synctex')):
+                for cmd in cmds:
+                    if 'latexmk' in cmd and '-g' not in cmd:
+                        cmd.insert(cmd.index('latexmk') + 1, '-g')
             preview = _PreviewBackup(job.project_dir, pdf_full)
             await asyncio.to_thread(preview.save)
         last_rc = 0

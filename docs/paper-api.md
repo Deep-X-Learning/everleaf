@@ -5,6 +5,8 @@
 
 Use this API to upload a manuscript or revise a file in an existing project. Start a new project with `import`. For later revisions, use `read` and `update`. Add files with `create`.
 
+Writes save source only. The client reads back creates, updates and single-file TeX imports up to 1,000,000 bytes before reporting `verified: true`. For ZIP imports, check `main_file` and read the files you need to verify. Open an imported project to build its PDF and source map. After later changes, click **Recompile** if auto compile is off.
+
 ## 1. Generate a key
 
 Open **Account settings → Personal API key** at `/user/settings`. Enter your current password and generate a key. Copy it once to the secret manager of a trusted agent. Set `EVERLEAF_URL` to the HTTPS origin, for example `https://papers.example.org`, and inject the credential as `EVERLEAF_API_KEY`. Never paste it into a prompt, a command line, a repository or a URL.
@@ -68,15 +70,15 @@ Suggested instructions for an agent
 
 ## 5. HTTP contract
 
-Send POST requests over HTTPS with `Authorization: Bearer <key>`. All replies are JSON. Use the exact owned project name, not the URL ID.
+Send POST requests over HTTPS with `Authorization: Bearer <key>`. All replies are JSON. Use the current dashboard title or the original project name. If the name matches multiple projects, rename them to give each a unique title. Project URL IDs are unsupported.
 
 | Endpoint | Body | Success |
 | --- | --- | --- |
-| `/api/v1/papers/import?name=My%20paper` | Raw `application/zip`, up to 25 MiB, containing a TeX file | 201, project name |
+| `/api/v1/papers/import?name=My%20paper` | Raw `application/zip`, up to 25 MiB, containing a TeX file | 201, project name and detected `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200, content and version |
 | `/api/v1/papers/create` | Same fields plus `content` | 201, project and file |
 | `/api/v1/papers/update` | Same fields plus `content` and `version` from read | 200, version and changed flag |
 
-Use `application/json` for file operations. UTF-8 sources up to 1,000,000 bytes are supported. Line endings normalize to LF. Allowed extensions are tex, ltx, bib, bst, cls, sty, md, txt, csv and tikz. Hidden paths and the top-level build directory are excluded. The ZIP importer follows the browser's archive rules and removes a common enclosing folder.
+Use `application/json` for file operations. Each UTF-8 source may contain up to 1,000,000 bytes. Convert UTF-16 files to UTF-8 first. NUL characters are rejected. The JSON body may contain up to 3,000,000 bytes. Line endings normalize to LF. Allowed extensions are tex, ltx, bib, bst, cls, sty, md, txt, csv and tikz. Hidden paths and the top-level build directory are excluded. The ZIP importer follows the browser's archive rules and removes a common enclosing folder.
 
-A 401 requires a valid key. A 404 means the project or file is unavailable. A 409 means a name is taken, the version is stale, or suggestions need resolution. Imports and creates never overwrite existing entries. After a timeout, read back before retrying. A worker restart can invalidate a version. Multi-file updates are independent operations.
+A 401 requires a valid key. A 404 means the project or file is unavailable. A 409 means a name is ambiguous or taken, the version is stale, or suggestions need resolution. Imports and creates never overwrite existing entries. After a timeout or a 503, read back before retrying. A worker restart can invalidate a version. Multi-file updates are independent operations.

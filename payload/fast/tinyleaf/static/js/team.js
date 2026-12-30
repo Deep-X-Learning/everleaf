@@ -2,7 +2,7 @@ import {responseOrder} from './request-order.js?v=1';
 import {reviewPanel,mapCommentDraft} from './review-panel.js?v=review28';
 // Each document has a confirmed version, one retryable batch and later local edits.
 import {trackChanges} from "./track-changes.js?v=review28";
-export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild}){
+export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,ChangeSet,Transaction,EditorState,EditorView,Compartment,language,toast,render,save,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,paperChanged,paperPreview}){
  const client=crypto.randomUUID(),rooms=new Map(),publicSite=!!document.documentElement.dataset.workspace;
  const tr=(a,b)=>language()==='zh'?b:a;
  const room=()=>halted?{access:'view'}:rooms.get(S.projectName);
@@ -28,7 +28,9 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
  let previewRetry;
  const order=responseOrder();
  function reflect(data){
-  if(!room())return;
+  if(paperChanged?.(data.paperActivity)){
+   for(const [file] of S.editors)if(file!==S.activeTab&&!S.modified.has(file))poll(file);
+  }
   reflectAccess(data);
   // A failed tree fetch must leave the revision pending for the next poll.
   if(revision===undefined && !data.revision)revision=data.revision;
@@ -40,6 +42,9 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
    }).catch(()=>{}).finally(()=>{if(id===activation)refreshing=false});
   }
   const preview=data.preview;
+  // A second tab in a private project may be waiting for the owner's build.
+  // Only follow that build when it covers the outstanding source revision.
+  if(!room()&&!paperPreview?.(preview))return;
   if(!preview||preview.id===previewId||S.compiling||S.loadingPreview||S.pdfPreview==='image')return;
   if(preview.id===S.localPreviewId){previewId=preview.id;return}
   if(previewRetry?.id===preview.id&&Date.now()<previewRetry.at)return;
@@ -51,7 +56,7 @@ export function collaboration({api,S,Decoration,WidgetType,StateField,StateEffec
   loadPDF('/api/projects/'+encodeURIComponent(S.projectName)+'/output/'+parts.map(encodeURIComponent).join('/'),{preserveZoom:true})
    .then(loaded=>{
     if(id!==activation||halted)return;
-    if(loaded){previewId=preview.id;previewRetry=null}
+    if(loaded){previewId=preview.id;previewRetry=null;paperPreview?.(preview,true)}
     else {
      const delay=previewRetry?.id===preview.id?Math.min(60000,previewRetry.delay*2):5000;
      previewRetry={id:preview.id,delay,at:Date.now()+delay};

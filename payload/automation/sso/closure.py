@@ -30,6 +30,7 @@ def retire(db, uid, now):
     db.execute("""DELETE FROM signup_codes WHERE email IN (
         SELECT email FROM users WHERE id=? UNION SELECT email FROM additional_emails WHERE user_id=?)""", (uid, uid))
     a.recovery.clear(db, uid)
+    db.execute('DELETE FROM paper_activity WHERE owner=?', (uid,))
     for table in ('passwords','sessions','profiles','affiliations','preferences','extension_chats','github_sync','address_checks','additional_emails'):
         db.execute('DELETE FROM '+table+' WHERE user_id=?', (uid,))
     db.execute("""UPDATE users SET subject=?,email='Deleted user '||id,note='',state='disabled',

@@ -4,20 +4,25 @@ from contextlib import closing
 import json
 import re
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs
+
+from aiohttp import ClientError
 
 import accounts as a
 import collaboration
 import project_urls
+import preferences
 import workspaces
 from tinyleaf import live, projects, server
 from tinyleaf._vendor.httpserver import HTTPException, JSONResponse, StreamingResponse
 
 PREFIX = '/api/v1/papers/'
 TEXT = {'.tex', '.ltx', '.bib', '.bst', '.cls', '.sty', '.md', '.txt', '.csv', '.tikz'}
-MAX_TEXT = 1_000_000
+MAX_TEXT = live.PAPER_TEXT_LIMIT
 
 
 def schema(db):
@@ -26,6 +31,12 @@ def schema(db):
             user_id INTEGER PRIMARY KEY, digest TEXT NOT NULL UNIQUE,
             tag TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL,
             used INTEGER);
+        CREATE TABLE IF NOT EXISTS paper_activity(
+            owner INTEGER NOT NULL, project TEXT NOT NULL, imported INTEGER, changed INTEGER NOT NULL,
+            PRIMARY KEY(owner, project));
+        CREATE TRIGGER IF NOT EXISTS paper_activity_deleted AFTER DELETE ON users BEGIN
+            DELETE FROM paper_activity WHERE owner=OLD.id;
+        END;
         CREATE TRIGGER IF NOT EXISTS paper_key_disabled AFTER UPDATE OF state ON users
         WHEN NEW.state NOT IN ('owner','approved') BEGIN
             DELETE FROM paper_keys WHERE user_id=NEW.id;
@@ -93,16 +104,16 @@ async def manage(req, me, sid):
 
 
 def authenticate(req):
-    match = re.fullmatch(r'Bearer (el_[A-Za-z0-9_-]{43})', req.headers.get('authorization', ''))
+    match = re.fullmatch(r'(?i:Bearer) +(el_[A-Za-z0-9_-]{43})', req.headers.get('authorization', ''))
     if not match:
         return None
     now = int(time.time())
     digest = a.digest(match[1])
     with closing(a.connect()) as db, db:
-        me = db.execute("""SELECT u.* FROM users u JOIN paper_keys k ON u.id=k.user_id
+        me = db.execute("""SELECT u.*,k.used AS key_used FROM users u JOIN paper_keys k ON u.id=k.user_id
               WHERE k.digest=? AND k.expires>? AND u.state IN ('owner','approved')""",
               (digest, now)).fetchone()
-        if me:
+        if me and (me['key_used'] is None or me['key_used'] < now-30):
             db.execute('UPDATE paper_keys SET used=? WHERE digest=? AND (used IS NULL OR used<?)',
                        (now, digest, now-30))
         return me
@@ -131,25 +142,123 @@ async def dispatch(me, name, route, body, mime):
     if isinstance(response, StreamingResponse):
         try:
             if response.status_code != 200:
-                raise HTTPException(response.status_code)
+                raise HTTPException(response.status_code if 400 <= response.status_code < 500 else 503)
             raw = bytearray()
             async for chunk in response._generator:
                 raw.extend(chunk)
                 if len(raw) > 8_000_000:
                     raise HTTPException(413)
+        except (ClientError, asyncio.TimeoutError, OSError) as exc:
+            # A write may already have committed. Do not replay it.
+            raise HTTPException(503) from exc
         finally:
             await response.background()
     else:
         if response.status_code != 200:
-            raise HTTPException(response.status_code)
+            raise HTTPException(response.status_code if 400 <= response.status_code < 500 else 503)
         raw = response.body
-    return json.loads(raw)
+    try:
+        result = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise HTTPException(503) from exc
+    if not isinstance(result, dict):
+        raise HTTPException(503)
+    return result
+
+
+def record_change(me, name, imported=False):
+    # Store only the most recent mutation, never file contents or credentials.
+    now = time.time_ns() // 1000
+    with closing(a.connect()) as db, db:
+        db.execute("""INSERT INTO paper_activity VALUES(?,?,?,?)
+            ON CONFLICT(owner, project) DO UPDATE SET
+            imported=coalesce(excluded.imported, imported), changed=max(changed+1, excluded.changed)""",
+            (me['id'], name, now if imported else None, now))
+
+
+def activity(db, uid, project):
+    if re.fullmatch('team-[a-f0-9]{32}', project):
+        source = db.execute("""SELECT s.owner,s.project FROM shared_sources s
+            JOIN teams t ON s.team=t.id WHERE t.name=? AND t.ready""", (project,)).fetchone()
+        if not source:
+            return
+        uid, project = source
+    row = db.execute('SELECT imported,changed FROM paper_activity WHERE owner=? AND project=?',
+                     (uid, project)).fetchone()
+    if row:
+        return f"{row['imported'] or 0},{row['changed']}"
+
+
+def resolve_project(db, me, title, importing):
+    """Match the dashboard title or the original name, only in the owner's namespace."""
+    if not isinstance(title, str) or not title.strip() or len(title) > 512 or not title.isprintable():
+        raise HTTPException(400)
+    if re.fullmatch('team-[a-f0-9]{32}', title):
+        raise HTTPException(400)
+    uid = me['id']
+    # desk-title-* takes priority over legacy aliases, just as in dashboard.js.
+    aliases = db.execute("""
+        SELECT substr(name,12) FROM preferences
+        WHERE user_id=?1 AND section='pref' AND name GLOB 'desk-title-*' AND field='' AND value=?2
+        UNION
+        SELECT name FROM preferences AS item
+        WHERE user_id=?1 AND section='item' AND field='alias' AND value=?2
+        AND NOT EXISTS (SELECT 1 FROM preferences WHERE user_id=?1 AND section='pref'
+                        AND name='desk-title-' || item.name AND field='' AND value!='null')
+        """, (uid, json.dumps(title, ensure_ascii=False)))
+    candidates = {row[0] for row in aliases}
+    candidates.add(title)
+    matches = [name for name in candidates if collaboration.source_path(me, name)]
+    if len(matches) > 1 or (importing and (matches or preferences.trashed(db, uid, title))):
+        raise HTTPException(409)
+    if importing:
+        if not projects.valid(title):
+            raise HTTPException(400)
+        return title
+    if not matches and not projects.valid(title):
+        raise HTTPException(400)
+    if not matches or not project_urls.editable(db, me, matches[0]):
+        raise HTTPException(404)
+    return matches[0]
+
+
+def source_change(before, content):
+    """Preserve collaboration cursors and return one CodeMirror UTF-16 edit."""
+    # Compare long unchanged runs in chunks. A one-character revision of a
+    # large paper should not loop over a million characters on the event loop.
+    start = end = 0
+    n, m = len(before), len(content)
+    limit = min(n, m)
+    for step in (4096, 1):
+        while (start + step <= limit and
+               before[start:start+step] == content[start:start+step]):
+            start += step
+    for step in (4096, 1):
+        while (end + step <= limit - start and
+               before[n-end-step:n-end] == content[m-end-step:m-end]):
+            end += step
+
+    def units(text):
+        return len(text.encode('utf-16-le')) // 2
+
+    offset = units(before[:start])
+    return [offset, offset + units(before[start:n-end]), content[start:m-end]]
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('Duplicate field')
+    return fields
 
 
 async def handle(req):
     if req.method != 'POST':
         return error(405, 'Use POST.')
-    me = authenticate(req)
+    try:
+        me = authenticate(req)
+    except sqlite3.OperationalError:
+        return error(503, 'Account service temporarily unavailable.')
     if not me:
         return error(401, 'Invalid or expired API key.')
     op = req.path[len(PREFIX):]
@@ -160,35 +269,51 @@ async def handle(req):
                 return error(415, 'Send a ZIP archive.')
             if len(req.body) > 25 * 1024**2:
                 return error(413, 'ZIP exceeds 25 MiB.')
-            name = req.query_params.get('name', [''])[0]
+            if re.search(r'%(?![a-fA-F0-9]{2})', req.query_string):
+                return error(400, 'Invalid project name encoding.')
+            names = parse_qs(req.query_string, keep_blank_values=True, errors='strict').get('name', [])
+            if len(names) != 1:
+                return error(400, 'Supply one project name.')
+            name = names[0]
         elif op in ('read', 'update', 'create'):
             if mime != 'application/json' or len(req.body) > 3_000_000:
                 return error(413 if len(req.body) > 3_000_000 else 415, 'Expected JSON up to 3 MB.')
-            data = req.json()
+            data = json.loads(req.body.decode('utf-8'), object_pairs_hook=unique_fields)
             name = data['project']
         else:
             return error(404, 'Unknown operation.')
-        if not projects.valid(name) or re.fullmatch('team-[a-f0-9]{32}', name):
-            return error(400, 'Use an owned project name.')
+        with closing(a.connect()) as db, db:
+            name = resolve_project(db, me, name, op == 'import')
         if op == 'import':
-            await dispatch(me, name, 'import-zip', req.body, mime)
-            return reply({'project': name}, 201)
+            receipt = await dispatch(me, name, 'import-zip', req.body, mime)
+            if receipt.get('name') != name or 'error' in receipt:
+                raise HTTPException(503)
+            record_change(me, name, imported=True)
+            result = {'project': name, 'compiled': False}
+            # Workers from an earlier deployment may still return only the name.
+            if isinstance(receipt.get('main_file'), str):
+                result['main_file'] = receipt['main_file']
+            return reply(result, 201)
         file = data['file']
         if (not isinstance(file, str) or len(file.encode()) > 1024 or not file.isprintable()
                 or '\\' in file or any(not part or part.startswith('.') or len(part.encode()) > 255
                                       for part in file.split('/'))
                 or file.split('/')[0] == 'build' or Path(file).suffix.lower() not in TEXT):
             return error(400, 'Invalid paper source path.')
-        with closing(a.connect()) as db, db:
-            if not project_urls.editable(db, me, name):
-                return error(404, 'Owned project unavailable.')
         if op != 'read':
+            if not isinstance(data.get('content'), str):
+                return error(400, 'Expected text content.')
             content = data['content'].replace('\r\n', '\n').replace('\r', '\n')
-            if '\x00' in content or len(content.encode()) > MAX_TEXT:
+            if '\x00' in content:
+                return error(400, 'Expected UTF-8 text without NUL characters.')
+            if len(content.encode()) > MAX_TEXT:
                 return error(413, 'Expected UTF-8 text up to 1 MB.')
             if op == 'create':
-                await dispatch(me, name, 'new-asset/' + file, content.encode(), 'application/octet-stream')
-                return reply({'project': name, 'file': file}, 201)
+                receipt = await dispatch(me, name, 'new-asset/' + file, content.encode(), 'application/octet-stream')
+                if receipt.get('ok') is not True or 'error' in receipt:
+                    raise HTTPException(503)
+                record_change(me, name)
+                return reply({'project': name, 'file': file, 'compiled': False}, 201)
 
         async def sync(**fields):
             payload = dict(file=file, client='paper-api', author=me['email'],
@@ -196,7 +321,11 @@ async def handle(req):
             return await dispatch(me, name, 'sync', json.dumps(payload, ensure_ascii=False).encode(), mime)
 
         snapshot = await sync()
-        before, version = snapshot['content'], snapshot['version']
+        before, version = snapshot.get('content'), snapshot.get('version')
+        if 'error' in snapshot or not isinstance(before, str) or not isinstance(version, str) or not version:
+            return error(503, 'Incomplete workspace response.')
+        if '\x00' in before:
+            return error(400, 'Convert this file to UTF-8 text without NUL characters before editing.')
         if len(before.encode()) > MAX_TEXT:
             return error(413, 'File exceeds 1 MB.')
         if op == 'read':
@@ -207,24 +336,33 @@ async def handle(req):
             return reply(dict(version=version, changed=False))
         if snapshot.get('suggestions') or snapshot.get('staleReview'):
             return error(409, 'Resolve outstanding suggestions first.')
-        # Keep unchanged prefixes and suffixes intact for live editor cursors.
-        start = end = 0
-        limit = min(len(before), len(content))
-        while start < limit and before[start] == content[start]:
-            start += 1
-        while end < limit-start and before[-1-end] == content[-1-end]:
-            end += 1
-        def units(n):
-            return len(before[:n].encode('utf-16-le')) // 2
-        change = [units(start), units(len(before)-end), content[start:len(content)-end]]
+        change = source_change(before, content)
+        # Reading can wait for worker startup. Recheck the key and title
+        # after that await, before submitting any edit to the workspace.
+        current = authenticate(req)
+        if not current or current['id'] != me['id'] or current['state'] != me['state']:
+            return error(401, 'Invalid or expired API key.')
+        with closing(a.connect()) as db, db:
+            if resolve_project(db, current, data['project'], False) != name:
+                return error(409, 'Project changed. Read again before retrying.')
         result = await sync(base=version, changes=[change], tx=secrets.token_hex(16))
-        if not result.get('accepted'):
+        # Live sync also returns HTTP 200 for version conflicts.
+        if 'events' in result or 'content' in result or result.get('accepted') is False:
             return error(409, 'File changed. Read and merge before retrying.')
-        return reply(dict(version=result['version'], changed=True))
+        if ('error' in result or result.get('accepted') is not True or
+                not isinstance(result.get('version'), str) or not result['version'] or result['version'] == version):
+            raise HTTPException(503)
+        record_change(me, name)
+        return reply(dict(version=result['version'], changed=True, compiled=False))
     except HTTPException as exc:
-        return error(exc.status_code, {409:'Project or file already exists or changed.',404:'File unavailable.',
-                                     400:'Invalid archive or file.'}.get(exc.status_code, 'Paper request failed.'))
+        messages = {
+            400: 'Invalid project, archive or file.',
+            404: 'Owned project or file unavailable.',
+            409: 'Project name is ambiguous or taken, or the file already exists or changed.',
+            503: 'Workspace interrupted. Verify the result before retrying.',
+        }
+        return error(exc.status_code, messages.get(exc.status_code, 'Paper request failed.'))
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return error(400, 'Invalid paper request.')
-    except (OSError, RuntimeError, asyncio.TimeoutError):
+    except (OSError, RuntimeError, asyncio.TimeoutError, ClientError, sqlite3.OperationalError):
         return error(503, 'Workspace temporarily unavailable.')

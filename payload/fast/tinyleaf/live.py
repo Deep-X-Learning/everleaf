@@ -9,6 +9,7 @@ lock=threading.RLock()
 files={}
 presence={}
 created=0
+PAPER_TEXT_LIMIT=1_000_000
 
 def apply(content,edits):
     # CodeMirror positions count UTF-16 units, including two units for emoji.
@@ -72,6 +73,9 @@ def sync(request,name):
     with lock:
         if not path.is_file():abort(404,'File unavailable')
         if path.is_symlink():abort(400,'Cannot sync linked files')
+        # Bound paper requests before loading a potentially large ZIP entry into memory.
+        if client=='paper-api' and path.stat().st_size>PAPER_TEXT_LIMIT:
+            abort(413,'Paper file too large')
         store=tracking.location(config,root)
         records=tracking.read(store)
         entry=records.get(key,{})
@@ -91,7 +95,7 @@ def sync(request,name):
         recent=next((job for job in reversed(list(compiler._jobs.values()))
                      if job.project_dir==root and job.status=='success' and job.pdf_path),None)
         meta={'access':data['access'],'revision':created,'anonymousPresent':bool(data.get('anonymousPresent')),
-              'preview':dict(id=recent.compile_id,path=recent.pdf_path) if recent else None}
+              'preview':dict(id=recent.compile_id,path=recent.pdf_path,started=recent.started_us) if recent else None}
         if rows and 'digest' not in doc:
             doc['digest']=tracking.digest(path.read_text(encoding='utf-8'))
         if rows and entry['hash']!=doc['digest']:
@@ -141,6 +145,9 @@ def sync(request,name):
                 meta['suggestions']=rows
             history=server.project_history(name)
             with history.lock:
+                # An upload can be edited before a history scan has seen its initial text.
+                if key not in (history.last or {}):
+                    history.checkpoint()
                 tmp=path.with_name('.save-'+secrets.token_hex(12))
                 backup=None
                 try:

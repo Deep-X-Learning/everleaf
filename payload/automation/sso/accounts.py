@@ -227,6 +227,13 @@ def page(text):
 def redirect(url):
     return Response(body='',status_code=303,headers={'Location':url})
 
+@server.app.on_response_started
+def paper_activity_header(req, response):
+    activity = getattr(req.state, 'paper_activity', None)
+    if activity and response.status_code == 200:
+        response.headers['X-Paper-Activity'] = activity
+
+
 @server.app.after_request
 def finish_note_move(req,response):
     change=getattr(req.state,'note_move',None)
@@ -244,6 +251,8 @@ async def handle(req,token):
         req.headers.get('sec-fetch-site','same-origin')!='same-origin'):
         return failed('Invalid origin')
     if read and path.startswith(('/static/','/vendor/')):return None
+    if read and path in ('/api-guide','/api-guide/'):
+        return page((HERE/'api-guide.html').read_text())
     if path=='/view' and read:
         return page((HERE/'viewer.html').read_text())
     if path=='/view/read' and post:
@@ -253,6 +262,10 @@ async def handle(req,token):
     with closing(connect()) as db,db:
         me=db.execute('SELECT users.* FROM users JOIN sessions ON id=user_id WHERE digest=? AND expires>?',
                       (sid,int(time.time()))).fetchone()
+        # Piggyback on the normal editor sync, including forwarded workspaces.
+        editor = re.fullmatch(r'/api/projects/([^/]+)/(?:sync|config)', path)
+        if me and editor:
+            req.state.paper_activity=paper_api.activity(db, me['id'], editor[1])
         workspace=req.headers.get('x-workspace-id')
         if workspace is not None and (not me or workspace!=str(me['id'])):
             return failed('登录账号已切换，请刷新页面。 Account changed. Reload this page.',401)

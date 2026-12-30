@@ -103,7 +103,9 @@ async def get_worker(base,uid,mount=None):
 
 
 async def forward(base,uid,request,mount=None):
-    if request.path.startswith(('/api/docker/','/api/vendor/update','/api/fs/','/api/projects/register')):
+    # Block the registration handler, not project routes such as register/sync.
+    if (request.path.rstrip('/') == '/api/projects/register'
+            or request.path.startswith(('/api/docker/','/api/vendor/update','/api/fs/'))):
         if request.path=='/api/docker/images' and request.method=='GET':
             return JSONResponse([])
         return JSONResponse({'error':'Not available in a personal workspace'},status_code=403)

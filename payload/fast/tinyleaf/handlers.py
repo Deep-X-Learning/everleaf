@@ -76,32 +76,58 @@ def _write_project_config(project_dir, config_data):
             os.unlink(tmp.name)
 
 
-def select_main_file(files, read_start):
-    """Use the same root document in the editor, read-only views and backups."""
-    candidates = sorted(
-        (name for name in files if '/' not in name and name.endswith('.tex') and not name.startswith('.')),
-        key=lambda name: (name != 'main.tex', name),
-    )
+def select_main_file(files, read_start, nested=None):
+    """Prefer a real document over a chapter, then shallow paths and main.tex."""
+    def rank(name):
+        return name.count('/'), os.path.basename(name).lower() != 'main.tex', name
+
     fallback = None
-    for name in candidates:
-        try:
-            text = read_start(name).decode('utf-8-sig', errors='ignore')[:4096]
-        except (OSError, ValueError):
-            continue
-        fallback = fallback or name
-        if re.search(r'^[^%\n]*\\documentclass\b', text, re.MULTILINE):
-            return name
+    # Only walk subdirectories if no root document had a document class.
+    for group in (files, nested or ()):
+        candidates = sorted((name for name in group if name.lower().endswith('.tex')
+                             and not any(part.startswith('.') for part in name.split('/'))), key=rank)
+        for name in candidates:
+            try:
+                text = read_start(name).decode('utf-8-sig', errors='ignore')
+            except (OSError, ValueError):
+                continue
+            fallback = fallback or name
+            if re.search(r'^[^%\n]*\\documentclass\b', text, re.MULTILINE):
+                return name
     return fallback
 
 
 def _detect_main_file(project_dir):
     def read_start(name):
-        with open(os.path.join(project_dir, name), 'rb') as stream:
+        with open(_ensure_within_project(project_dir, name), 'rb') as stream:
             return stream.read(16384)
 
-    with os.scandir(project_dir) as entries:
-        files = (entry.name for entry in entries if entry.is_file(follow_symlinks=False))
-        return select_main_file(files, read_start) or 'main.tex'
+    def documents():
+        for parent, dirs, files in os.walk(project_dir):
+            dirs[:] = [d for d in dirs if not d.startswith('.') and d not in ('build','node_modules','__pycache__')]
+            names = []
+            for file in files:
+                if not file.lower().endswith('.tex') or file.startswith('.'):
+                    continue
+                path = os.path.join(parent, file)
+                try:
+                    if stat.S_ISREG(os.lstat(path).st_mode):
+                        names.append(os.path.relpath(path, project_dir))
+                except FileNotFoundError:
+                    continue
+            yield names
+
+    groups = documents()
+    return select_main_file(next(groups, ()), read_start,
+                            (name for group in groups for name in group)) or 'main.tex'
+
+
+def _resolved_main(project_dir, settings):
+    main = settings.get('main_file')
+    if (isinstance(main, str) and main.lower().endswith('.tex') and
+            os.path.isfile(_ensure_within_project(project_dir, main))):
+        return main
+    return _detect_main_file(project_dir)
 
 
 def _read_settings(config_dir):
@@ -577,7 +603,7 @@ def _file_state_change(config, root, old, new=None):
     old = os.path.relpath(old, root)
     new = os.path.relpath(new, root) if new else None
     settings = _read_project_config(root)
-    main = settings.get("main_file") or _detect_main_file(root)
+    main = _resolved_main(root, settings)
     store = tracking.location(config, root)
     records = tracking.read(store)
 
@@ -588,7 +614,7 @@ def _file_state_change(config, root, old, new=None):
         nonlocal main
         if within(main, old):
             candidate = new and new + main[len(old):]
-            if candidate and candidate.endswith(".tex"):
+            if candidate and candidate.lower().endswith(".tex"):
                 main = candidate
             else:
                 main = _detect_main_file(root)
@@ -755,8 +781,7 @@ def handle_get_config(config, name):
         registry.touch_project(config["config_dir"], name)
 
     config_data = _read_project_config(project_dir)
-    if not config_data.get("main_file") or not os.path.isfile(_ensure_within_project(project_dir, config_data["main_file"])):
-        config_data["main_file"] = _detect_main_file(project_dir)
+    config_data["main_file"] = _resolved_main(project_dir, config_data)
     if "engine" not in config_data:
         config_data["engine"] = "pdflatex"
 
@@ -787,7 +812,7 @@ async def handle_compile(body, config, name):
     config_data = _read_project_config(project_dir)
 
     main_file = (
-        body.get("main_file") or config_data.get("main_file") or _detect_main_file(project_dir)
+        body.get("main_file") or _resolved_main(project_dir, config_data)
     )
     engine = body.get("engine") or config_data.get("engine", "pdflatex")
 
@@ -888,7 +913,7 @@ def handle_get_output(config, name, file_path):
 def _find_synctex_file(project_dir, query_params):
     """Find the .synctex.gz or .synctex file for a project."""
     config_data = _read_project_config(project_dir)
-    main_file = config_data.get("main_file") or _detect_main_file(project_dir)
+    main_file = _resolved_main(project_dir, config_data)
     if not main_file:
         abort(404, "No main file found")
 
@@ -909,7 +934,9 @@ def _find_synctex_file(project_dir, query_params):
 
 def _project_synctex(synctex_path, project_dir, main_file, docker, only_page=None):
     prefix = "/workspace/" if docker else os.path.abspath(project_dir) + os.sep
-    data = synctex.parse_synctex(synctex_path, strip_prefix=prefix, only_page=only_page)
+    # Preserve absolute paths until after normalization. Removing the root
+    # first makes paper/../intro.tex indistinguishable from a local intro.tex.
+    data = synctex.parse_synctex(synctex_path, only_page=only_page)
     # A shared project can be mounted under a different absolute path. Only
     # rebase paths rooted at the original main document, never system sources.
     first = os.path.normpath(data.inputs.get(1, ""))
@@ -918,17 +945,26 @@ def _project_synctex(synctex_path, project_dir, main_file, docker, only_page=Non
     if os.path.isabs(first) and first.endswith(suffix):
         old_root = first[:-len(suffix)] + "/"
     inputs = {}
+    base = os.path.dirname(main_file)
     for tag, raw in data.inputs.items():
         path = os.path.normpath(raw)
         if os.path.isabs(path):
-            if not old_root or old_root == "/" or not path.startswith(old_root):
+            root = prefix if path.startswith(prefix) else old_root
+            if not root or root == "/" or not path.startswith(root):
                 continue
-            path = path[len(old_root):]
-        if path == ".." or path.startswith("../") or os.path.isabs(path):
-            continue
-        full = os.path.join(project_dir, path)
-        if _is_within_project(project_dir, full) and os.path.isfile(full):
-            inputs[tag] = path
+            choices = [path[len(root):]]
+        elif base and not raw.startswith(base + '/'):
+            # latexmk -cd resolves relative inputs from the main file's directory.
+            choices = [os.path.normpath(os.path.join(base, path)), path]
+        else:
+            choices = [path]
+        for candidate in choices:
+            if candidate == ".." or candidate.startswith("../") or os.path.isabs(candidate):
+                continue
+            full = os.path.join(project_dir, candidate)
+            if _is_within_project(project_dir, full) and os.path.isfile(full):
+                inputs[tag] = candidate
+                break
     data.inputs = inputs
     return data
 
@@ -1006,8 +1042,8 @@ def handle_clean_cache(config, name):
     if any(not job.is_done and os.path.realpath(job.project_dir)==os.path.realpath(root)
            for job in compiler._jobs.values()):
         abort(409, "Compilation in progress")
-    main = _read_project_config(root).get("main_file") or _detect_main_file(root)
-    if not isinstance(main,str) or not main.endswith(".tex") or any(
+    main = _resolved_main(root, _read_project_config(root))
+    if not isinstance(main,str) or not main.lower().endswith(".tex") or any(
             not p or p.startswith(".") for p in main.split("/")):
         abort(400, "Invalid main file")
     stem = main[:-4]
@@ -1059,7 +1095,7 @@ def handle_word_count(config, name):
     project_dir = _get_project_dir(config, name)
 
     config_data = _read_project_config(project_dir)
-    main_file = config_data.get("main_file") or _detect_main_file(project_dir)
+    main_file = _resolved_main(project_dir, config_data)
 
     use_docker = config_data.get("use_docker", config["use_docker"])
     docker_image = config_data.get("docker_image") or config["docker_image"]

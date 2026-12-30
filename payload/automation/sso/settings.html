@@ -229,7 +229,7 @@ tbody .text-link{margin-top:4px;text-align:left}
 <section id="paper-api">
 <div class="paper-heading">
 <h2 data-cn="个人 API 密钥">Personal API key</h2>
-<a id="paper-guide" class="text-link" data-cn="使用指南" href="https://github.com/Deep-X-Learning/everleaf/blob/main/docs/paper-api.md" target="_blank" rel="noopener noreferrer">API guide</a>
+<a id="paper-guide" class="text-link" data-cn="使用指南" href="/api-guide" target="_blank" rel="noopener noreferrer">API guide</a>
 </div>
 <p id="paper-state" aria-live="polite"></p>
 <form id="paper-form">
@@ -244,6 +244,7 @@ tbody .text-link{margin-top:4px;text-align:left}
 <button id="paper-hide" class="text-link" data-cn="隐藏">Hide</button>
 </div>
 <output id="paper-result" role="status"></output>
+<button type="button" class="text-link" id="paper-retry" hidden data-cn="重试加载密钥状态">Retry loading key status</button>
 </section>
 <section>
 <h2 data-cn="会话">Sessions</h2>
@@ -301,17 +302,27 @@ async function request(path,data){
 function setupPaperKey(){
  const form=$('#paper-form'),generate=$('#paper-generate'),revoke=$('#paper-revoke');
  const secret=$('#paper-secret'),value=$('#paper-value'),feedback=$('#paper-result');
- const password=$('#paper-password');
- let key=null,busy=false;
- if(zh) $('#paper-guide').href=$('#paper-guide').href.replace(/\.md$/,'.zh-CN.md');
+ const password=$('#paper-password'),retry=$('#paper-retry');
+ let key=null,busy=false,epoch=0;
  function hide(){value.value='';secret.hidden=true;status(feedback,'')}
+ function clear(){
+  epoch++;busy=false;hide();key=null;revoke.hidden=true;password.value='';
+  generate.disabled=true;retry.hidden=true;
+  $('#paper-state').textContent='';
+ }
+ function show(current){
+  key=current;
+  const date=n=>new Date(n*1000).toLocaleString(zh?'zh-CN':'en');
+  $('#paper-state').textContent=key?'••••'+key.tag+' · '+
+   (key.expires*1000>Date.now()?t('Expires ','到期时间 '):t('Expired ','已过期 '))+date(key.expires)+' · '+
+   (key.used?t('Last used ','上次使用 ')+date(key.used):t('Never used','尚未使用')):t('No active key.','没有有效密钥。');
+  generate.textContent=key?t('Replace key','更换密钥'):t('Generate key','生成密钥');
+  generate.disabled=false;revoke.hidden=!key;revoke.disabled=false;
+ }
  $('#paper-hide').onclick=hide;
- window.addEventListener('pagehide',()=>{hide();password.value=''});
- window.addEventListener('paper-key-reset',()=>{
-  hide();key=null;revoke.hidden=true;password.value='';
-  generate.textContent=t('Generate key','生成密钥');
-  $('#paper-state').textContent=t('No active key.','没有有效密钥。');
- });
+ window.addEventListener('pagehide',clear);
+ window.addEventListener('pageshow',e=>{if(e.persisted)act('status')});
+ window.addEventListener('paper-key-reset',()=>{clear();show(null)});
  $('#paper-copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(value.value);status(feedback,t('Copied.','已复制。'))}
   catch{value.select();status(feedback,t('Copy the selected key manually.','请手动复制选中的密钥。'),true)}
@@ -319,28 +330,49 @@ function setupPaperKey(){
  async function act(op){
   if(busy)return;
   busy=true;
+  const ticket=++epoch;
   try{
    if(key&&op!=='status'&&!await everConfirm(
      t('The current key will stop working immediately.','当前密钥将立即失效。'),
      op==='revoke'?t('Revoke key','撤销密钥'):t('Replace key','更换密钥'),{danger:true}))return;
-   generate.disabled=revoke.disabled=true;
+   if(ticket!==epoch)return;
+   generate.disabled=revoke.disabled=retry.hidden=true;
+   hide();
    const result=await request('/account/paper-key',op==='status'?null:
     {op,tag:key?.tag,password:op==='generate'?password.value:undefined});
-   hide();key=result.key;
-   const date=n=>new Date(n*1000).toLocaleString(zh?'zh-CN':'en');
-   $('#paper-state').textContent=key?'••••'+key.tag+' · '+
-    (key.expires*1000>Date.now()?t('Expires ','到期时间 '):t('Expired ','已过期 '))+date(key.expires)+' · '+
-    (key.used?t('Last used ','上次使用 ')+date(key.used):t('Never used','尚未使用')):t('No active key.','没有有效密钥。');
-   generate.textContent=key?t('Replace key','更换密钥'):t('Generate key','生成密钥');
-   generate.disabled=false;revoke.hidden=!key;
+   if(ticket!==epoch)return;
+   show(result.key);
    if(result.token){value.value=result.token;secret.hidden=false;value.focus();value.select()}
    if(op==='revoke')status(feedback,t('Key revoked.','密钥已撤销。'));
   }catch(e){
-   if(op!=='status')generate.disabled=false;
+   if(ticket!==epoch)return;
    const errors={'Incorrect password.':'当前密码不正确。','Key changed. Reload settings.':'密钥已更改，请刷新设置页。','Please try again later.':'请稍后再试。'};
-   status(feedback,zh?errors[e.message]||e.message:e.message,true);
-  }finally{if(op!=='status')password.value='';revoke.disabled=false;busy=false}
+   let message=zh?errors[e.message]||e.message:e.message;
+   // Only retry a read. A lost response can mean the write already committed.
+   if(op!=='status'){
+    try{
+     const current=await request('/account/paper-key');
+     if(ticket!==epoch)return;
+     if(op==='generate'&&current.key&&current.key.tag!==key?.tag){
+      message=t('The key changed. Replace it if you did not save it.','密钥已更改。如果未保存，请更换密钥。');
+     }else if(op==='revoke'&&!current.key){
+      message=t('No active key.','没有有效密钥。');
+     }
+     show(current.key);
+    }catch{/* Leave actions disabled until the status can be verified. */}
+   }
+   if(ticket!==epoch)return;
+   if(generate.disabled){
+    revoke.hidden=true;retry.hidden=false;
+    $('#paper-state').textContent='';
+    message=t('Could not verify the key status.','暂时无法确认密钥状态。');
+   }
+   status(feedback,message,true);
+  }finally{
+   if(ticket===epoch){if(op!=='status')password.value='';busy=false}
+  }
  }
+ retry.onclick=()=>act('status');
  form.onsubmit=e=>{e.preventDefault();act('generate')};
  revoke.onclick=()=>act('revoke');
  act('status');

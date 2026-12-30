@@ -112,6 +112,17 @@ with TemporaryDirectory() as tmp:
             assert viewer.main_file(fd, viewer.sources(fd)) == name
             assert handlers._detect_main_file(root) == name
         assert_main('paper.tex')
+        (root/'paper.tex').unlink()
+        (root/'build').mkdir()
+        (root/'build/main.tex').write_text(r'\documentclass{book}')
+        (root/'src').mkdir()
+        (root/'src/Paper.TEX').write_text('% license\n'*600 + r'\documentclass{book}')
+        assert_main('src/Paper.TEX')
+        (root/'src/Paper.synctex.gz').touch()
+        (root/'.tinyleaf.json').write_text('{"main_file":"removed.tex"}')
+        assert handlers._find_synctex_file(root, {})[1]=='src/Paper.TEX'
+        (root/'paper.tex').write_text(r'\documentclass{article}')
+        assert_main('paper.tex')
         (root/'main.tex').write_text(r'% \documentclass{book}')
         assert_main('paper.tex')
         (root/'main.tex').write_text(r'\documentclass{book}')

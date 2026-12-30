@@ -1224,6 +1224,11 @@ async function api(method, path, body = null, signal) {
       err.requestId = data.request_id;
       throw err;
     }
+    const stamp=resp.headers.get('X-Paper-Activity');
+    if(stamp&&data&&typeof data==='object'){
+      const [imported,changed]=stamp.split(',').map(Number);
+      data.paperActivity={imported,changed};
+    }
     return data;
   }
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -1493,11 +1498,11 @@ import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft5';
 import {invalidateAttachments} from './ai-context.js?v=scope15';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
-import {collaboration} from './team.js?v=review29';
+import {collaboration} from './team.js?v=review31';
 import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats22';
 import {sharedProviders} from './web-provider.js?v=terminal1';
 import {githubUpload} from './github-upload.js?v=saveguard8';
-const team=collaboration({api,S,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
+const team=collaboration({api,S,paperChanged,paperPreview,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
  render:()=>{renderTabs();renderFileTree()},save:saveDirtyTabs});
 
 const dashboard=projectDashboard({
@@ -2226,7 +2231,7 @@ function fileContextMenu(e, node) {
   }});
   if(node.type==='file'){
     items.push({label:t('download'),action:()=>downloadFile(node.path)});
-    if(treeWritable()&&(!team.room()||team.room().access==='owner')&&node.path.endsWith('.tex')&&node.path!==S.mainFile)items.push({
+    if(treeWritable()&&(!team.room()||team.room().access==='owner')&&node.path.toLowerCase().endsWith('.tex')&&node.path!==S.mainFile)items.push({
       label:zh?'设为主文档':'Set as main document',action:()=>{
         const select=document.getElementById('main-file-select');
         select.value=node.path;
@@ -2763,7 +2768,47 @@ async function navigateDir(containerId, path) {
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
 let configQueue=Promise.resolve(), configPending=new Map(), selectedEngine;
+let paperRevision=0;
+const paperNotice=document.getElementById('paper-preview-notice');
+paperNotice.querySelector('button').onclick=()=>{
+  if(!S.compiling&&treeWritable())compile();
+};
+function showPaperNotice(missing=false){
+  if(!treeWritable())return;
+  const zh=currentLang==='zh';
+  paperNotice.querySelector('span').textContent=missing
+    ? (zh?'此 PDF 缺少定位数据，请重新编译。':'Recompile to enable source navigation for this PDF.')
+    : (zh?'Agent 已更新源码，请重新编译以更新 PDF。':'An agent updated the source. Recompile to update the PDF.');
+  paperNotice.querySelector('button').textContent=zh?'重新编译':'Recompile';
+  paperNotice.hidden=false;
+}
+function paperChanged(activity){
+  if(!activity||!(activity.changed>paperRevision))return false;
+  paperRevision=activity.changed;
+  scheduleSymbolRefresh();
+  showPaperNotice();
+  if(S.autoCompile&&treeWritable())scheduleBuild();
+  return true;
+}
+function paperPreview(preview,loaded=false){
+  if(!preview||paperNotice.hidden||!paperRevision||!(preview.started>=paperRevision))return false;
+  const full=S.mainFile.replace(/\.tex$/i,'.pdf');
+  const path=compileOption('draft')&&!S.useDocker?'build/draft/'+full:full;
+  if(preview.path!==path)return false;
+  if(loaded)paperNotice.hidden=true;
+  return true;
+}
+function fileStamp(path,nodes=S.fileTree){
+  for(const node of nodes){
+    if(node.path===path)return node.mtime*1e6;
+    const stamp=node.children&&fileStamp(path,node.children);
+    if(stamp)return stamp;
+  }
+  return 0;
+}
 function leaveProject(){
+  paperRevision=0;
+  paperNotice.hidden=true;
   // Dispose sidebar requests and save drafts while the old project is still active.
   team.closePanel();
   cancelProjectSearch();
@@ -2850,6 +2895,7 @@ async function openProject(name) {
 
   const config = await api("GET", `/api/projects/${enc(name)}/config`);
   if(epoch!==projectEpoch)return;
+  paperRevision=config.paperActivity?.changed||0;
   S.texVersions=config.texlive_versions||[];
   S.texVersion=config.texlive;
   selectedEngine=document.getElementById("engine-select").value = config.engine && config.engine !== 'pdflatex' ? config.engine : 'latexmk';
@@ -2914,11 +2960,27 @@ async function openProject(name) {
   // Keep the large full document out of the fast preview's startup path.
   modeSelect().value = localStorage.getItem("tinyleaf-paper-mode") === "full" ? "full" : "body";
   updateMode();
-  const fullName = S.mainFile.replace(/\.tex$/, ".pdf");
+  const fullName = S.mainFile.replace(/\.tex$/i, ".pdf");
   const draft = compileOption('draft') && !S.useDocker;
   const pdfName = draft ? "build/draft/" + fullName : fullName;
-  if (dashboard.takeImport(name) && S.files.includes(S.mainFile) && treeWritable()) {
-    if(!S.compiling)compile();
+  const stem=pdfName.slice(0,-4);
+  const hasMap=S.files.includes(stem+'.synctex.gz')||S.files.includes(stem+'.synctex');
+  const imported=config.paperActivity?.imported;
+  const canBuild=S.files.includes(S.mainFile)&&treeWritable();
+  const importKey=JSON.stringify(['paper-import',accountRoot.workspace,name,imported]);
+  let firstBuild=canBuild&&imported&&!team.room()&&fileStamp(stem+'.log')<imported;
+  if(firstBuild){
+    try{
+      firstBuild=!localStorage.getItem(importKey);
+      localStorage.setItem(importKey,'1');
+    }catch{}
+  }
+  if(canBuild){
+    if(paperRevision>fileStamp(pdfName))showPaperNotice();
+    else if(S.files.includes(pdfName)&&!hasMap)showPaperNotice(true);
+  }
+  if ((dashboard.takeImport(name)||firstBuild||(paperRevision&&!paperNotice.hidden&&S.autoCompile)) && canBuild) {
+    if(!S.compiling)compile(false,true);
   } else if (S.files.includes(pdfName)) {
     loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
   } else if (draft && S.autoCompile && S.files.includes(S.mainFile)) {
@@ -2969,7 +3031,7 @@ async function refreshFiles() {
 }
 
 function _detectMainFile() {
-  const texFiles = S.files.filter((f) => f.endsWith(".tex"));
+  const texFiles = S.files.filter((f) => f.toLowerCase().endsWith(".tex"));
   if (texFiles.includes("main.tex")) return "main.tex";
   // Prefer root-level .tex files with \documentclass (server already detects this)
   const rootTex = texFiles.filter((f) => !f.includes("/"));
@@ -2979,7 +3041,7 @@ function _detectMainFile() {
 
 function _populateMainFileSelect() {
   const sel = document.getElementById("main-file-select");
-  const texFiles = S.files.filter((f) => f.endsWith(".tex"));
+  const texFiles = S.files.filter((f) => f.toLowerCase().endsWith(".tex"));
   sel.innerHTML = "";
   for (const f of texFiles) {
     addOption(sel, f, f);
@@ -3020,7 +3082,7 @@ function _visibleFileTree(nodes) {
   const visible = [];
   for (const node of nodes || []) {
     if (node.type === "file") {
-      if (!isArtifact(node.name) && node.path !== ".tinyleaf.json" && node.path !== S.mainFile?.replace(/\.tex$/, ".pdf")) visible.push(node);
+      if (!isArtifact(node.name) && node.path !== ".tinyleaf.json" && node.path !== S.mainFile?.replace(/\.tex$/i, ".pdf")) visible.push(node);
     } else if (node.type === "dir") {
       if (node.path === "build" || node.path === ".vscode") continue;
       const children = _visibleFileTree(node.children || []);
@@ -3644,6 +3706,20 @@ function closeFile() {
 let _checkTimer = null;
 
 async function checkFileChanges() {
+  // A figure tab has no text sync. Check once on returning to the page
+  // and while visible so API additions are discoverable here too.
+  if(accountRoot.workspace&&S.projectName&&!document.hidden&&S._ready&&
+     (!S.currentFile||isFigure(S.currentFile))&&!document.querySelector('#projects-home[open]')){
+    const epoch=projectEpoch;
+    try{
+      const data=await api('GET','/api/projects/'+enc(S.projectName)+'/config',null,AbortSignal.timeout(3000));
+      if(epoch===projectEpoch&&data.paperActivity?.changed>paperRevision){
+        await refreshFiles();
+        if(epoch===projectEpoch)paperChanged(data.paperActivity);
+      }
+    }catch{} // Retry with the next file watcher tick.
+    return;
+  }
   if(isFigure(S.currentFile)||team.room()||S.editors.get(S.currentFile)?.live)return;
   if (!S.projectName || !S.currentFile) return;
   // Check current file mtime
@@ -3867,7 +3943,7 @@ async function cancelBuild(job){
     if(job===activeCompile)showToast(currentLang==='zh'?'无法确认编译已停止，请重试。':'Could not confirm cancellation. Please retry.','warn');
   }
 }
-async function compile(scratch=false) {
+async function compile(scratch=false, onOpen=false) {
   if(['view','review'].includes(team.room()?.access))return;
   if(S.compiling)return cancelBuild(activeCompile);
   compileSerial++;
@@ -3896,13 +3972,14 @@ async function compile(scratch=false) {
       return;
     }
     const engine = quick ? "body" : document.getElementById("engine-select").value;
-    if (!quick && !document.body.classList.contains("desk")) openLog();
+    if (!onOpen && !quick && !document.body.classList.contains("desk")) openLog();
     const project=S.projectName, main=S.mainFile;
     const pending=[];
     // A latexmk up-to-date run may emit only a command and a summary.
     // Keep the last completed report visible until its replacement is ready.
     const raw=document.getElementById('log-content');
     const live=!raw.childElementCount && !document.querySelector('#pdf-toolbar .issue-count:not([hidden])');
+    const buildRevision=paperRevision;
     const current=()=>epoch===projectEpoch && project===S.projectName && main===S.mainFile;
     setStatus(t("compiling"));
     const body = { engine, main_file: S.mainFile, use_docker: S.useDocker };
@@ -3943,6 +4020,9 @@ async function compile(scratch=false) {
         S.lastScratch=scratch===true;
         setStatus(t('loading_pdf'));
         const loading=loadPDF(d.pdf_url,{preserveZoom:true,compileId:result.compile_id,current});
+        loading.then(loaded=>{
+          if(loaded&&current()&&paperRevision===buildRevision)paperNotice.hidden=true;
+        }).catch(()=>{});
         preview={result:loading,ticket:pdfLoadId};
       }
       if(current() && d.status!=='cancelled'){
@@ -4423,6 +4503,10 @@ async function syncTexInverseSearch(page, x, y, text) {
       `/api/projects/${enc(project)}/synctex?body=${syncMode()}&variant=${previewVariant()}&page=${page}&x=${x}&y=${y}`);
     const data=viewerBuild?await viewerBuild.locate('inverse',{page,x,y},lookup):await lookup();
     if (!current() || tab !== fileNavigation) return;
+    if (data.file && !S.files.includes(data.file)) {
+      await refreshFiles();
+      if (!current() || tab !== fileNavigation) return;
+    }
     if (!S.files.includes(data.file) || !Number.isInteger(data.line) || data.line < 1)
       throw Error("No matching project source");
     if (S.layoutMode === "pdf") setLayout("split");
@@ -4719,7 +4803,7 @@ function toggleSidebar() {
 
 async function readBuildReports(project,url,main,signal,includeTeX=true,buildLines=null){
   let path=url?.match(/^\/api\/projects\/[^/]+\/output\/([^?#]+)/)?.[1]?.replace(/\.pdf$/,'.log').replace('build/tinyleaf/','build/tinyleaf/work/');
-  if(!url&&main?.endsWith('.tex'))path=main.slice(0,-4).split('/').map(enc).join('/')+'.log';
+  if(!url&&main?.toLowerCase().endsWith('.tex'))path=main.slice(0,-4).split('/').map(enc).join('/')+'.log';
   if(!path?.endsWith('.log'))return [];
   if(path.startsWith('build/draft-body/')&&!S.files.includes(decodeURIComponent(path)))
     path=path.replace('build/draft-body/','build/draft-body/work/');
@@ -5156,7 +5240,7 @@ async function renderOutline() {
     treeEl.innerHTML = "";
     return;
   }
-  if (!S.currentFile.endsWith(".tex")) {
+  if (!S.currentFile.toLowerCase().endsWith(".tex")) {
     statusEl.textContent = t("outline_no_file");
     treeEl.innerHTML = "";
     return;
@@ -7526,7 +7610,7 @@ document.getElementById("btn-sidebar-toggle").addEventListener("click", toggleSi
 document.getElementById("btn-sidebar-status-toggle").addEventListener("click", toggleSidebar);
 document.getElementById("btn-pdf-refresh").onclick = async () => {
   if (S.projectName) {
-    const base = S.mainFile.replace(/\.tex$/, ".pdf");
+    const base = S.mainFile.replace(/\.tex$/i, ".pdf");
     loadPDF(S.pdfUrl || `/api/projects/${enc(S.projectName)}/output/${enc(base)}`, {preserveZoom:true});
   }
 };
@@ -9415,7 +9499,7 @@ function enterDesk() {
       importFile:()=>{integrations.click();document.querySelector('.connections input[type=file]')?.click()},toast:showToast
     }));
   item(insertMenu,'Project images','项目图片',()=>pick('Project images','项目图片',
-    S.files.filter(path=>/\.(png|jpg|jpeg|pdf|webp|svg)$/i.test(path)&&!path.startsWith('build/')&&path!==S.mainFile?.replace(/\.tex$/,'.pdf')).map(path=>[path,path]),openFile));
+    S.files.filter(path=>/\.(png|jpg|jpeg|pdf|webp|svg)$/i.test(path)&&!path.startsWith('build/')&&path!==S.mainFile?.replace(/\.tex$/i,'.pdf')).map(path=>[path,path]),openFile));
   configureEdits({team,S,tr,api,enc,openFile,saveCurrentFile,canEdit:()=>!viewing&&!['view','review'].includes(team.room()?.access)});
   const assistant=collaborationTab('assistant','rail-assistant','AI Assistant','AI 助手',
     'M9 7 Q10 14 17 15 Q10 16 9 23 Q8 16 1 15 Q8 14 9 7Z M18 1 Q18.6 5.4 23 6 Q18.6 6.6 18 11 Q17.4 6.6 13 6 Q17.4 5.4 18 1Z',

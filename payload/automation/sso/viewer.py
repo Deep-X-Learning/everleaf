@@ -55,7 +55,7 @@ def sources(root):
 def main_file(root, files):
     try:
         main=json.loads(content(root,'.tinyleaf.json',65536)).get('main_file')
-        if main in files and main.endswith('.tex'):
+        if main in files and main.lower().endswith('.tex'):
             return main
     except (OSError,ValueError,AttributeError,RecursionError):
         pass

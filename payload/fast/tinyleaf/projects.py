@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import tempfile
 import zipfile
+import zlib
+import lzma
 
 from tinyleaf._vendor.httpserver import abort
 
@@ -49,8 +51,8 @@ def listing(config):
                         latest = max(latest, os.lstat(os.path.join(parent, file)).st_mtime)
                     except OSError:
                         pass
-        from tinyleaf.handlers import _detect_main_file, _read_project_config
-        main = _read_project_config(str(path)).get("main_file") or _detect_main_file(str(path))
+        from tinyleaf.handlers import _resolved_main, _read_project_config
+        main = _resolved_main(str(path), _read_project_config(str(path)))
         pdf = None
         if main:
             for candidate in (Path(main).with_suffix(".pdf"), Path("build/tinyleaf") / Path(main).with_suffix(".pdf")):
@@ -76,15 +78,19 @@ def unpack(data, temp):
                 if any(p.startswith('.') or p == '__MACOSX' for p in parts):
                     continue
                 paths.append((i,parts))
-            if not any(p[-1].lower().endswith('.tex') for _,p in paths):
-                abort(400, 'No .tex file found')
             strip = int(len({p[0] for _,p in paths}) == 1 and all(len(p)>1 for _,p in paths))
+            # Validate the effective paths after removing the archive wrapper.
+            # Generated files alone cannot be selected as a document.
+            if not any(p[-1].lower().endswith('.tex') and
+                       not any(d in ('build','node_modules','__pycache__') for d in p[strip:-1])
+                       for _,p in paths):
+                abort(400, 'No .tex source file found')
             for item, parts in paths:
                 target = temp.joinpath(*parts[strip:])
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(item) as src, target.open('xb') as dst:
                     shutil.copyfileobj(src, dst)
-    except (zipfile.BadZipFile, RuntimeError, OSError, ValueError):
+    except (zipfile.BadZipFile, RuntimeError, OSError, ValueError, EOFError, zlib.error, lzma.LZMAError):
         abort(400, 'Cannot unpack this ZIP file')
 
 
@@ -103,8 +109,10 @@ def create(config, name, data=None):
             (temp/'main.tex').write_text('\\documentclass{article}\n\n\\begin{document}\n\nHello, World!\n\n\\end{document}\n')
         else:
             unpack(data,temp)
+        from tinyleaf.handlers import _detect_main_file
+        main_file = _detect_main_file(temp)
         try:
             temp.rename(target)
         except OSError:
             abort(409,'Project could not be created')
-    return {'name':name}
+    return {'name': name, 'main_file': main_file}

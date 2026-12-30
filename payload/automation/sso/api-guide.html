@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/static/assets/everleaf-tab.svg">
+<title>Paper API guide · Everleaf</title>
+<style>
+@font-face{font-family:OpenSans;src:url(/static/assets/OpenSans-Regular.woff2);font-display:swap}
+@font-face{font-family:OpenSans;font-weight:600 800;src:url(/static/assets/OpenSans-SemiBold.woff2);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;color:#1b222c;background:white;--line:#e7e9ee;--fill:#f4f5f6;--link:#336bc2;--green:#11663e;--badge:#eaf6ef;font:15px/1.6 OpenSans,system-ui,sans-serif}
+header{border-bottom:1px solid var(--line)}
+nav,main{width:min(760px,92%);margin:auto}
+nav{display:flex;align-items:center;justify-content:space-between;height:68px;font-size:14px}
+img{display:block;width:114px;max-width:35vw}
+main{padding:32px 0 48px;overflow-wrap:anywhere}
+h1,h2{line-height:1.3;margin:0 0 10px;font-weight:600}
+h1{font-size:32px}h2{font-size:20px;margin-top:28px}
+p{margin:8px 0}a{color:var(--link);text-underline-offset:3px}
+code,pre{font:14px/1.55 ui-monospace,monospace;background:var(--fill);border-radius:5px}
+code{padding:2px 5px}pre{padding:14px 16px;white-space:pre-wrap}
+dl{margin:14px 0;display:grid;grid-template-columns:auto 1fr;gap:12px 18px}
+dt,dd{margin:0}dt code{color:var(--green);background:var(--badge);font-weight:600}
+@media(prefers-color-scheme:dark){
+body{background:#1b222c;color:#f4f5f6;--line:#495365;--fill:#2f3a4c;--link:#95bfff;--green:#9ce7bc;--badge:#194b34}
+}
+</style>
+<header><nav>
+<a href="/"><img src="/static/assets/everleaf.svg" alt="Everleaf"></a>
+<a href="/user/settings#paper-api">Account settings</a>
+</nav></header>
+<main>
+<h1>Paper API guide</h1>
+<p>Use an agent to upload a LaTeX paper or revise individual source files. Your key works across all projects you own, including those you share with collaborators.</p>
+<h2>Connect your agent</h2>
+<p>Generate a <a href="/user/settings#paper-api">personal API key</a> and save it in your agent’s secret manager. Keys expire after 90 days or when you change your password.</p>
+<p>Send HTTPS <code>POST</code> requests to the following base URL with the authorization header shown below.</p>
+<pre><span id="base">/api/v1/papers/</span>
+
+Authorization: Bearer &lt;your-api-key&gt;</pre>
+<h2>Available operations</h2>
+<p>Append an operation to the base URL. Use JSON for file requests and a unique project title or the original name. Send UTF-8 source files up to 1,000,000 bytes each.</p>
+<dl>
+<dt><code>import</code></dt><dd>Create a project with <code>import?name=My%20paper</code>. Send a raw ZIP containing a TeX file as <code>application/zip</code> (up to 25 MiB). A common outer folder is removed. Use the returned <code>main_file</code> path for the selected document.</dd>
+<dt><code>read</code></dt><dd>Send <code>project</code> and <code>file</code> to get the current text and its <code>version</code>.</dd>
+<dt><code>create</code></dt><dd>Include <code>content</code> to add a new text file. Existing files are never overwritten.</dd>
+<dt><code>update</code></dt><dd>Send <code>project</code>, <code>file</code>, the full revised <code>content</code> and the <code>version</code> from your read.</dd>
+</dl>
+<h2>Example request</h2>
+<pre>POST /api/v1/papers/read
+Content-Type: application/json
+Authorization: Bearer &lt;your-api-key&gt;
+
+{"project":"My paper","file":"main.tex"}</pre>
+<p>After writing, use <code>read</code> to verify the saved text. A successful write saves source only (<code>compiled: false</code>). Open a new import to build its PDF and source map. After later changes, click <strong>Recompile</strong> if auto compile is off.</p>
+<p>If an update returns <code>409</code>, read the latest file and merge any collaborator edits before retrying. Resolve pending review suggestions in Everleaf first.</p>
+<p>After a timeout or a <code>503</code> response, read the file before retrying. The change may already have been saved.</p>
+</main>
+<script>
+const base=document.getElementById('base');
+base.textContent=location.origin+base.textContent;
+</script>
+</html>

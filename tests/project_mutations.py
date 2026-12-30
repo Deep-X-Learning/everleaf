@@ -69,7 +69,7 @@ with TemporaryDirectory() as tmp:
     source.write_bytes(original)
     config = {'config_dir': root}
     store = tracking.location(config, root)
-    history = MagicMock()
+    history = MagicMock(last={'main.tex': 'initial'})
     def sync(**opts):
         payload = dict(file='main.tex', client='test', author='member@example.org',
                        uid=2, access='review', **opts)
@@ -152,3 +152,19 @@ with TemporaryDirectory() as tmp:
     assert [e['name'] for e in tree] == ['linked-dir', 'out', 'linked.tex', 'main.tex']
     assert tree[0]['children'] == tree[1]['children'] == []
 print('PASS disappearing compiler output does not break project listing')
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    (root / 'paper').mkdir()
+    for file in ('paper/main.tex', 'paper/chapter.tex', 'chapter.tex'):
+        (root / file).touch()
+    raw = SimpleNamespace(inputs={
+        1:'./main.tex', 2:'./chapter.tex', 3:'../../outside.tex',
+        4:'../chapter.tex', 5:'paper/../chapter.tex',
+        6:str(root/'paper/../chapter.tex'), 7:'/workspace/elsewhere.tex',
+    })
+    with patch.object(handlers.synctex, 'parse_synctex', return_value=raw):
+        result = handlers._project_synctex('test.synctex', root, 'paper/main.tex', False)
+    assert result.inputs == {1:'paper/main.tex', 2:'paper/chapter.tex',
+                             4:'chapter.tex', 5:'chapter.tex', 6:'chapter.tex'}
+print('PASS SyncTeX paths use the nested main document directory')
