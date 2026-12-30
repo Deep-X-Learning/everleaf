@@ -143,7 +143,7 @@ tbody .text-link{margin-top:4px;text-align:left}
 #paper-api form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 #paper-api label{margin:0;width:min(100%,320px)}
 #paper-api input{margin-top:4px}
-#paper-api code{overflow-wrap:anywhere}
+#paper-api .paper-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #paper-revoke{background:none;color:var(--err);border:1px solid}
 #paper-secret{padding:16px;margin-top:14px;background:var(--hover);border-radius:6px}
 #paper-secret input{font:14px monospace;margin:0 0 12px}
@@ -227,9 +227,10 @@ tbody .text-link{margin-top:4px;text-align:left}
 </form>
 </div>
 <section id="paper-api">
+<div class="paper-heading">
 <h2 data-cn="个人 API 密钥">Personal API key</h2>
-<p data-cn="允许 Agent 以你的身份导入 ZIP、读取和修改你拥有的项目源码，包括已分享的项目。密钥有效期 90 天，修改密码后失效。">Let an agent import ZIPs and read or change source files in projects you own, including shared projects. Keys expire after 90 days or a password change.</p>
-<p><code id="paper-endpoint"></code></p>
+<a id="paper-guide" class="text-link" data-cn="使用指南" href="https://github.com/Deep-X-Learning/everleaf/blob/main/docs/paper-api.md" target="_blank" rel="noopener noreferrer">API guide</a>
+</div>
 <p id="paper-state" aria-live="polite"></p>
 <form id="paper-form">
 <label><span data-cn="当前密码">Current password</span><input id="paper-password" type="password" required autocomplete="current-password" maxlength="128"></label>
@@ -302,7 +303,7 @@ function setupPaperKey(){
  const secret=$('#paper-secret'),value=$('#paper-value'),feedback=$('#paper-result');
  const password=$('#paper-password');
  let key=null,busy=false;
- $('#paper-endpoint').textContent=window.location.origin+'/api/v1/papers/';
+ if(zh) $('#paper-guide').href=$('#paper-guide').href.replace(/\.md$/,'.zh-CN.md');
  function hide(){value.value='';secret.hidden=true;status(feedback,'')}
  $('#paper-hide').onclick=hide;
  window.addEventListener('pagehide',()=>{hide();password.value=''});

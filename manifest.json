@@ -22,7 +22,7 @@
   "automation/sso/registration.py": "3e7517d7dc326e7a808f4602b9e7a67e73cbce5352be5b78db979f262936350a",
   "automation/sso/requirements.txt": "36969339446362b28d83eabe4cd77d12a0e28fa91c0220ecbc55279fa1373c48",
   "automation/sso/reset-password": "af102b0e4bd43f4c80da7ef2d1e67e4fea156ceb79f1bc9f94cdd96d39a3cd34",
-  "automation/sso/settings.html": "3733cdd6e8be33ffddc596142d88189b384a8c88cd1ad35ae0b9f6510cb3a7ff",
+  "automation/sso/settings.html": "9eb5753488913220139d1d59b866fe698897a069995ef5c58850505412895681",
   "automation/sso/setup-gmail": "e4da50be9c642afc3d340f8b607a2f7413f8fc4ea172ce7b3c930109af77bba1",
   "automation/sso/viewer.html": "481922ce1831de86d5c0e8032e762f6010bb667bffb2eb30607c9dc6c09c321b",
   "automation/sso/viewer.py": "74849d8fd6fee02b0140cdfb6e5039967440f3b9ba1b829a3a396e47758aa73f",

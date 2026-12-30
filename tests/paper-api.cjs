@@ -21,6 +21,18 @@ sys.stdout.buffer.write(b.getvalue())
     return r.json();
   }
   await page.goto(base+'/user/settings');
+  const account=await page.locator('html').getAttribute('data-id');
+  for(const language of ['zh','en']){
+    const preference=await page.request.post(base+'/account/preferences',{
+      headers:{Origin:base},data:{account,rows:[['pref','tinyleaf-lang','',language]]},
+    });
+    assert.equal(preference.status(),200);
+    await page.reload();
+    const guide=page.locator('#paper-guide');
+    assert.equal(await guide.innerText(),language==='zh'?'使用指南':'API guide');
+    assert.ok((await guide.getAttribute('href')).endsWith(language==='zh'?'/paper-api.zh-CN.md':'/paper-api.md'));
+    assert.doesNotMatch(await page.locator('#paper-api').innerText(),/Let an agent import|允许 Agent 以你的身份|api\/v1\/papers/);
+  }
   await page.fill('#paper-password',password);
   await page.click('#paper-generate');
   await page.locator('#paper-value').waitFor();

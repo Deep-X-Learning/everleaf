@@ -1,6 +1,11 @@
-# 个人 API 密钥
+# 个人 API 密钥使用指南
+
 
 [English](paper-api.md)
+
+用这套接口，Agent 可以上传整篇论文，也可以只修改现有项目中的一个文件。首次上传用 `import`，之后用 `read` 和 `update`。添加新文件用 `create`。
+
+## 1. 生成密钥
 
 进入 **账户设置 → 个人 API 密钥**（`/user/settings`），输入当前密码，点击「生成密钥」。完整密钥只显示一次，请将它保存到可信 Agent 的密钥管理器，通过环境变量 `EVERLEAF_API_KEY` 注入。另设 `EVERLEAF_URL` 为本站 HTTPS 地址，例如 `https://papers.example.org`。不要把密钥放到聊天、命令行参数、仓库或网址中。
 
@@ -8,9 +13,45 @@
 
 密钥可导入新项目，并读写**你拥有的所有项目**中的指定类型源码，包括你已分享的项目。其他人拥有的项目、回收站、账户管理、编译和删除不在权限范围内。协作者能看到更新。编译外部来源的论文前请先检查源码。
 
-## 交给 Agent 操作
+## 2. 配置 Agent
 
-使用 Python 3.10 或更高版本，在仓库根目录执行，无需安装依赖或登录浏览器。
+使用 Python 3.10 或更高版本，无需安装依赖。可以单独下载 [paper.py](../tools/paper.py) 并保存到工作目录下的 `tools/paper.py`。在该工作目录执行以下命令。
+
+| 环境变量 | 设置方法 |
+| --- | --- |
+| `EVERLEAF_URL` | 填写你登录 Everleaf 时使用的 HTTPS 站点地址，如 `https://papers.example.org`。不要附加项目路径或 API 路径。 |
+| `EVERLEAF_API_KEY` | 通过 Agent 的密钥管理器注入完整密钥，无需加 `Bearer`。 |
+
+直接调用 HTTP 时，示例接口根地址为 `https://papers.example.org/api/v1/papers/`。请将示例域名替换为自己的站点域名。
+
+## 3. 跑通首次上传和更新
+
+在配置好上述变量的 Bash 环境中运行。示例会新建一个带时间戳的测试项目，读取正文及版本号，修改一句话，提交后再次读取。最后一次响应应包含 `Revised draft.`。测试完成后可在网页中删除测试项目。
+
+```bash
+set -eu
+umask 077
+work=$(mktemp -d)
+project="API-demo-$(date +%s)"
+printf '%s\n' '\documentclass{article}' '\begin{document}' 'First draft.' '\end{document}' > "$work/demo.tex"
+python3 tools/paper.py import "$project" "$work/demo.tex"
+python3 tools/paper.py read "$project" main.tex > "$work/before.json"
+version=$(python3 - "$work" <<'PYTHON'
+import json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+snapshot = json.loads((folder / "before.json").read_text(encoding="utf-8"))
+text = snapshot["content"].replace("First draft.", "Revised draft.", 1)
+(folder / "revision.tex").write_text(text, encoding="utf-8")
+print(snapshot["version"])
+PYTHON
+)
+python3 tools/paper.py update "$project" main.tex --from-file "$work/revision.tex" --version "$version"
+python3 tools/paper.py read "$project" main.tex
+```
+
+## 4. 操作自己的论文
+
+以下命令按需单独执行。更新前请先从本次读取结果中取得 `version`，保存为变量 `VERSION`。上面的完整示例演示了如何自动提取版本号。
 
 ```sh
 python3 tools/paper.py import "我的论文" manuscript.zip
@@ -25,7 +66,7 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 
 > 用已配置的环境变量和 tools/paper.py，读取「我的论文」中的 main.tex，只润色引言，保存本地副本。用读取时拿到的版本号提交修改。如果冲突，重新读取并合并，保留协作者的修改。遇到未解决的审阅建议就暂停。提交后读回核对。不要输出密钥。
 
-## HTTP 接口
+## 5. HTTP 接口
 
 通过 HTTPS 发送 POST 请求，设置请求头 `Authorization: Bearer <key>`。项目使用本人拥有的完整项目名，无需填写网址中的 ID。
 

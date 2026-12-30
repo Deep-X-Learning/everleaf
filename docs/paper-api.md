@@ -1,6 +1,11 @@
-# Personal paper API
+# Personal API key guide
+
 
 [简体中文](paper-api.zh-CN.md)
+
+Use this API to upload a manuscript or revise a file in an existing project. Start a new project with `import`. For later revisions, use `read` and `update`. Add files with `create`.
+
+## 1. Generate a key
 
 Open **Account settings → Personal API key** at `/user/settings`. Enter your current password and generate a key. Copy it once to the secret manager of a trusted agent. Set `EVERLEAF_URL` to the HTTPS origin, for example `https://papers.example.org`, and inject the credential as `EVERLEAF_API_KEY`. Never paste it into a prompt, a command line, a repository or a URL.
 
@@ -8,9 +13,45 @@ Each approved account or administrator has one active key. It expires after 90 d
 
 A key can import projects and read, create or edit supported text files in **all projects you own**, including projects shared with collaborators. It cannot access projects owned by others, trashed projects, account management, compilation or deletion. Changes are visible to collaborators. Review imported source before compiling it.
 
-## Agent workflow
+## 2. Configure your agent
 
-Use Python 3.10 or newer from the repository root. No packages or browser session are needed.
+Use Python 3.10 or newer. No packages or browser session are required. You can download [paper.py](../tools/paper.py) alone and save it as `tools/paper.py` under your working directory. Run the commands from that directory.
+
+| Environment variable | Value |
+| --- | --- |
+| `EVERLEAF_URL` | The HTTPS origin you use to sign in, such as `https://papers.example.org`. Omit project and API paths. |
+| `EVERLEAF_API_KEY` | Inject the full key through the agent’s secret manager without a `Bearer` prefix. |
+
+For direct HTTP clients the example base URL is `https://papers.example.org/api/v1/papers/`. Substitute your own hostname.
+
+## 3. Try an upload and revision
+
+Run this Bash example with both variables configured. It creates a timestamped test project, reads the source and version, changes one sentence, submits the revision and reads it back. Look for `Revised draft.` in the final response. You can delete the test project in the web app afterwards.
+
+```bash
+set -eu
+umask 077
+work=$(mktemp -d)
+project="API-demo-$(date +%s)"
+printf '%s\n' '\documentclass{article}' '\begin{document}' 'First draft.' '\end{document}' > "$work/demo.tex"
+python3 tools/paper.py import "$project" "$work/demo.tex"
+python3 tools/paper.py read "$project" main.tex > "$work/before.json"
+version=$(python3 - "$work" <<'PYTHON'
+import json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+snapshot = json.loads((folder / "before.json").read_text(encoding="utf-8"))
+text = snapshot["content"].replace("First draft.", "Revised draft.", 1)
+(folder / "revision.tex").write_text(text, encoding="utf-8")
+print(snapshot["version"])
+PYTHON
+)
+python3 tools/paper.py update "$project" main.tex --from-file "$work/revision.tex" --version "$version"
+python3 tools/paper.py read "$project" main.tex
+```
+
+## 4. Work with your manuscript
+
+Run these commands individually as needed. For updates, set `VERSION` to the `version` returned by the read that produced your working copy. The example above extracts it automatically.
 
 ```sh
 python3 tools/paper.py import "My paper" manuscript.zip
@@ -25,7 +66,7 @@ Suggested instructions for an agent
 
 > Use tools/paper.py with the configured environment. Read main.tex in My paper, revise only the introduction and save a local copy. Update using the exact version you read. If it conflicts, read the latest version and merge my change without discarding collaborators’ edits. Stop for unresolved review suggestions. Read back and compare the result. Never print the key.
 
-## HTTP contract
+## 5. HTTP contract
 
 Send POST requests over HTTPS with `Authorization: Bearer <key>`. All replies are JSON. Use the exact owned project name, not the URL ID.
 
