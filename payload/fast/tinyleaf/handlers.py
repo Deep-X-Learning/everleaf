@@ -829,6 +829,7 @@ async def handle_compile(body, config, name):
         registry_mirror = settings.get("registry_mirror") or None
 
     compile_id = await compiler.start_compile(
+        paper_revision=body.get("paper_revision"),
         texlive=compiler.tex_version(config_data),
         options={k for k in ("draft","scratch","halt","validate") if body.get(k) is True},
         project_dir=project_dir,

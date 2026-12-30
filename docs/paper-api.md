@@ -5,7 +5,7 @@
 
 Use this API to upload a manuscript or revise a file in an existing project. Start a new project with `import`. For later revisions, use `read` and `update`. Add files with `create`.
 
-Writes save source only. The client reads back creates, updates and single-file TeX imports up to 1,000,000 bytes before reporting `verified: true`. For ZIP imports, check `main_file` and read the files you need to verify. Open an imported project to build its PDF and source map. After later changes, click **Recompile** if auto compile is off.
+Writes save source only. The client reads back creates, updates and single-file TeX imports up to 1,000,000 bytes before reporting `verified: true`. For ZIP imports, check `main_file` and read the files you need to verify. When the project is open for editing, agent updates automatically refresh the PDF and source map. Otherwise the editor catches up on the next open. The auto compile setting for typing is unchanged.
 
 ## 1. Generate a key
 

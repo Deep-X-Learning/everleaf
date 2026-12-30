@@ -105,28 +105,64 @@ sys.stdout.buffer.write(stream.getvalue())
     await second.goto(base+'/project/'+urls[target.project]);
     const secondText=text=>second.locator('#pdf-container .pdf-text-layer').filter({hasText:text}).first().waitFor({state:'attached',timeout:12000});
     await secondText('First');
+    const jobs=[];
+    for(const tab of [editor,second]){
+      assert.equal(await tab.locator('#auto-compile-toggle').isChecked(),false);
+      tab.on('response',async r=>{
+        if(r.url().endsWith('/compile')&&r.ok())jobs.push((await r.json()).compile_id);
+      });
+    }
     const saved=await api(token,'read',target);
     const content=source.replace('First','Second');
     const receipt=await api(token,'update',{...target,content,version:saved.version});
     assert.equal(receipt.compiled,false);
+    await api(token,'create',{...target,file:'extra.tex',content:'New file'},201);
     assert.equal((await api(token,'read',target)).content,content);
     await editor.locator('.cm-content').filter({hasText:'Second version'}).first().waitFor();
-    await editor.locator('#paper-preview-notice').waitFor();
-    await api(token,'create',{...target,file:'extra.tex',content:'New file'},201);
     await editor.locator('#file-tree .file-item[title="extra.tex"]').waitFor();
-    assert.equal(builds.length,1);
-    await second.locator('#paper-preview-notice').waitFor({timeout:8000});
-    await editor.locator('#paper-preview-notice button').click();
-    await editor.locator('#paper-preview-notice').waitFor({state:'hidden',timeout:20000});
-    await secondText('Second');
-    await second.locator('#paper-preview-notice').waitFor({state:'hidden',timeout:5000});
+    await Promise.all([pdfText('Second'),secondText('Second')]);
+    await editor.waitForTimeout(1500);
+    assert.equal(new Set(jobs).size,1);
+    assert.ok(await editor.locator('#paper-preview-notice').isHidden());
+    assert.ok(await second.locator('#paper-preview-notice').isHidden());
+    assert.equal(await editor.locator('#auto-compile-toggle').isChecked(),false);
     await second.close();
     console.log('PASS second editor follows a completed API preview build without a reload');
+    const count=builds.length;
     await editor.reload();
     await canvas.waitFor();
     await pdfText('Second');
-    assert.equal(builds.length,2);
+    assert.equal(builds.length,count);
     assert.ok(await editor.locator('#paper-preview-notice').isHidden());
+    // Hold the response while another write arrives, so the editor must
+    // follow up even if the original job was already finished on the server.
+    const endpoint='**/compile/*/stream';
+    let release,submitted;
+    const finished=new Promise(resolve=>{submitted=resolve});
+    const gate=new Promise(resolve=>{release=resolve});
+    await editor.route(endpoint,async route=>{
+      const response=await route.fetch();
+      submitted();
+      await gate;
+      await route.fulfill({response});
+    },{times:1});
+    const third=await api(token,'update',{...target,version:receipt.version,content:source.replace('First','Third')});
+    try {
+      await Promise.race([finished,editor.waitForTimeout(8000).then(()=>assert.fail('missing build'))]);
+      await api(token,'update',{...target,version:third.version,content:source.replace('First','Fourth')});
+      await editor.locator('.cm-content').filter({hasText:'Fourth version'}).first().waitFor({timeout:8000});
+      await editor.waitForTimeout(1150);
+    } finally { release() }
+    await pdfText('Fourth');
+    assert.equal(builds.length,count+2);
+    console.log('PASS a write during compilation refreshes the latest version');
+    await editor.goto('about:blank');
+    const fourth=await api(token,'read',target);
+    await api(token,'update',{...target,version:fourth.version,content:source.replace('First','Fifth')});
+    await editor.goto(base+'/project/'+urls[target.project]);
+    await pdfText('Fifth');
+    assert.equal(builds.length,count+3);
+    console.log('PASS reopening catches up with a write while all editors were closed');
     // A second archive has no root document. Navigation must use the same
     // nested main file that was selected by the editor and latexmk -cd.
     const nested=execFileSync('python3',['-c',`
@@ -150,7 +186,7 @@ sys.stdout.buffer.write(stream.getvalue())
     assert.equal((await inverse.json()).file,'src/Paper.TEX');
     await editor.close();
     console.log('PASS nested source selection, compilation and bidirectional navigation');
-    console.log('PASS API import builds with navigation, editor follows updates, manual preview refresh persists');
+    console.log('PASS API import builds with navigation, editor follows updates, automatic preview refresh persists');
   }
   const upload='import?name='+encodeURIComponent(project);
   await api(token,'import?name=first&name=second',zip,400);

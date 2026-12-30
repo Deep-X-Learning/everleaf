@@ -183,6 +183,7 @@ async def start_compile(
     registry_mirror=None,
     options=None,
     texlive=None,
+    paper_revision=None,
 ):
     """Start a compilation and return the compile_id.
 
@@ -210,6 +211,21 @@ async def start_compile(
 
     job.texlive = tex_version({"texlive":texlive})
     job.options = options or set()
+    # Multiple editors may receive the same API revision. Share the
+    # existing log stream only for identical project and build settings.
+    if type(paper_revision) is int and paper_revision > 0:
+        job.paper_key = (paper_revision, main_file, engine, use_docker, docker_image,
+                         job.texlive, job.options)
+        for previous in reversed(_jobs.values()):
+            if previous.project_dir != project_dir:
+                continue
+            if (getattr(previous, 'paper_key', None) == job.paper_key and
+                    (not previous.is_done or
+                     (previous.status == 'success' and previous.pdf_path and
+                      job.started_us - previous.started_us < 30_000_000 and
+                      _pdf_stamp(Path(project_dir) / previous.pdf_path)))):
+                return previous.compile_id
+            break
     _jobs[compile_id] = job
     job._task = asyncio.create_task(_run_compile(job))
     return compile_id

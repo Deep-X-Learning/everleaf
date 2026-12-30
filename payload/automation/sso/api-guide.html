@@ -52,7 +52,7 @@ Content-Type: application/json
 Authorization: Bearer &lt;your-api-key&gt;
 
 {"project":"My paper","file":"main.tex"}</pre>
-<p>After writing, use <code>read</code> to verify the saved text. A successful write saves source only (<code>compiled: false</code>). Open a new import to build its PDF and source map. After later changes, click <strong>Recompile</strong> if auto compile is off.</p>
+<p>After writing, use <code>read</code> to verify the saved text. A successful write saves source only (<code>compiled: false</code>). An open editable project automatically refreshes its PDF and source map after agent changes, even when auto compile for typing is off. If the project is closed, open it to refresh the preview.</p>
 <p>If an update returns <code>409</code>, read the latest file and merge any collaborator edits before retrying. Resolve pending review suggestions in Everleaf first.</p>
 <p>After a timeout or a <code>503</code> response, read the file before retrying. The change may already have been saved.</p>
 </main>

@@ -238,3 +238,27 @@ async def nested_variants(root):
 with TemporaryDirectory() as root:
     asyncio.run(nested_variants(root))
 print('PASS nested main files build isolated drafts and clean PDF/SyncTeX pairs')
+
+
+async def shared_agent_build(root):
+    async def build(job):
+        await asyncio.sleep(0)
+        job.finish('success', pdf_path='main.pdf')
+
+    with patch.object(compiler, '_run_compile', build):
+        Path(root, 'main.pdf').write_bytes(b'preview')
+        start = compiler.start_compile
+        first = await start(root, paper_revision=123)
+        assert await start(root, paper_revision=123) == first
+        await compiler.get_job(first).wait()
+        assert await start(root, paper_revision=123) == first
+        assert await start(root, paper_revision=124) != first
+        draft = await start(root, options={'draft'}, paper_revision=124)
+        assert await start(root, paper_revision=124) != draft
+        assert await start(root) != await start(root)
+        await asyncio.gather(*(j.wait() for j in compiler._jobs.values() if j.project_dir == root))
+
+
+with TemporaryDirectory() as root:
+    asyncio.run(shared_agent_build(root))
+print('PASS concurrent API previews share only identical builds, manual builds remain independent')

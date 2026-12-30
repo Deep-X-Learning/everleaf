@@ -2768,34 +2768,47 @@ async function navigateDir(containerId, path) {
 // ══════════════════════════════════════════
 let projectEpoch=0, navigationRequest=0, buildStream, symbolRequest=0;
 let configQueue=Promise.resolve(), configPending=new Map(), selectedEngine;
-let paperRevision=0;
+let paperRevision=0, paperTimer, paperPending=false;
 const paperNotice=document.getElementById('paper-preview-notice');
 paperNotice.querySelector('button').onclick=()=>{
   if(!S.compiling&&treeWritable())compile();
 };
-function showPaperNotice(missing=false){
+function showMissingMap(){
   if(!treeWritable())return;
   const zh=currentLang==='zh';
-  paperNotice.querySelector('span').textContent=missing
-    ? (zh?'此 PDF 缺少定位数据，请重新编译。':'Recompile to enable source navigation for this PDF.')
-    : (zh?'Agent 已更新源码，请重新编译以更新 PDF。':'An agent updated the source. Recompile to update the PDF.');
+  paperNotice.querySelector('span').textContent=zh?'此 PDF 缺少定位数据，请重新编译。':'Recompile to enable source navigation for this PDF.';
   paperNotice.querySelector('button').textContent=zh?'重新编译':'Recompile';
   paperNotice.hidden=false;
+}
+function queuePaperBuild(){
+  clearTimeout(paperTimer);
+  const epoch=projectEpoch;
+  paperTimer=setTimeout(()=>{
+    if(epoch!==projectEpoch||!paperPending||!treeWritable()||!S.files.includes(S.mainFile))return;
+    // Do not cancel a build already in progress. Its completion schedules
+    // the most recent revision if the submitted snapshot was superseded.
+    if(!S.compiling)compile(false,true,true);
+  },1000);
 }
 function paperChanged(activity){
   if(!activity||!(activity.changed>paperRevision))return false;
   paperRevision=activity.changed;
   scheduleSymbolRefresh();
-  showPaperNotice();
-  if(S.autoCompile&&treeWritable())scheduleBuild();
+  paperPending=true;
+  paperNotice.hidden=true;
+  queuePaperBuild();
   return true;
 }
 function paperPreview(preview,loaded=false){
-  if(!preview||paperNotice.hidden||!paperRevision||!(preview.started>=paperRevision))return false;
+  if(!preview||!paperPending||!paperRevision||!(preview.started>=paperRevision))return false;
   const full=S.mainFile.replace(/\.tex$/i,'.pdf');
   const path=compileOption('draft')&&!S.useDocker?'build/draft/'+full:full;
   if(preview.path!==path)return false;
-  if(loaded)paperNotice.hidden=true;
+  if(loaded){
+    paperPending=false;
+    clearTimeout(paperTimer);
+    paperNotice.hidden=true;
+  }
   return true;
 }
 function fileStamp(path,nodes=S.fileTree){
@@ -2808,6 +2821,8 @@ function fileStamp(path,nodes=S.fileTree){
 }
 function leaveProject(){
   paperRevision=0;
+  paperPending=false;
+  clearTimeout(paperTimer);
   paperNotice.hidden=true;
   // Dispose sidebar requests and save drafts while the old project is still active.
   team.closePanel();
@@ -2965,23 +2980,14 @@ async function openProject(name) {
   const pdfName = draft ? "build/draft/" + fullName : fullName;
   const stem=pdfName.slice(0,-4);
   const hasMap=S.files.includes(stem+'.synctex.gz')||S.files.includes(stem+'.synctex');
-  const imported=config.paperActivity?.imported;
   const canBuild=S.files.includes(S.mainFile)&&treeWritable();
-  const importKey=JSON.stringify(['paper-import',accountRoot.workspace,name,imported]);
-  let firstBuild=canBuild&&imported&&!team.room()&&fileStamp(stem+'.log')<imported;
-  if(firstBuild){
-    try{
-      firstBuild=!localStorage.getItem(importKey);
-      localStorage.setItem(importKey,'1');
-    }catch{}
-  }
-  if(canBuild){
-    if(paperRevision>fileStamp(pdfName))showPaperNotice();
-    else if(S.files.includes(pdfName)&&!hasMap)showPaperNotice(true);
-  }
-  if ((dashboard.takeImport(name)||firstBuild||(paperRevision&&!paperNotice.hidden&&S.autoCompile)) && canBuild) {
-    if(!S.compiling)compile(false,true);
+  // Only an authenticated editor can start TeX. A write while all tabs
+  // were closed is picked up here, independently of typing preferences.
+  const stale=paperRevision>fileStamp(pdfName);
+  if ((dashboard.takeImport(name)||stale) && canBuild) {
+    if(!S.compiling)compile(false,true,stale);
   } else if (S.files.includes(pdfName)) {
+    if(!hasMap)showMissingMap();
     loadPDF(`/api/projects/${enc(name)}/output/${pdfName.split("/").map(enc).join("/")}`);
   } else if (draft && S.autoCompile && S.files.includes(S.mainFile)) {
     if(!S.compiling)compile();
@@ -3865,6 +3871,7 @@ async function finishCompileUI(status,preview) {
   updateMode();
   const epoch=projectEpoch;
   if(S.manualBuild && status!=="cancelled")setTimeout(()=>{if(epoch===projectEpoch&&!S.compiling)compile()},0);
+  else if (paperPending && status!=='detached') queuePaperBuild();
   else if (S.pendingBuild && status !== "cancelled") scheduleBuild();
   S.manualBuild=false;
   S.pendingBuild = false;
@@ -3943,7 +3950,7 @@ async function cancelBuild(job){
     if(job===activeCompile)showToast(currentLang==='zh'?'无法确认编译已停止，请重试。':'Could not confirm cancellation. Please retry.','warn');
   }
 }
-async function compile(scratch=false, onOpen=false) {
+async function compile(scratch=false, onOpen=false, fromPaper=false) {
   if(['view','review'].includes(team.room()?.access))return;
   if(S.compiling)return cancelBuild(activeCompile);
   compileSerial++;
@@ -3962,7 +3969,7 @@ async function compile(scratch=false, onOpen=false) {
     do {
       while(configPending.size&&!job.cancel&&epoch===projectEpoch)await configQueue;
       if(job.cancel||epoch!==projectEpoch)break;
-      if(S.modified.size)await saveDirtyTabs();
+      if(!fromPaper&&S.modified.size)await saveDirtyTabs();
     } while(configPending.size&&!job.cancel&&epoch===projectEpoch);
     if(epoch!==projectEpoch)return;
     if(job.cancel){
@@ -3979,10 +3986,19 @@ async function compile(scratch=false, onOpen=false) {
     // Keep the last completed report visible until its replacement is ready.
     const raw=document.getElementById('log-content');
     const live=!raw.childElementCount && !document.querySelector('#pdf-toolbar .issue-count:not([hidden])');
+    if(fromPaper&&!treeWritable()){
+      S.compiling=false;
+      document.dispatchEvent(new Event('compile-state'));
+      finishCompileUI('detached');
+      return;
+    }
     const buildRevision=paperRevision;
+    paperPending=false;
+    clearTimeout(paperTimer);
     const current=()=>epoch===projectEpoch && project===S.projectName && main===S.mainFile;
     setStatus(t("compiling"));
     const body = { engine, main_file: S.mainFile, use_docker: S.useDocker };
+    if(fromPaper&&buildRevision)body.paper_revision=buildRevision;
     if (S.useDocker) body.docker_image = S.dockerImage;
     else Object.assign(body,{scratch:scratch===true,draft:compileOption('draft'),validate:compileOption('validate'),halt:compileOption('halt')});
 
