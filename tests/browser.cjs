@@ -416,6 +416,7 @@ Another line in the right column.
       console.log('PASS PDF search cancellation and reindex after refresh');
     }
     {
+      await page.locator("#btn-compile:not(.compiling)").waitFor();
       const original=await page.locator('#pdf-container canvas').first().elementHandle();
       const url=await page.evaluate(()=>performance.getEntriesByType('resource')
         .filter(e=>e.name.includes('/output/')&&e.name.includes('.pdf?')).at(-1)?.name);

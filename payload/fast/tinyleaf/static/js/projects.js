@@ -12,7 +12,7 @@ import {fileDialog} from './add-files.js?v=dialog27';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
-import {messages,artifacts,renderMessages,fillOutputs} from './compile-output.js?v=outputs3';
+import {messages,artifacts,renderMessages,fillOutputs,resolveLogPath} from './compile-output.js?v=outputs4';
 import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke2';
 const accountRoot=document.documentElement.dataset;
 import {bindWorkspace,workspaceFetch} from './workspace-request.js?v=1';
@@ -4741,18 +4741,6 @@ function clearLog() {
 }
 
 /**
- * Normalize a path from the compile log to a project-relative path.
- * Strips leading `./` and `/workspace/` prefixes produced by Docker builds.
- * @param {string} rawPath - Path as it appears in the log.
- * @returns {string} Normalized relative path.
- */
-function normalizeLogPath(rawPath) {
-  if (rawPath.startsWith("/workspace/")) return rawPath.slice("/workspace/".length);
-  if (rawPath.startsWith("./")) return rawPath.slice(2);
-  return rawPath;
-}
-
-/**
  * Build an HTML string for a log line, turning recognized `filename:line:`
  * references into clickable `.log-link` spans. Non-matching text is HTML-escaped
  * so that characters like `<`, `>`, `&` render safely.
@@ -4775,9 +4763,9 @@ function buildLogLineHTML(line) {
   let match;
   while ((match = re.exec(line)) !== null) {
     const [full, rawPath, lineStr] = match;
-    const normalizedPath = normalizeLogPath(rawPath);
+    const normalizedPath = resolveLogPath(rawPath, S.mainFile, S.files);
     // Only linkify if the file is known in the current project
-    if (S.files && S.files.includes(normalizedPath)) {
+    if (normalizedPath) {
       // Escape and append the text segment before this match
       result += escapeHtml(line.slice(lastIndex, match.index));
       // Build the clickable span; store normalized path and line number as data attrs

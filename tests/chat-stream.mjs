@@ -182,3 +182,36 @@ for (const native of [true, false]) {
     } finally { clearTimeout(timer); }
   }
 }
+
+// The final response may serialize an already completed function in a
+// different property order. Review it once, retaining distinct call IDs.
+{
+  const one = { type: 'function_call', call_id: 'one', name: 'shell', arguments: 'pwd' };
+  const other = { ...one, call_id: 'two' };
+  const final = { name: 'shell', arguments: 'pwd', type: 'function_call', call_id: 'one' };
+  let seen;
+  await readEvents(stream([
+    { type: 'response.output_item.done', output_index: 0, item: one },
+    { type: 'response.completed', response: { output: [final, other] } },
+  ]), true, () => {}, tr, requests => { seen = requests; });
+  assert.equal(seen.length, 2);
+}
+
+// A proxy may deliver a final event and a trailing frame in one read.
+// The visible answer and CLI transcript must end at the same boundary
+// regardless of chunking or UTF-8 splits.
+for(const ending of ['\n\n','\r\n\r\n']){
+  const frame=e=>'data: '+JSON.stringify(e)+ending;
+  const wire=frame({type:'response.output_text.delta',delta:'正文'})+
+    frame({type:'response.completed',response:{output:[]}});
+  const bytes=new TextEncoder().encode(wire+frame({type:'response.output_text.delta',delta:'unexpected'}));
+  for(const split of [1,bytes.indexOf(0xe6)+1,bytes.length-1,bytes.length]){
+    const result=[];
+    const res=new Response(new ReadableStream({start(c){
+      c.enqueue(bytes.slice(0,split));c.enqueue(bytes.slice(split));c.close();
+    }}),{headers:{'content-type':'text/event-stream'}});
+    const raw=await readEvents(res,true,t=>result.push(t),tr);
+    assert.deepEqual(result,['正文']);
+    assert.equal(raw,wire);
+  }
+}

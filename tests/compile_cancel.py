@@ -1,12 +1,13 @@
 """Cancel a disposable compile while a child is being launched."""
 import asyncio
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'payload/fast/tinyleaf'))
-import compiler
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'payload/fast'))
+from tinyleaf import compiler
 
 
 async def check(root, validate):
@@ -203,3 +204,37 @@ for fail_move in (False, True):
     with TemporaryDirectory() as root:
         asyncio.run(incomplete_scratch(root, fail_move))
 print('PASS incomplete clean builds and failed publication preserve the previous source map')
+
+async def nested_variants(root):
+    project = Path(root)
+    folder = project / 'paper files' / 'src'
+    folder.mkdir(parents=True)
+    main = folder / 'paper.tex'
+    main.write_text(r'\documentclass{article}\begin{document}\input{chapter}\end{document}')
+    (folder / 'chapter.tex').write_text('Nested test.\n\nAnother line.\n\n')
+    name = main.relative_to(project)
+    from tinyleaf import handlers
+    (project/'.tinyleaf.json').write_text(json.dumps({'main_file': str(name)}))
+    for options in ({'draft'}, {'scratch'}, {'draft', 'scratch'}):
+        job = compiler.CompileJob('nested', root, str(name), 'latexmk', False, '')
+        job.texlive, job.options = 'System', options
+        await compiler._run_compile(job)
+        variant = 'draft' if 'draft' in options else 'scratch'
+        output = Path('build', variant, name)
+        assert job.status == 'success', job.log_lines[-5:]
+        assert job.pdf_path == str(output.with_suffix('.pdf'))
+        for suffix in ('.pdf', '.synctex.gz', '.log'):
+            assert (project / output.with_suffix(suffix)).stat().st_size > 0
+            assert not main.with_suffix(suffix).exists()
+        chapter = str(name.with_name('chapter.tex'))
+        args = {'variant': [variant], 'file': [chapter], 'line': ['3']}
+        config = {'use_docker': False}
+        with patch.object(handlers, '_get_project_dir', return_value=root):
+            point = handlers.handle_synctex_forward(args, config, 'Welcome')
+            args.update({k: [str(v)] for k, v in point.items()})
+            target = handlers.handle_synctex_query(args, config, 'Welcome')
+            assert target['file'] == chapter and target['line'] == 3, target
+
+with TemporaryDirectory() as root:
+    asyncio.run(nested_variants(root))
+print('PASS nested main files build isolated drafts and clean PDF/SyncTeX pairs')

@@ -1,4 +1,5 @@
 """Check restart and directory replacement against disposable workspace state."""
+import asyncio
 import importlib
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 import accounts
 import collaboration
 import registration
+import reader_build
 import viewer
 from tinyleaf import handlers, server
 
@@ -119,3 +121,115 @@ with TemporaryDirectory() as tmp:
     finally:
         os.close(fd)
 print('PASS viewer and editor agree on main document and honor explicit viewer selection')
+
+# A replacement can preserve mtime and size (for example a restored source).
+with TemporaryDirectory() as tmp:
+    path = Path(tmp)
+    info = path.stat()
+    row = dict(device=info.st_dev, inode=info.st_ino)
+    main = path / 'main.tex'
+    main.write_text('Before')
+    original = main.stat()
+    before = reader_build.snapshot(row, path)[0]
+    assert reader_build.snapshot(row, path)[0] == before
+    other = path / '.restored'
+    other.write_text('After!')
+    os.utime(other, ns=(original.st_atime_ns, original.st_mtime_ns))
+    other.replace(main)
+    assert main.stat().st_size == original.st_size and main.stat().st_mtime_ns == original.st_mtime_ns
+    assert reader_build.snapshot(row, path)[0] != before, 'Stale viewer cache key'
+print('PASS viewer cache notices same-size replacements with preserved modification times')
+
+with TemporaryDirectory() as tmp, TemporaryDirectory() as dest:
+    path = Path(tmp)
+    row = dict(device=path.stat().st_dev, inode=path.stat().st_ino)
+    main = path / 'main.tex'
+    main.write_text('One')
+    read = viewer.content
+    def change_source(root, name, limit, **options):
+        data = read(root, name, limit, **options)
+        if name == 'main.tex' and not options:
+            main.write_text('Two')
+        return data
+    with patch.object(viewer, 'content', side_effect=change_source):
+        try:
+            reader_build.snapshot(row, path, Path(dest))
+        except ValueError as exc:
+            assert 'Project changed' in str(exc)
+        else:
+            raise AssertionError('Reader accepted an inconsistent copy')
+    version = reader_build.snapshot(row, path, Path(dest))[0]
+    assert version == reader_build.snapshot(row, path)[0]
+    assert (Path(dest)/'main.tex').read_text() == 'Two'
+    print('PASS concurrent changes invalidate a reader copy and retry uses current text')
+
+    row['team'] = 7
+    with patch.object(asyncio, 'to_thread', side_effect=[ValueError(), (version, {}, [])]) as capture:
+        response = asyncio.run(reader_build.request(row, path, {'op': 'version'}))
+        assert response.status_code == 200 and capture.call_count == 2
+    with patch.object(asyncio, 'to_thread', side_effect=FileNotFoundError()) as capture:
+        response = asyncio.run(reader_build.request(row, path, {'op': 'compile'}))
+        assert response.status_code == 422 and capture.call_count == 2
+    assert 7 not in reader_build.running
+print('PASS reader retries temporary source replacement once and releases the busy flag')
+
+async def during_recompile():
+    # Recompile and the previous preview refer to separate workers.
+    key = 'displayed'
+    row = {'team': 7}
+    request = dict(id=key, op='output', name='output.aux')
+    with patch.dict(reader_build.cache, {key: {'team': 7}}):
+        reader_build.running.add(7)
+        try:
+            with patch.object(asyncio, 'to_thread', return_value=b'report'):
+                assert (await reader_build.request(row, None, request)).status_code == 200
+                assert (await reader_build.request({'team': 8}, None, request)).status_code == 410
+                assert (await reader_build.request(row, None, {'op':'compile'})).status_code == 429
+                assert 7 in reader_build.running
+        finally:
+            reader_build.running.discard(7)
+asyncio.run(during_recompile())
+print('PASS cached output remains available during a new build and is scoped to its team')
+
+async def overlapping_reads():
+    key = 'overlap'
+    row = {'team': 7}
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    async def blocked_output(*args):
+        entered.set()
+        await release.wait()
+        return b'report'
+    async def read():
+        return await reader_build.request(row, None, dict(id=key, op='output', name='output.aux'))
+    with patch.dict(reader_build.cache, {key: {'team': 7}}), patch.object(asyncio, 'to_thread', blocked_output):
+        first = asyncio.create_task(read())
+        await entered.wait()
+        second = asyncio.create_task(read())
+        await asyncio.sleep(0)
+        try:
+            assert not second.done(), 'Second viewer of same cached PDF was blocked'
+            assert (await read()).status_code == 429
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            await reader_build.discard(key)
+            assert key in reader_build.cache and key in reader_build.reading
+        finally:
+            release.set()
+            await asyncio.gather(first, second, return_exceptions=True)
+        assert second.result().status_code == 200 and key not in reader_build.reading
+asyncio.run(overlapping_reads())
+print('PASS concurrent cached readers share a PDF and cancellation does not evict it early')
+
+async def long_viewer_log():
+    from unittest.mock import Mock
+    import aiohttp
+    stream = aiohttp.StreamReader(Mock(), 65536)
+    message = '\\' * 65536
+    for event, data in [('log', dict(line=message)), ('done', dict(status='success', pdf_url='main.pdf'))]:
+        stream.feed_data(handlers._sse_frame(data, event).encode())
+    stream.feed_eof()
+    lines, result = await reader_build.compile_result(stream)
+    assert lines == [message[:500]] and result['pdf_url'] == 'main.pdf'
+asyncio.run(long_viewer_log())
+print('PASS long escaped compiler log lines do not hide the final viewer PDF')

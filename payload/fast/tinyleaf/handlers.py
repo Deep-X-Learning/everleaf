@@ -895,7 +895,7 @@ def _find_synctex_file(project_dir, query_params):
     base = os.path.splitext(main_file)[0]
     variant = query_params.get("variant", [""])[0]
     if variant in ("draft", "scratch", "draft-body", "scratch-body"):
-        base = "build/" + variant + "/" + os.path.basename(base)
+        base = "build/" + variant + "/" + base
     synctex_gz = os.path.join(project_dir, base + ".synctex.gz")
     synctex_plain = os.path.join(project_dir, base + ".synctex")
 

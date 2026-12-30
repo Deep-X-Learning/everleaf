@@ -429,18 +429,25 @@ async def _run_locked(job: CompileJob):
         if opts and job.use_docker:
             raise ValueError("Extended compilation options require the local compiler.")
         if "draft" in opts or "scratch" in opts:
-            if os.path.basename(job.main_file) != job.main_file:
-                raise ValueError("Choose a root-level main document for draft or clean builds.")
+            root = Path(job.project_dir).resolve()
+            main = Path(job.main_file)
+            if main.is_absolute() or '..' in main.parts:
+                raise ValueError("Invalid main document path")
+            source_dir = (root / main.parent).resolve()
+            source_dir.relative_to(root)
             variant = "draft" if "draft" in opts else "scratch"
             pretex = r"\PassOptionsToPackage{draft}{graphicx}" if "draft" in opts else ""
             if job.engine == "body":
                 variant += "-body"
 
-            folder = "build/" + variant
-            os.makedirs(os.path.join(job.project_dir,folder), exist_ok=True)
+            # latexmk -cd interprets -outdir from the main document's folder.
+            # Mirror its project-relative path so same-named papers stay separate.
+            destination = root / "build" / variant / main.parent
+            destination.resolve().relative_to(root)
+            destination.mkdir(parents=True, exist_ok=True)
             if "scratch" in opts:
-                temporary = tempfile.TemporaryDirectory(dir=os.path.join(job.project_dir,"build"))
-                folder = os.path.relpath(temporary.name, job.project_dir)
+                temporary = tempfile.TemporaryDirectory(dir=root / "build")
+            folder = os.path.relpath(temporary.name if temporary else destination, source_dir)
             cmd = _build_latexmk_args(job.engine, job.main_file)
             cmd.insert(-1, "-outdir="+folder)
             if pretex:
@@ -538,7 +545,7 @@ async def _run_locked(job: CompileJob):
         if temporary and last_rc == 0:
             # A missing PDF or failed final rename must not leave a new
             # SyncTeX map paired with an older, still displayed document.
-            outputs = [Path(temporary.name, base + ext) for ext in (".log", ".synctex.gz", ".pdf")]
+            outputs = [Path(temporary.name, main.stem + ext) for ext in (".log", ".synctex.gz", ".pdf")]
             if any(p.is_symlink() or not _pdf_stamp(p) for p in outputs):
                 raise ValueError("Incomplete clean build output")
             if previous_pdf:
@@ -547,7 +554,7 @@ async def _run_locked(job: CompileJob):
                 if job.is_cancelled:
                     return
             for path in outputs:
-                os.replace(path, Path(job.project_dir, "build", variant, path.name))
+                os.replace(path, destination / path.name)
         current_pdf = _pdf_stamp(pdf_full)
         if last_rc == 0 and current_pdf:
             job.finish("success", pdf_path=pdf_name)

@@ -68,3 +68,45 @@ const blank = await run('write a draft', true, async (_, agent) => {
   };
 });
 assert.equal(blank.edits[0].replacement, 'Draft');
+
+// latexmk -cd resolves ordinary inputs from the main document's directory.
+// A root-level draft with the same name must not displace a chapter.
+docs.clear();
+docs.set('chapter.tex', '\\section{Introduction} Wrong old draft');
+docs.set('src/chapter.tex', '\\section{Introduction} Current paper');
+docs.set('src/other.LTX', '\\section{Introduction} Current paper');
+docs.set('src/with spaces.tex', '\\section{Introduction} Current paper');
+for (const [command, file] of [
+  ['\\input{chapter}', 'src/chapter.tex'],
+  ['\\input chapter.tex\n', 'src/chapter.tex'],
+  ['\\input{other.LTX}', 'src/other.LTX'],
+  ['\\input{"with spaces.tex"}', 'src/with spaces.tex'],
+]) {
+  docs.set('src/main.tex', command);
+  await run('看看引言', true, ({attachments}) => {
+    assert.equal(attachments[0]?.path, file);
+    assert.match(attachments[0].text, /Current paper/);
+    return { reply: 'OK' };
+  });
+}
+console.log('PASS nested TeX inputs use main document directory, case and spaces');
+
+docs.clear();
+docs.set('src/main.tex',Array.from({length:21},(_,i)=>'Result '+(i+1)).join('\n'));
+docs.set('src/appendix.tex','Result 22');
+await run('list the results',true,async (_,agent)=>{
+  const search=async (page={})=>agent.execute('search_project',{
+    query:'result',offset:page.nextFileOffset,line:page.nextLine,
+  });
+  const first=await search();
+  assert.equal(first.nextFileOffset,0);
+  assert.equal(first.nextLine,11);
+  const second=await search(first);
+  const last=await search(second);
+  const all=[...first.hits,...second.hits,...last.hits];
+  assert.deepEqual(all.map(h=>h.text),Array.from({length:22},(_,i)=>'Result '+(i+1)));
+  assert.equal(all.at(-1).line,1);
+  assert.equal(last.nextFileOffset,undefined);
+  return {reply:'OK'};
+});
+console.log('PASS project search resumes at the next line and continues into later files');

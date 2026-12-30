@@ -119,6 +119,7 @@ export function webProvider(id){
  }
  async function stream(record,signal,tr,payload,native,beta,onText,approve,onCache,scope,authorize){
   const send=body=>call(record.token,signal,tr,body,native,beta,onText,approve,onCache,scope);
+  const rollback=claude?onText?.checkpoint?.():null;
   try{return await send(payload)}
   catch(error){
    // Retry the model request only. No tool from the discarded stream has run.
@@ -128,6 +129,7 @@ export function webProvider(id){
    await authorize();
    signal.throwIfAborted();
    if(current!==record)throw Error(tr('Connection changed','连接已改变'));
+   rollback?.();
    return send({...payload,max_tokens:32768});
   }
  }

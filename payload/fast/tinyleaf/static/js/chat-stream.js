@@ -65,7 +65,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
     break;
    case 'message_delta':Object.assign(result,e.delta);result.usage={...result.usage,...e.usage};break;
    case 'message_stop':complete=true;break;
-   case 'error':case 'response.failed':case 'response.incomplete':throw failed();
+   case 'error':case 'response.failed':case 'response.cancelled':case 'response.incomplete':throw failed();
   }
  }
  try{
@@ -74,12 +74,16 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    const chunk=decoder.decode(value,{stream:!done});
    if(native)raw+=chunk;
    pending+=chunk;
-   const frames=pending.split(/\r?\n\r?\n/);
-   pending=frames.pop();
-   for(const frame of frames)event(frame);
-   if(done){if(pending)event(pending);break}
-   // A complete terminal frame ends this turn even on a persistent socket.
-   // Never forward the beginning of an unfinished trailing frame to the CLI.
+   // Stop at the terminal frame even when another event is coalesced
+   // into this read. Preserve the original delimiters in the CLI transcript.
+   let consumed=0;
+   for(const boundary of pending.matchAll(/\r?\n\r?\n/g)){
+    event(pending.slice(consumed,boundary.index));
+    consumed=boundary.index+boundary[0].length;
+    if(complete)break;
+   }
+   pending=pending.slice(consumed);
+   if(done){if(pending&&!complete)event(pending);break}
    if(complete){
     if(native&&pending)raw=raw.slice(0,-pending.length);
     reader.cancel().catch(()=>{});
@@ -90,7 +94,18 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   validate(result);
   args.forEach((json,i)=>{if(json)blocks[i].input=JSON.parse(json)});
   onUsage?.(result?.usage);
-  if(native)await review(result.content||[...new Map([...output,...(result.output||[])].filter(Boolean).map(item=>[JSON.stringify(item),item])).values()]);
+  if(native){
+   // Codex reports the same call in item.done and response.completed.
+   // Ignore metadata order but keep different arguments or distinct IDs.
+   const calls=new Map();
+   for(const item of [...output,...(result.output||[])]){
+    if(!item)continue;
+    const key=item.call_id&&item.name&&typeof item.arguments==='string'
+     ?[item.type,item.call_id,item.name,item.arguments]:item;
+    calls.set(JSON.stringify(key),item);
+   }
+   await review(result.content||[...calls.values()]);
+  }
   return native?raw:result;
  }catch(error){reader.cancel().catch(()=>{});throw error}
  finally{reader.releaseLock()}

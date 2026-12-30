@@ -1,4 +1,25 @@
 import {workspaceFetch} from './workspace-request.js?v=1';
+const sourceLocation=/^(.+?\.(?:tex|sty|cls|bib|bbl)):(\d+):/;
+
+// latexmk -cd reports relative paths from the main file's directory.
+// Resolve only to known project files, including parent-relative inputs.
+export function resolveLogPath(raw,main,known){
+  const absolute=raw.startsWith('/workspace/');
+  if(!absolute&&raw.startsWith('/'))return null;
+  const file=absolute?raw.slice('/workspace/'.length):raw;
+  const parts=absolute?[]:(main?.split('/').slice(0,-1)??[]);
+  for(const part of file.split('/')){
+    if(part==='..'){
+      if(!parts.length)return null;
+      parts.pop();
+    }else if(part&&part!=='.')parts.push(part);
+  }
+  const relative=parts.join('/');
+  const has=path=>Array.isArray(known)?known.includes(path):known?.has(path);
+  if(has(relative))return relative;
+  return !absolute&&has(raw)?raw:null;
+}
+
 export function messages(lines,main,files){
   const latest=lines.reduce((start,s,i)=>/^This is (pdfTeX|Lua|XeTeX)/.test(s)?i:start,0);
   const found=new Map(), known=new Set(files);
@@ -6,7 +27,7 @@ export function messages(lines,main,files){
     let text=lines[i].trim();
     const bib=/^Warning--|^BibTeX:|^I couldn't open database file/.test(text);
     if(i<latest&&!bib)continue;
-    const location=text.match(/^(?:\.\/|\/workspace\/)?(.+?\.(?:tex|sty|cls|bib|bbl)):(\d+):/);
+    const location=text.match(sourceLocation);
     const kind=/^(Overfull|Underfull)|^(?:LaTeX|Package|Class).* Info:/.test(text)?'info':
       /^(?:LaTeX|Package|Class|pdfTeX|Font|Module).*Warning:|^Warning[: ]|^BibTeX:|^Warning--/i.test(text)?'warning':
       location||/^!|^.*(?:LaTeX|Package .+) Error:|^Compilation failed|^Internal error|^fatal|^I couldn't open database file/i.test(text)?'error':null;
@@ -16,13 +37,14 @@ export function messages(lines,main,files){
       text=text.replace(/^Warning--/,'BibTeX: ');
       while(i-start<12&&lines[i+1]&&!/[.]$/.test(text)&&!bib){
         const next=lines[i+1];
+        if(sourceLocation.test(next.trim()))break;
         if(/^\([\w.-]+\)\s+/.test(next))text+=' '+next.replace(/^\([\w.-]+\)\s+/,'');
         else if(lines[i].length>=79&&next.trim()&&!/^(?:!|Package |LaTeX |Warning|Overfull|Underfull)/.test(next))text+=next;
         else break;
         i++;
       }
     }
-    const file=location?.[1]||main;
+    const file=location?resolveLogPath(location[1],main,known):main;
     const line=Number(location?.[2]||text.match(/(?:on (?:input )?line|at lines?)\s+(\d+)/i)?.[1]);
     found.set(text,{text,kind,file:line&&known.has(file)?file:null,line,detail:lines.slice(start,i+(kind==='error'?5:1))});
   }
@@ -34,13 +56,14 @@ export function artifacts(tree,pdf,main){
   const encoded=pdf?.match(/^\/api\/projects\/[^/]+\/output\/([^?#]+)/)?.[1];
   const base=(encoded?decodeURIComponent(encoded):main||'').replace(/\.(pdf|tex)$/i,'');
   const dir=base.slice(0,base.lastIndexOf('/')+1),name=base.slice(dir.length);
+  const useWork=dir==='build/tinyleaf/'||dir==='build/draft-body/';
   const entries=new Map();
   function scan(nodes){
     for(const {path,children} of nodes){
       if(children){scan(children);continue}
       const local=path.slice(dir.length);
       if(!path.startsWith(dir))continue;
-      const leaf=local.replace(/^work\//,'');
+      const leaf=useWork?local.replace(/^work\//,''):local;
       if(leaf.includes('/')||leaf.includes('\\'))continue;
       if((leaf.startsWith(name+'.')&&/^(aux|bbl|blg|bcf|chktex|log|out|pdfxref|stderr|stdout|synctex\.gz|toc|lof|lot|run\.xml|fls|fdb_latexmk|nav|snm|vrb)$/.test(leaf.slice(name.length+1)))||leaf==='comment.cut'){
         if(!entries.has(leaf)||local.startsWith('work/'))entries.set(leaf,path);

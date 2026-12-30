@@ -926,6 +926,13 @@ export function codeExtensions({team,S,tr,body,openFile,saveCurrentFile,canEdit,
     }
     let stopThinking;
     if(id==='claude'){
+     onText.checkpoint=()=>{
+      const before=partial;
+      return ()=>{
+       if(signal.aborted||!valid())return;
+       clearTimeout(timer);partial=before;flush();
+      };
+     };
      onText.onContinue=()=>{progress.textContent=tr('Output limit reached. Continuing…','达到单次输出上限，正在续写…')};
      onText.onThoughtStart=start=>{
       if(signal.aborted||!valid())return;

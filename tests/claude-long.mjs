@@ -83,14 +83,20 @@ await assert.rejects(
   /revoked/,
 );
 const edit = { ...tool, name: 'Edit' };
-queue.push(['', 'max_tokens', edit], ['', 'tool_use', edit]);
+queue.push(['first attempt', 'max_tokens', edit], ['retry', 'tool_use', edit]);
+let visible = 'previous turn: ';
+const write = (text) => { visible += text; };
+write.checkpoint = () => {
+  const before = visible;
+  return () => { visible = before; };
+};
 let reviewed = 0;
 const wire = await provider.relay(
   'claude-sonnet-4-6',
   { payload: { stream: true, messages: [], max_tokens: 8192 } },
   controller.signal,
   (x) => x,
-  () => {},
+  write,
   (reqs) => {
     reviewed++;
     assert.deepEqual(reqs, [{ name: 'Edit', input: { path: 'main.tex' } }]);
@@ -103,6 +109,7 @@ const wire = await provider.relay(
 );
 assert.match(wire, /tool_use/);
 assert.equal(reviewed, 1);
+assert.equal(visible, 'previous turn: retry');
 assert.equal(calls.at(-1).max_tokens, 32768);
 controller.abort();
 await assert.rejects(chat(), /abort/i);
