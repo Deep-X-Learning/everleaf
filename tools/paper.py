@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Everleaf paper client for agents. Python 3.10+, standard library only."""
 import argparse
+import hashlib
 import http.client
 import io
 import json
@@ -8,11 +9,28 @@ import os
 from pathlib import Path
 import ssl
 import sys
+import tempfile
 from urllib.parse import urlencode, urlsplit
 import zipfile
 
 
-def checked_result(response, operation, project, path):
+def response_bytes(response, limit):
+    # HTTPResponse.read(n) may return a short body without raising IncompleteRead.
+    size = response.getheader('Content-Length')
+    raw = response.read(limit + 1)
+    if len(raw) > limit or (size is not None and size.strip() != str(len(raw))):
+        sys.exit('Unexpected response size. Verify the result before retrying.')
+    return raw
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        sys.exit('Ambiguous response. Verify the result before retrying.')
+    return result
+
+
+def checked_result(response, operation, project, path, base_version=None):
     """Fail closed if a proxy returns an unrelated JSON document with HTTP 200."""
     creating = operation in ('import', 'create')
     if response.status not in (200, 201):
@@ -23,12 +41,16 @@ def checked_result(response, operation, project, path):
                    409: conflict, 413: 'File too large.',
                    503: 'Workspace unavailable. Verify the result before retrying.'}
         sys.exit(f"HTTP {response.status}. {message.get(response.status, 'Paper request failed.')}")
+    if operation == 'download' and response.status == 200 and response.getheader('Content-Type','').split(';')[0].strip().lower() == 'application/octet-stream':
+        limit = 25 * 1024**2
+        raw = response_bytes(response, limit)
+        if hashlib.sha256(raw).hexdigest() != response.getheader('X-Content-SHA256'):
+            sys.exit('Download size or checksum mismatch. Local file unchanged.')
+        return raw
     if (response.status == (201 if creating else 200)
             and response.getheader('Content-Type', '').split(';')[0].strip().lower() == 'application/json'):
-        raw = response.read(8_000_001)
-        if len(raw) > 8_000_000:
-            sys.exit('Unexpected response size. Verify the result before retrying.')
-        result = json.loads(raw)
+        raw = response_bytes(response, 8_000_000)
+        result = json.loads(raw, object_pairs_hook=unique_fields)
         if isinstance(result, dict) and 'error' not in result:
             if operation == 'import' and result.get('project') == project:
                 imported = {'project': project}
@@ -43,18 +65,23 @@ def checked_result(response, operation, project, path):
                 if operation == 'read' and isinstance(result.get('content'), str):
                     return {'content': result['content'], 'version': version}
                 if operation == 'update' and isinstance(result.get('changed'), bool):
+                    if base_version is not None and result['changed'] != (version != base_version):
+                        sys.exit('Inconsistent update version. Read the file before retrying.')
                     return {'version': version, 'changed': result['changed']}
     sys.exit('Unexpected server response. Verify the result before retrying.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['import', 'read', 'create', 'update'])
+    parser.add_argument('operation', choices=['import', 'read', 'create', 'update', 'download'])
     parser.add_argument('project', help='Owned project name')
     parser.add_argument('path', help='Local ZIP or .tex for import, otherwise project-relative file')
     parser.add_argument('--from-file', type=Path, help='Local UTF-8 content for create/update')
     parser.add_argument('--version', help='Version returned by read, required for update')
+    parser.add_argument('--output', type=Path, help='Local figure destination, replaced after verification')
     args = parser.parse_args()
+    if bool(args.output) != (args.operation == 'download'):
+        parser.error('Use --output only and always with download.')
     url = urlsplit(os.environ.get('EVERLEAF_URL', ''))
     key = os.environ.get('EVERLEAF_API_KEY', '')
     if (url.scheme != 'https' or not url.hostname or url.username is not None
@@ -68,26 +95,28 @@ def main():
     endpoint = '/api/v1/papers/' + args.operation
     if args.operation == 'import':
         source = Path(args.path)
-        if source.stat().st_size > 25 * 1024**2:
+        if source.suffix.lower() not in ('.tex', '.zip'):
+            parser.error('Import requires a .tex or .zip file.')
+        limit = 25 * 1024**2
+        with source.open('rb') as stream:
+            body = stream.read(limit + 1)
+        if len(body) > limit:
             parser.error('Import exceeds 25 MiB.')
         if source.suffix.lower() == '.tex':
-            raw = source.read_bytes()
-            if len(raw) <= 1_000_000:
-                try:
-                    text = raw.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
-                except UnicodeDecodeError:
-                    parser.error('Convert the source to UTF-8 before importing.')
-                if '\x00' in text:
-                    parser.error('Convert the source to UTF-8 text without NUL characters.')
+            try:
+                text = body.decode('utf-8').replace('\r\n', '\n').replace('\r', '\n')
+            except UnicodeDecodeError:
+                parser.error('Convert the source to UTF-8 before importing.')
+            if '\x00' in text:
+                parser.error('Convert the source to UTF-8 text without NUL characters.')
+            if len(body) <= 1_000_000:
                 verify_path = 'main.tex'
             buf = io.BytesIO()
             with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr('main.tex', raw)
+                archive.writestr('main.tex', body)
             body = buf.getvalue()
-        elif source.suffix.lower() == '.zip':
-            body = source.read_bytes()
-        else:
-            parser.error('Import requires a .tex or .zip file.')
+            if len(body) > limit:
+                parser.error('Compressed import exceeds 25 MiB.')
         endpoint += '?' + urlencode({'name':args.project})
         mime = 'application/zip'
     else:
@@ -111,7 +140,18 @@ def main():
     try:
         conn.request('POST', endpoint, body, {'Authorization':'Bearer '+key, 'Content-Type':mime})
         response = conn.getresponse()
-        result = checked_result(response, args.operation, args.project, args.path)
+        result = checked_result(response, args.operation, args.project, args.path, args.version)
+        if args.operation == 'download':
+            with tempfile.NamedTemporaryFile(dir=args.output.parent, delete=False) as tmp:
+                try:
+                    tmp.write(result)
+                    tmp.close()
+                    os.replace(tmp.name, args.output)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+            print(json.dumps(dict(file=args.path, bytes=len(result), verified=True,
+                                  sha256=hashlib.sha256(result).hexdigest())))
+            return
         if verify_path is not None:
             # Only acknowledge the exact source now visible to another request.
             payload = json.dumps(dict(project=args.project, file=verify_path)).encode()

@@ -57,19 +57,56 @@ export function navigation(root, forward, inverse) {
 export function clickedText(event){
   const span=event?.target.closest('.pdf-text-layer span')
   if(!span)return ''
-  const selection=window.getSelection()
-  if(event.type==='dblclick'&&span.contains(selection?.anchorNode)&&span.contains(selection?.focusNode)){
-    const word=selection.toString().trim()
-    if(word.length>=3)return word
+  const run=span.textContent
+  // A selection may still belong to a previous click. Resolve the point
+  // directly, including for Ctrl-click and one-character selections.
+  const {clientX:x,clientY:y}=event
+  const caret=document.caretPositionFromPoint?.(x,y)
+  const range=caret?null:document.caretRangeFromPoint?.(x,y)
+  const node=caret?.offsetNode??range?.startContainer
+  if(node?.nodeType===3&&node===span.firstChild&&run.length<=1000){
+    const offset=caret?.offset??range.startOffset
+    const words=Array.from(run.matchAll(/\p{Script=Han}|[\p{L}\p{M}\p{N}]+/gu))
+    const index=words.findIndex(w=>w.index<=offset&&offset<=w.index+w[0].length)
+    if(index>=0)return {run,offset:words[index].index,word:words[index][0]}
   }
-  return span.textContent.trim()
+  return run.trim()
 }
 
-// SyncTeX can map a paragraph to the following command. Only refine a
-// result when the clicked or selected text occurs exactly once nearby.
+// A single PDF line may cross TeX newlines. Use a unique phrase around
+// the click, keeping the original CodeMirror offsets even across tabs.
+function contextPosition(doc,line,{run,offset,word}){
+  const before=run.slice(0,offset).trimStart()
+  const after=run.slice(offset+word.length).trimEnd()
+  if(before.length+after.length<6||run.trim().length<12)return
+  const start=doc.line(Math.max(1,line-30)).from
+  const end=doc.line(Math.min(doc.lines,line+30)).to
+  if(end-start>100000)return
+  const source=doc.sliceString(start,end)
+  const compact=s=>s.replace(/\s+/gu,' ')
+  const phrase=compact(before+word+after)
+  const flat=compact(source)
+  const found=flat.indexOf(phrase)
+  if(found<0||found!==flat.lastIndexOf(phrase))return
+  let index=found+compact(before).length
+  for(const gap of source.matchAll(/\s+/gu)){
+    if(gap.index>=index)break
+    index+=gap[0].length-1
+  }
+  if(!source.startsWith(word,index))return
+  const target=doc.lineAt(start+index)
+  if(/(^|[^\\])%/.test(target.text.slice(0,start+index-target.from)))return
+  return start+index
+}
+
 export function sourcePosition(doc,line,text){
   line=Math.max(1,Math.min(line,doc.lines))
   const pos=doc.line(line).from
+  if(text?.run){
+    const hit=contextPosition(doc,line,text)
+    if(hit!==undefined)return hit
+    text=text.word
+  }
   if(!text||text.length<3||text.length>200)return pos
   const first=Math.max(1,line-3)
   const start=doc.line(first).from
@@ -82,6 +119,11 @@ export function sourcePosition(doc,line,text){
     if(match!==nearby.lastIndexOf(needle))return pos
     const target=lineAt(match)
     const column=match-nearby.lastIndexOf('\n',match-1)-1
+    const prefix=nearby.slice(match-column,match)
+    // A word in a comment, a command name or a longer word is weak
+    // evidence and must not override the typesetter's line.
+    if(/(^|[^\\])%/.test(prefix)||prefix.endsWith('\\'))return pos
+    if(/^[a-z0-9]+$/i.test(needle)&&(/[a-z0-9]$/i.test(prefix)||/^[a-z0-9]/i.test(nearby.slice(match+needle.length))))return pos
     if(target.text===target.text.normalize('NFKC'))return target.from+column
     // PDF ligatures can expand and combining marks can contract. Map the
     // normalized column back to a grapheme start in the original source.

@@ -731,13 +731,12 @@ def handle_upload(request, config, name):
     for part in parts:
         if not part or part == b"--\r\n" or part == b"--":
             continue
-        if b"Content-Disposition:" not in part:
-            continue
-
         header_end = part.find(b"\r\n\r\n")
         if header_end < 0:
             continue
         headers_raw = part[:header_end].decode("utf-8", errors="replace")
+        if not any(row.lower().startswith("content-disposition:") for row in headers_raw.split("\r\n")):
+            continue
         file_data = part[header_end + 4 :]
         if file_data.endswith(b"\r\n"):
             file_data = file_data[:-2]
@@ -768,6 +767,8 @@ def handle_upload(request, config, name):
             f.write(file_data)
         uploaded.append(rel_path)
 
+    if not uploaded:
+        abort(400, "No files uploaded")
     return {"uploaded": uploaded, "count": len(uploaded)}
 
 

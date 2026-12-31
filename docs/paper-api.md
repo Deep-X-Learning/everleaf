@@ -13,7 +13,7 @@ Open **Account settings → Personal API key** at `/user/settings`. Enter your c
 
 Each approved account or administrator has one active key. It expires after 90 days. Replacing or revoking it, resetting the password, disabling the account or closing the account invalidates the old key for new requests. The server stores a digest and the last eight characters. The settings page shows expiration and approximate last use, including unsuccessful operations authenticated with the key.
 
-A key can import projects and read, create or edit supported text files in **all projects you own**, including projects shared with collaborators. It cannot access projects owned by others, trashed projects, account management, compilation or deletion. Changes are visible to collaborators. Review imported source before compiling it.
+A key can import projects, download figures and read, create or edit supported text files in **all projects you own**, including projects shared with collaborators. It cannot access projects owned by others, trashed projects, account management, compilation or deletion. Changes are visible to collaborators. Review imported source before compiling it.
 
 ## 2. Configure your agent
 
@@ -58,6 +58,7 @@ Run these commands individually as needed. For updates, set `VERSION` to the `ve
 ```sh
 python3 tools/paper.py import "My paper" manuscript.zip
 python3 tools/paper.py read "My paper" main.tex
+python3 tools/paper.py download "My paper" figures/plot.png --output plot.png
 python3 tools/paper.py create "My paper" sections/method.tex --from-file method.tex
 python3 tools/paper.py update "My paper" main.tex --from-file revised.tex --version "$VERSION"
 ```
@@ -68,14 +69,19 @@ Suggested instructions for an agent
 
 > Use tools/paper.py with the configured environment. Read main.tex in My paper, revise only the introduction and save a local copy. Update using the exact version you read. If it conflicts, read the latest version and merge my change without discarding collaborators’ edits. Stop for unresolved review suggestions. Read back and compare the result. Never print the key.
 
+Use `download` for PNG, JPG/JPEG, PDF, SVG, EPS, WebP, GIF, BMP and TIF/TIFF files up to 25 MiB. The client verifies X-Content-SHA256 before replacing the local file.
+
+If the client reports an incomplete or ambiguous reply, check the saved file before retrying. The server may already have applied your change.
+
 ## 5. HTTP contract
 
-Send POST requests over HTTPS with `Authorization: Bearer <key>`. All replies are JSON. Use the current dashboard title or the original project name. If the name matches multiple projects, rename them to give each a unique title. Project URL IDs are unsupported.
+Send POST requests over HTTPS with `Authorization: Bearer <key>`. Replies are JSON except successful figure downloads. Use the current dashboard title or the original project name. If the name matches multiple projects, rename them to give each a unique title. Project URL IDs are unsupported.
 
 | Endpoint | Body | Success |
 | --- | --- | --- |
 | `/api/v1/papers/import?name=My%20paper` | Raw `application/zip`, up to 25 MiB, containing a TeX file | 201, project name and detected `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200, content and version |
+| `/api/v1/papers/download` | `{"project":"My paper","file":"figures/plot.png"}` | 200, raw binary file |
 | `/api/v1/papers/create` | Same fields plus `content` | 201, project and file |
 | `/api/v1/papers/update` | Same fields plus `content` and `version` from read | 200, version and changed flag |
 

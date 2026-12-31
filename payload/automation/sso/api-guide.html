@@ -31,7 +31,7 @@ body{background:#1b222c;color:#f4f5f6;--line:#495365;--fill:#2f3a4c;--link:#95bf
 </nav></header>
 <main>
 <h1>Paper API guide</h1>
-<p>Use an agent to upload a LaTeX paper or revise individual source files. Your key works across all projects you own, including those you share with collaborators.</p>
+<p>Use an agent to upload a LaTeX paper, download figures or revise individual source files. Your key works across all projects you own, including those you share with collaborators.</p>
 <h2>Connect your agent</h2>
 <p>Generate a <a href="/user/settings#paper-api">personal API key</a> and save it in your agent’s secret manager. Keys expire after 90 days or when you change your password.</p>
 <p>Send HTTPS <code>POST</code> requests to the following base URL with the authorization header shown below.</p>
@@ -43,10 +43,16 @@ Authorization: Bearer &lt;your-api-key&gt;</pre>
 <dl>
 <dt><code>import</code></dt><dd>Create a project with <code>import?name=My%20paper</code>. Send a raw ZIP containing a TeX file as <code>application/zip</code> (up to 25 MiB). A common outer folder is removed. Use the returned <code>main_file</code> path for the selected document.</dd>
 <dt><code>read</code></dt><dd>Send <code>project</code> and <code>file</code> to get the current text and its <code>version</code>.</dd>
+<dt><code>download</code></dt><dd>Send <code>project</code> and <code>file</code> for a figure up to 25 MiB. Save the raw bytes only on HTTP 200 and verify <code>X-Content-SHA256</code>. Supports PNG, JPG/JPEG, PDF, SVG, EPS, WebP, GIF, BMP and TIF/TIFF.</dd>
 <dt><code>create</code></dt><dd>Include <code>content</code> to add a new text file. Existing files are never overwritten.</dd>
 <dt><code>update</code></dt><dd>Send <code>project</code>, <code>file</code>, the full revised <code>content</code> and the <code>version</code> from your read.</dd>
 </dl>
-<h2>Example request</h2>
+<h2>Example requests</h2>
+<pre>POST /api/v1/papers/download
+Content-Type: application/json
+Authorization: Bearer &lt;your-api-key&gt;
+
+{"project":"My paper","file":"figures/plot.png"}</pre>
 <pre>POST /api/v1/papers/read
 Content-Type: application/json
 Authorization: Bearer &lt;your-api-key&gt;

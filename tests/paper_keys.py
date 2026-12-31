@@ -129,7 +129,7 @@ async def receipts():
             with patch.object(paper_api, 'authenticate', side_effect=auth), \
                  patch.object(paper_api, 'dispatch', AsyncMock(side_effect=replies)) as dispatch:
                 result = await paper_api.handle(req)
-            assert dispatch.await_count == len(replies)
+            assert dispatch.await_count == (1 if callable(replies) else len(replies))
             return result.status_code
 
         before = dict(content='old', version='base')
@@ -141,6 +141,19 @@ async def receipts():
         assert await run('update', [before, dict(accepted='false',version='changed')]) == 503
         assert await run('update', [before, dict(events=[],version='newer')]) == 409
         assert await run('update', [before], authorized=False) == 401
+        # A workspace can take seconds to start, during which the user may
+        # rotate the key or replace the project under the same title.
+        assert await run('read', [before], authorized=False) == 401
+        assert await run('update', [dict(content='new', version='base')], authorized=False) == 401
+        assert await run('read', [before]) == 200
+        async def replace_project(*args):
+            root = Path(tmp) / 'projects' / 'demo'
+            root.rename(root.with_name('previous'))
+            root.mkdir()
+            return before
+        assert await run('read', replace_project) == 409
+        (Path(tmp) / 'projects' / 'previous').rename(Path(tmp) / 'first')
+        assert await run('update', replace_project) == 409
         with closing(accounts.connect()) as db:
             assert not db.execute('SELECT 1 FROM paper_activity').fetchone()
 
@@ -159,3 +172,45 @@ for size in (0, 1, 4095, 4096, 4097, 8192):
         assert apply(before, [change]) == after
         assert change[:2] == [2*size, 2*size+len(old.encode('utf-16-le'))//2]
 print('PASS Unicode edits across prefix and suffix chunk boundaries')
+
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    (root / 'photo.png').write_bytes(b'\x89PNG')
+    (root / 'link.png').symlink_to('photo.png')
+    (root / 'folder').symlink_to(root)
+    with (root / 'big.pdf').open('wb') as stream:
+        stream.truncate(paper_api.MAX_FIGURE + 1)
+    for path, expected in [('link.png', 404), ('folder/photo.png', 404), ('big.pdf', 413)]:
+        try:
+            paper_api.read_figure(root, path)
+        except paper_api.HTTPException as exc:
+            assert exc.status_code == expected
+        else:
+            raise AssertionError(path)
+print('PASS figure downloads reject symbolic links and oversized files')
+
+# A collaborator can replace a whole figure folder during a download.
+from unittest.mock import patch
+import os
+with TemporaryDirectory() as directory:
+    root = Path(directory)
+    folder = root / 'figures'
+    folder.mkdir()
+    (folder / 'photo.png').write_bytes(b'old')
+    original = os.fstat
+    def swap_parent(fd):
+        before = original(fd)
+        if not (root / 'previous').exists():
+            folder.rename(root / 'previous')
+            folder.mkdir()
+            (folder / 'photo.png').write_bytes(b'new')
+        return before
+    with patch.object(os, 'fstat', swap_parent):
+        try:
+            paper_api.read_figure(root, 'figures/photo.png')
+        except paper_api.HTTPException as exc:
+            assert exc.status_code == 409
+        else:
+            raise AssertionError('Returned an outdated figure from a replaced directory')
+    assert paper_api.read_figure(root, 'figures/photo.png')[0] == b'new'
+print('PASS figure downloads detect replacement of the containing folder')

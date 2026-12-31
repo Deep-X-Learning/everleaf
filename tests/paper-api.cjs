@@ -8,6 +8,7 @@ import io, sys, zipfile
 b=io.BytesIO()
 with zipfile.ZipFile(b,'w') as z:
     z.writestr('paper/main.tex','Test 🧪')
+    z.writestr('paper/figures/图 1.png',bytes([137,80,78,71,0,255]))
 sys.stdout.buffer.write(b.getvalue())
 `]);
   const project='Agent 文稿';
@@ -294,11 +295,43 @@ sys.stdout.buffer.write(stream.getvalue())
   assert.equal(proof.compiled,false);
   assert.equal((await run('read','CLI sample','main.tex')).content,'Revised 文稿');
   console.log('PASS Python paper client imports and updates over verified HTTPS');
+  const image='figures/图 1.png',output=tmp+'/saved.png';
+  const args=['download',project,image,'--output',output];
+  const initial=Buffer.from([137,80,78,71,0,255]), replacement=Buffer.from([137,80,78,71,0,254]);
+  const readOutput=()=>require('node:fs').readFileSync(output);
+  assert.equal((await run(...args)).verified,true);
+  assert.deepEqual(readOutput(),initial);
+  const root=base+'/api/projects/'+encodeURIComponent(project);
+  const relative=image.split('/').map(encodeURIComponent).join('/');
+  assert.equal((await page.request.delete(root+'/files/'+relative,{headers:{Origin:base}})).status(),200);
+  const uploadFigure=await page.request.post(root+'/new-asset/'+relative,{
+    headers:{Origin:base,'Content-Type':'application/octet-stream'},data:replacement,
+  });
+  assert.equal(uploadFigure.status(),200);
+  assert.equal((await uploadFigure.json()).ok,true);
+  assert.equal((await run(...args)).sha256,require('node:crypto').createHash('sha256').update(replacement).digest('hex'));
+  assert.deepEqual(readOutput(),replacement);
+  const finalFigure=Buffer.from([137,80,78,71,0,253]);
+  const multipart=await page.request.post(root+'/upload',{
+    headers:{Origin:base},multipart:{target_dir:'figures',file:{name:'图 1.png',mimeType:'image/png',buffer:finalFigure}},
+  });
+  assert.deepEqual((await multipart.json()).uploaded,[image]);
+  await run(...args);
+  assert.deepEqual(readOutput(),finalFigure);
+  await assert.rejects(run('download',project,'missing.png','--output',output));
+  assert.deepEqual(readOutput(),finalFigure);
+  for(const path of ['main.tex','../image.jpg','build/test.pdf','.private/a.png']){
+    await api(token,'download',{project,file:path},400);
+  }
+  await api(null,'download',{project,file:image},401);
+  console.log('PASS same-size figure replacement, verified downloads and retained local file on failure');
   const shared=await page.request.post(base+'/account/teams/manage',{
     headers:{Origin:base},data:{name:project,direct:true,action:'link',access:'view'},
   });
   assert.equal(shared.status(),200);
   const room=await shared.json();
+  await run(...args);
+  assert.deepEqual(readOutput(),finalFigure);
   const current=await api(token,'read',file);
   await api(token,'update',{...file,version:current.version,content:'shared update'});
   const browserRead=await page.request.post(base+'/api/projects/'+room.name+'/sync',{
@@ -356,7 +389,12 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
   await api(m.token,'import?name=damaged',broken,400);
   await checkEncoding(m.token);
   await api(m.token,'read',file,404);
+  await api(m.token,'download',{project,file:image},404);
   assert.equal((await api(m.token,upload,zip,201)).main_file,'main.tex');
+  const figure=await client.post('/api/v1/papers/download',{headers:{Authorization:'Bearer '+m.token},data:{project,file:image}});
+  assert.equal(figure.status(),200);
+  assert.match(figure.headers()['cache-control'],/no-store/);
+  assert.deepEqual(await figure.body(),initial);
   const other=await api(m.token,'read',file);
   assert.equal(other.content,old.content);
   const config=await member.get('/api/projects/'+encodeURIComponent(project)+'/config');

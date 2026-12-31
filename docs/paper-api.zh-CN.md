@@ -13,7 +13,7 @@
 
 管理员和已获批准的用户每人同时可用一把密钥，有效期 90 天。更换、撤销、修改或重置密码、禁用或注销账户后，旧密钥不能再发起新请求。服务器只保存摘要及末八位用于识别。设置页显示过期时间和最近一次认证的大致时间，即使后续操作失败也可能更新。
 
-密钥可导入新项目，并读写**你拥有的所有项目**中的指定类型源码，包括你已分享的项目。其他人拥有的项目、回收站、账户管理、编译和删除不在权限范围内。协作者能看到更新。编译外部来源的论文前请先检查源码。
+密钥可导入新项目，并读写**你拥有的所有项目**中的指定类型源码、下载项目图片，包括你已分享的项目。其他人拥有的项目、回收站、账户管理、编译和删除不在权限范围内。协作者能看到更新。编译外部来源的论文前请先检查源码。
 
 ## 2. 配置 Agent
 
@@ -58,6 +58,7 @@ python3 tools/paper.py read "$project" main.tex
 ```sh
 python3 tools/paper.py import "我的论文" manuscript.zip
 python3 tools/paper.py read "我的论文" main.tex
+python3 tools/paper.py download "我的论文" figures/plot.png --output plot.png
 python3 tools/paper.py create "我的论文" sections/method.tex --from-file method.tex
 python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --version "$VERSION"
 ```
@@ -68,6 +69,10 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 
 > 用已配置的环境变量和 tools/paper.py，读取「我的论文」中的 main.tex，只润色引言，保存本地副本。用读取时拿到的版本号提交修改。如果冲突，重新读取并合并，保留协作者的修改。遇到未解决的审阅建议就暂停。提交后读回核对。不要输出密钥。
 
+使用 `download` 获取当前图片，支持 PNG、JPG/JPEG、PDF、SVG、EPS、WebP、GIF、BMP 和 TIF/TIFF，最大 25 MiB。客户端核对 X-Content-SHA256 后才会替换本地文件。
+
+如果客户端提示响应不完整或存在歧义，请先回读文件再决定是否重试。服务器可能已经保存了这次修改。
+
 ## 5. HTTP 接口
 
 通过 HTTPS 发送 POST 请求，设置请求头 `Authorization: Bearer <key>`。项目可填写项目列表中显示的名称或最初的项目名。若名称对应多个项目，请先改成唯一的名称。不支持填写网址中的项目 ID。
@@ -76,6 +81,7 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 | --- | --- | --- |
 | `/api/v1/papers/import?name=My%20paper` | `application/zip` 原始 ZIP，最大 25 MiB，须包含 TeX 文件 | 201，项目名和主文件路径 `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200，正文和版本号 |
+| `/api/v1/papers/download` | `{"project":"My paper","file":"figures/plot.png"}` | 200，原始二进制文件 |
 | `/api/v1/papers/create` | 同上，增加 `content` | 201，项目和文件名 |
 | `/api/v1/papers/update` | 同上，增加 `content` 和读取时的 `version` | 200，新版本号及是否变更 |
 

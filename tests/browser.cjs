@@ -193,6 +193,24 @@ Another line in the right column.
           return state.doc.lineAt(state.selection.main.head).number===expected;
         },line,{timeout:5000});
       }
+      // Simulate a paragraph-level SyncTeX answer on a repeated word.
+      const span=page.locator('#pdf-container .pdf-text-layer span').filter({hasText:'has some extra'}).first();
+      await span.waitFor({timeout:5000});
+      const point=await span.evaluate(el=>{
+        const range=document.createRange(),at=el.textContent.indexOf('has some extra');
+        range.setStart(el.firstChild,at);
+        range.setEnd(el.firstChild,at+3);
+        const box=range.getBoundingClientRect();
+        return [box.x+box.width/2,box.y+box.height/2];
+      });
+      await page.route('**/AutoPaper/synctex?*',route=>route.fulfill({json:{file:'paper.tex',line:9}}),{times:1});
+      await page.mouse.dblclick(...point);
+      await page.waitForFunction(async()=>{
+        const {EditorView}=await import('/vendor/cm-view.js');
+        const {state}=EditorView.findFromDOM(document.querySelector('.editor-tab-pane.active .cm-content'));
+        return state.selection.main.head===state.doc.line(4).from+state.doc.line(4).text.indexOf('has');
+      },null,{timeout:5000});
+      console.log('PASS repeated PDF word uses click context and preserves its source column');
       console.log('PASS same-page PDF double clicks across rows and columns');
       await page.waitForFunction(()=>history.state?.source?.file==='paper.tex');
       const tab=path=>page.locator('.editor-tab[data-path="'+path+'"]');

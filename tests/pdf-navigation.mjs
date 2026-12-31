@@ -23,3 +23,19 @@ test('phrase refinement handles normalized source lines and ambiguous runs',()=>
   assert.equal(sourcePosition(doc,4,'one two five-'),doc.line(2).from)
   assert.equal(sourcePosition(doc,4,'one two five six seven eight'),doc.line(4).from)
 })
+
+test('click context disambiguates repeated short words across shifted source rows',()=>{
+  const run='The first item and the second item in this study'
+  const doc=Text.of(['The first item and','    the second item in this study',...Array(12).fill('in this study')])
+  const offset=run.indexOf('in this')
+  assert.equal(sourcePosition(doc,12,{run,offset,word:'in'}),doc.line(2).from+doc.line(2).text.indexOf('in this'))
+  const repeated=Text.of([run,'anchor',run])
+  assert.equal(sourcePosition(repeated,2,{run,offset,word:'in'}),repeated.line(2).from)
+})
+
+test('weak matches in a comment, command name or substring do not redirect a jump',()=>{
+  const doc=Text.of(['% result','\\section{Title}','constraint','anchor'])
+  for(const word of ['result','section','train']){
+    assert.equal(sourcePosition(doc,4,word),doc.line(4).from)
+  }
+})

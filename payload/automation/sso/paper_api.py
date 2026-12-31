@@ -1,10 +1,14 @@
 """Personal paper API. Only the gateway sees the credential."""
 import asyncio
-from contextlib import closing
+from contextlib import closing, contextmanager
+import errno
+import hashlib
 import json
+import os
 import re
 import secrets
 import sqlite3
+import stat
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,10 +22,12 @@ import project_urls
 import preferences
 import workspaces
 from tinyleaf import live, projects, server
-from tinyleaf._vendor.httpserver import HTTPException, JSONResponse, StreamingResponse
+from tinyleaf._vendor.httpserver import HTTPException, JSONResponse, Response, StreamingResponse
 
 PREFIX = '/api/v1/papers/'
 TEXT = {'.tex', '.ltx', '.bib', '.bst', '.cls', '.sty', '.md', '.txt', '.csv', '.tikz'}
+FIGURES = {'.png', '.jpg', '.jpeg', '.pdf', '.svg', '.eps', '.webp', '.gif', '.bmp', '.tif', '.tiff'}
+MAX_FIGURE = 25 * 1024**2
 MAX_TEXT = live.PAPER_TEXT_LIMIT
 
 
@@ -214,12 +220,24 @@ def resolve_project(db, me, title, importing):
     if importing:
         if not projects.valid(title):
             raise HTTPException(400)
-        return title
+        return title, None
     if not matches and not projects.valid(title):
         raise HTTPException(400)
-    if not matches or not project_urls.editable(db, me, matches[0]):
+    identity = project_urls.editable(db, me, matches[0]) if matches else None
+    if not identity:
         raise HTTPException(404)
-    return matches[0]
+    return matches[0], identity
+
+
+def revalidate(req, me, title, resolved):
+    # Waiting for a worker or a large file must not extend a key's lifetime.
+    # The same dashboard name can refer to a replacement project by now.
+    current = authenticate(req)
+    if not current or current['id'] != me['id'] or current['state'] != me['state']:
+        raise HTTPException(401)
+    with closing(a.connect()) as db:
+        if resolve_project(db, current, title, False) != resolved:
+            raise HTTPException(409)
 
 
 def source_change(before, content):
@@ -252,6 +270,50 @@ def unique_fields(pairs):
     return fields
 
 
+def read_figure(root, file):
+    # Resolve each component under an open directory, including for shared
+    # projects. Never follow a link or read from a device or pipe.
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    parts = file.split('/')
+
+    @contextmanager
+    def open_parent():
+        parent = os.open(root, flags | os.O_DIRECTORY)
+        try:
+            for part in parts[:-1]:
+                child = os.open(part, flags | os.O_DIRECTORY, dir_fd=parent)
+                os.close(parent)
+                parent = child
+            yield parent
+        finally:
+            os.close(parent)
+
+    try:
+        with open_parent() as parent:
+            fd = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=parent)
+            with os.fdopen(fd, 'rb') as src:
+                before = os.fstat(fd)
+                if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                    raise HTTPException(404)
+                if before.st_size > MAX_FIGURE:
+                    raise HTTPException(413)
+                raw = src.read(MAX_FIGURE + 1)
+                # A renamed parent stays readable through its original descriptor.
+                # Walk from the project again to validate the current path.
+                with open_parent() as current:
+                    after = os.stat(parts[-1], dir_fd=current, follow_symlinks=False)
+                if (len(raw) != before.st_size or not os.path.samestat(before, after)
+                        or before.st_ctime_ns != after.st_ctime_ns or before.st_mtime_ns != after.st_mtime_ns):
+                    raise HTTPException(409)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError) as exc:
+        raise HTTPException(404) from exc
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise HTTPException(404) from exc
+        raise
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
 async def handle(req):
     if req.method != 'POST':
         return error(405, 'Use POST.')
@@ -275,7 +337,7 @@ async def handle(req):
             if len(names) != 1:
                 return error(400, 'Supply one project name.')
             name = names[0]
-        elif op in ('read', 'update', 'create'):
+        elif op in ('read', 'update', 'create', 'download'):
             if mime != 'application/json' or len(req.body) > 3_000_000:
                 return error(413 if len(req.body) > 3_000_000 else 415, 'Expected JSON up to 3 MB.')
             data = json.loads(req.body.decode('utf-8'), object_pairs_hook=unique_fields)
@@ -283,7 +345,8 @@ async def handle(req):
         else:
             return error(404, 'Unknown operation.')
         with closing(a.connect()) as db, db:
-            name = resolve_project(db, me, name, op == 'import')
+            resolved = resolve_project(db, me, name, op == 'import')
+            name = resolved[0]
         if op == 'import':
             receipt = await dispatch(me, name, 'import-zip', req.body, mime)
             if receipt.get('name') != name or 'error' in receipt:
@@ -298,8 +361,18 @@ async def handle(req):
         if (not isinstance(file, str) or len(file.encode()) > 1024 or not file.isprintable()
                 or '\\' in file or any(not part or part.startswith('.') or len(part.encode()) > 255
                                       for part in file.split('/'))
-                or file.split('/')[0] == 'build' or Path(file).suffix.lower() not in TEXT):
+                or file.split('/')[0] == 'build' or Path(file).suffix.lower() not in (FIGURES if op == 'download' else TEXT)):
             return error(400, 'Invalid paper source path.')
+        if op == 'download':
+            root = collaboration.source_path(me, name)
+            if not root:
+                raise HTTPException(404)
+            raw, digest = await asyncio.to_thread(read_figure, root, file)
+            revalidate(req, me, data['project'], resolved)
+            return Response(raw, content_type='application/octet-stream', headers={
+                'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment',
+                'X-Content-Type-Options': 'nosniff', 'X-Content-SHA256': digest,
+            })
         if op != 'read':
             if not isinstance(data.get('content'), str):
                 return error(400, 'Expected text content.')
@@ -321,6 +394,7 @@ async def handle(req):
             return await dispatch(me, name, 'sync', json.dumps(payload, ensure_ascii=False).encode(), mime)
 
         snapshot = await sync()
+        revalidate(req, me, data['project'], resolved)
         before, version = snapshot.get('content'), snapshot.get('version')
         if 'error' in snapshot or not isinstance(before, str) or not isinstance(version, str) or not version:
             return error(503, 'Incomplete workspace response.')
@@ -337,14 +411,6 @@ async def handle(req):
         if snapshot.get('suggestions') or snapshot.get('staleReview'):
             return error(409, 'Resolve outstanding suggestions first.')
         change = source_change(before, content)
-        # Reading can wait for worker startup. Recheck the key and title
-        # after that await, before submitting any edit to the workspace.
-        current = authenticate(req)
-        if not current or current['id'] != me['id'] or current['state'] != me['state']:
-            return error(401, 'Invalid or expired API key.')
-        with closing(a.connect()) as db, db:
-            if resolve_project(db, current, data['project'], False) != name:
-                return error(409, 'Project changed. Read again before retrying.')
         result = await sync(base=version, changes=[change], tx=secrets.token_hex(16))
         # Live sync also returns HTTP 200 for version conflicts.
         if 'events' in result or 'content' in result or result.get('accepted') is False:
@@ -357,6 +423,7 @@ async def handle(req):
     except HTTPException as exc:
         messages = {
             400: 'Invalid project, archive or file.',
+            401: 'Invalid or expired API key.',
             404: 'Owned project or file unavailable.',
             409: 'Project name is ambiguous or taken, or the file already exists or changed.',
             503: 'Workspace interrupted. Verify the result before retrying.',

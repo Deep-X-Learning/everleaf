@@ -7,7 +7,7 @@ import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
 import {readerBuild} from './reader-build.js?v=preview13'
 let viewerBuild
-import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync28'
+import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync29'
 import {fileDialog} from './add-files.js?v=dialog27';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
