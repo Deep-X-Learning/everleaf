@@ -37,7 +37,9 @@ def checked_result(response, operation, project, path, base_version=None):
         conflict = ('Name already in use or ambiguous. Verify the project and file.'
                     if creating else 'Conflict. Check the project title, review suggestions and current version.')
         message = {400: 'Check the project name, path, archive and UTF-8 encoding.',
-                   401: 'Check the key or its expiration.', 404: 'Check the project and file.',
+                   401: 'Check the key or its expiration.',
+                   403: 'Access denied. Check project permissions and ask the administrator to check proxy rules.',
+                   404: 'Check the project and file.',
                    409: conflict, 413: 'File too large.',
                    503: 'Workspace unavailable. Verify the result before retrying.'}
         sys.exit(f"HTTP {response.status}. {message.get(response.status, 'Paper request failed.')}")

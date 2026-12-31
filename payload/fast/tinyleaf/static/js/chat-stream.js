@@ -49,13 +49,20 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
  // Retain only public text for direct API replies. Native sessions use
  // their original wire transcript, and finished output items take priority.
  const answerParts=new Map();
- function completedOutput(){
-  const items=output.filter(Boolean);
-  if(native||!answerParts.size||items.some(item=>item.type==='message'&&
-     item.content?.some(part=>part.type==='output_text'&&part.text)))return items;
-  const content=[...answerParts.values()].map(text=>({type:'output_text',text}));
-  return [...items.filter(item=>item.type!=='message'||item.content?.length),
-   {type:'message',role:'assistant',content}];
+ function completedOutput(final){
+  const streamed=output.filter(Boolean);
+  const items=final?.length?final:streamed;
+  // A gateway may return just reasoning metadata or a message placeholder.
+  // Never replace an explicit answer, refusal or tool call with earlier text.
+  const placeholder=item=>item.type==='message'&&
+   (item.content??[]).every(part=>part.type==='output_text'&&!part.text);
+  if(native||items.some(item=>item.type!=='reasoning'&&!placeholder(item)))return items;
+  const messages=streamed.filter(item=>item.type==='message'&&!placeholder(item));
+  const metadata=items.filter(item=>item.type==='reasoning');
+  if(messages.length)return [...metadata,...messages];
+  if(!answerParts.size)return items;
+  const content=[...answerParts.values()].filter(Boolean).map(text=>({type:'output_text',text}));
+  return [...metadata,{type:'message',role:'assistant',content}];
  }
  function event(frame){
   const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
@@ -91,7 +98,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    }
    case 'response.completed':
     result=e.response;
-    if(!result.output?.length)result.output=completedOutput();
+    result.output=completedOutput(result.output);
     complete=true;break;
    case 'message_start':result={...e.message,content:blocks};break;
    case 'content_block_start':

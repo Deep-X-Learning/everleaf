@@ -68,6 +68,7 @@ class CompileJob:
         self.log_lines = []
         self.status = "running"  # running | success | error | cancelled
         self.pdf_path = None
+        self.pdf_stamp = None
         self.proc = None  # asyncio.subprocess.Process reference for cancellation
         self._group = False
         self._cancelled = False
@@ -87,6 +88,12 @@ class CompileJob:
     def finish(self, status, pdf_path=None):
         if self.is_done:
             return
+        if status == "success" and pdf_path:
+            try:
+                self.pdf_stamp = _pdf_stamp(Path(self.project_dir) / pdf_path)
+            except OSError:
+                # An inaccessible preview must not prevent stream completion.
+                self.pdf_stamp = None
         self.status = status
         self.pdf_path = pdf_path
         for q in self._subscribers:
@@ -129,12 +136,15 @@ class CompileJob:
         browser tabs) receive all log entries independently.
         """
         q: asyncio.Queue = asyncio.Queue()
+        # If finish() runs during replay, its sentinel follows the remaining
+        # diagnostics in this queue. Only late subscribers have no sentinel.
+        finished_at_attach = self.is_done
         self._subscribers.append(q)
         try:
             # Replay entries logged before this consumer connected
             for entry in list(self.log_lines):
                 yield entry
-            if self.is_done:
+            if finished_at_attach:
                 return
             while True:
                 entry = await q.get()
@@ -155,6 +165,15 @@ class CompileJob:
 
 # Global compile job registry (single-threaded asyncio, no lock needed)
 _jobs: dict[str, CompileJob] = {}
+_COMPLETED_HISTORY = 64
+
+
+def _trim_history():
+    # Keep recent jobs available for reconnects. Already-connected streams
+    # hold the job directly, so eviction cannot interrupt delivery.
+    finished = [key for key, job in _jobs.items() if job.is_done]
+    for key in finished[:-_COMPLETED_HISTORY]:
+        del _jobs[key]
 
 
 def get_job(compile_id):
@@ -223,9 +242,11 @@ async def start_compile(
                     (not previous.is_done or
                      (previous.status == 'success' and previous.pdf_path and
                       job.started_us - previous.started_us < 30_000_000 and
-                      _pdf_stamp(Path(project_dir) / previous.pdf_path)))):
+                      previous.pdf_stamp and
+                      _pdf_stamp(Path(project_dir) / previous.pdf_path) == previous.pdf_stamp))):
                 return previous.compile_id
             break
+    _trim_history()
     _jobs[compile_id] = job
     job._task = asyncio.create_task(_run_compile(job))
     return compile_id

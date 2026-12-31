@@ -588,10 +588,45 @@ def handle_write_file(body, config, name, file_path):
     project_dir = _get_project_dir(config, name)
     full_path = _ensure_within_project(project_dir, file_path)
 
-    content = body.get("content", "")
-    os.makedirs(os.path.dirname(full_path), exist_ok=True)
-    with open(full_path, "w", encoding="utf-8") as f:
-        f.write(content)
+    if not isinstance(body, dict) or not isinstance(body.get("content"), str):
+        abort(400, "Expected text content")
+    try:
+        content = body["content"].encode("utf-8")
+    except UnicodeEncodeError:
+        abort(400, "Invalid UTF-8 text")
+
+    # Local saves and history restores must not truncate a working file if
+    # writing or closing its replacement fails. Keep existing access bits.
+    parent = os.path.dirname(full_path)
+    os.makedirs(parent, exist_ok=True)
+    try:
+        previous = os.stat(full_path, follow_symlinks=False)
+    except FileNotFoundError:
+        previous = None
+    if previous and not stat.S_ISREG(previous.st_mode):
+        abort(400, "Expected a regular file")
+    tmp = tempfile.NamedTemporaryFile(dir=parent, prefix=".save-", delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+            if previous:
+                os.fchmod(tmp.fileno(), previous.st_mode & 0o777)
+        if previous is None:
+            try:
+                os.link(tmp.name, full_path)
+            except FileExistsError:
+                abort(409, "File created during save")
+        else:
+            try:
+                current = os.stat(full_path, follow_symlinks=False)
+            except FileNotFoundError:
+                abort(409, "File removed during save")
+            if not os.path.samestat(previous, current) or previous.st_ctime_ns != current.st_ctime_ns:
+                abort(409, "File changed during save")
+            os.replace(tmp.name, full_path)
+    finally:
+        if os.path.exists(tmp.name):
+            os.unlink(tmp.name)
 
     return {"path": file_path, "saved": True}
 
@@ -844,18 +879,15 @@ async def handle_compile(body, config, name):
     return {"compile_id": compile_id, "main_file": main_file, "engine": engine}
 
 
-def handle_cancel_compile(compile_id):
-    cancelled = compiler.cancel_compile(compile_id)
-    return {"cancelled": cancelled}
-
-
-async def sse_compile_stream(compile_id, name):
-    """Async generator that yields SSE events for a compile job.
-
-    Caller must verify the job exists before invoking this generator.
-    """
+def project_compile_job(config, name, compile_id):
     job = compiler.get_job(compile_id)
+    if not job or job.project_dir != _get_project_dir(config, name):
+        abort(404, "Compile job not found")
+    return job
 
+
+async def sse_compile_stream(job, name):
+    """Hold the selected job even if it ages out before the first read."""
     async for entry in job.log_stream():
         yield _sse_frame(entry, event="log")
 

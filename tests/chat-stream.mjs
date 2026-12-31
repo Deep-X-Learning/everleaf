@@ -293,6 +293,14 @@ console.log('PASS Codex patch tool review keeps the complete input and respects 
     {type:'response.output_item.added',output_index:1,item:{type:'message',role:'assistant',content:[]}},
     ...deltas,{type:'response.output_text.done',output_index:1,content_index:0,text:'正文 📚'},completed
   ]),'正文 📚');
+  const reasoning={type:'reasoning',id:'r',summary:[]};
+  for(const output of [[reasoning],[reasoning,message('')]]){
+    assert.equal(await run([...deltas,{...completed,response:{output}}]),'正文 📚');
+  }
+  const refusal={type:'message',content:[{type:'refusal',refusal:'declined'}]};
+  await assert.rejects(run([...deltas,{...completed,response:{output:[refusal]}}]),/No text response/);
+  assert.equal(await run([...deltas,{type:'response.output_item.done',output_index:1,item:message('done')},
+    {...completed,response:{output:[reasoning]}}]),'done');
   assert.equal(await run([...deltas,{...completed,response:{output:[message('final')]}}]),'final');
   await assert.rejects(run(deltas),/interrupted/);
   await assert.rejects(run([...deltas,{type:'response.incomplete'}]),/interrupted/);

@@ -731,10 +731,21 @@ def api_read_file(request, name, file_path):
 
 @app.put("/api/projects/<name>/files/<path:file_path>")
 def api_write_file(request, name, file_path):
+    from tinyleaf import live
+
+    data = request.json()
+    if not isinstance(data, dict):
+        abort(400, "Expected a document")
+    # Same lock order as sync: cover the history check and publication
+    # together so a concurrent rename or editor update cannot slip between.
+    with live.lock:
+        return _write_document(data, name, file_path)
+
+
+def _write_document(data, name, file_path):
     _history = project_history(name)
     from tinyleaf.handlers import handle_write_file
 
-    data = request.json()
     if not _history:
         return handle_write_file(data, _config, name, file_path)
     with _history.lock:
@@ -801,22 +812,22 @@ async def api_compile(request, name):
 
 @app.get("/api/projects/<name>/compile/<compile_id>/stream")
 async def api_compile_stream(request, name, compile_id):
-    from tinyleaf import compiler
-    from tinyleaf.handlers import sse_compile_stream
+    from tinyleaf.handlers import project_compile_job, sse_compile_stream
 
-    if not compiler.get_job(compile_id):
-        abort(404, "Compile job not found")
+    job = project_compile_job(_config, name, compile_id)
     return StreamingResponse(
-        sse_compile_stream(compile_id, name),
+        sse_compile_stream(job, name),
         content_type="text/event-stream",
     )
 
 
 @app.post("/api/projects/<name>/compile/<compile_id>/cancel")
 async def api_cancel_compile(request, name, compile_id):
-    from tinyleaf.handlers import handle_cancel_compile
+    from tinyleaf import compiler
+    from tinyleaf.handlers import project_compile_job
 
-    return handle_cancel_compile(compile_id)
+    project_compile_job(_config, name, compile_id)
+    return {"cancelled": compiler.cancel_compile(compile_id)}
 
 
 @app.get("/api/projects/<name>/output/<path:file_path>")

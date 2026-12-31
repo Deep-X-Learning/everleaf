@@ -264,3 +264,66 @@ with TemporaryDirectory() as tmp:
         assert latest['content']=='Bravo' and source.read_text()=='Bravo'
         assert latest['version']!=v
 print('PASS clock collisions reject stale changes without repeated idle reads')
+
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    project = root / 'Welcome'
+    project.mkdir()
+    source = project / 'main.tex'
+    source.write_text('original')
+    source.chmod(0o640)
+    cfg = dict(mode='single', project_path=str(project), config_dir=tmp)
+    from tinyleaf._vendor.httpserver import HTTPException
+    for bad in ({}, {'content': None}, {'content': '\ud800'}):
+        try:
+            handlers.handle_write_file(bad, cfg, 'Welcome', 'main.tex')
+        except HTTPException as exc:
+            assert exc.status_code == 400
+        else:
+            raise AssertionError('Invalid text accepted')
+        assert source.read_text() == 'original'
+    with patch.object(os, 'replace', side_effect=OSError('disk full')):
+        try:
+            handlers.handle_write_file({'content':'replacement'}, cfg, 'Welcome', 'main.tex')
+        except OSError:
+            pass
+        else:
+            raise AssertionError('Failed publication reported success')
+        assert source.read_text() == 'original' and not list(project.glob('.save-*'))
+    with source.open() as old:
+        handlers.handle_write_file({'content':'新正文'}, cfg, 'Welcome', 'main.tex')
+        assert old.read() == 'original'
+    assert source.read_text() == '新正文' and source.stat().st_mode & 0o777 == 0o640
+    handlers.handle_write_file({'content':''}, cfg, 'Welcome', 'main.tex')
+    assert source.read_bytes() == b''
+print('PASS whole-file saves preserve prior text on invalid input or failed publication')
+
+with TemporaryDirectory() as tmp:
+    project = Path(tmp, 'Welcome')
+    project.mkdir()
+    source = project / 'main.tex'
+    cfg = dict(mode='single', project_path=str(project), config_dir=tmp)
+    import tempfile
+    create_temp = tempfile.NamedTemporaryFile
+    for action in ('create', 'replace', 'remove'):
+        def race(**kwargs):
+            if action == 'remove':
+                source.unlink()
+            else:
+                other = project / 'other.tex'
+                other.write_text(action)
+                other.replace(source)
+            return create_temp(**kwargs)
+        with patch.object(tempfile, 'NamedTemporaryFile', side_effect=race):
+            try:
+                handlers.handle_write_file({'content': 'stale'}, cfg, 'Welcome', 'main.tex')
+            except HTTPException as exc:
+                assert exc.status_code == 409
+            else:
+                raise AssertionError('File change during save ignored')
+        assert not list(project.glob('.save-*'))
+        if action == 'remove':
+            assert not source.exists()
+        else:
+            assert source.read_text() == action
+print('PASS whole-file saves detect concurrent creation, replacement and removal')

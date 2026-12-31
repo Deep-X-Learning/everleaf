@@ -40,3 +40,18 @@ assert.equal(wrapped('paper text',{str:'paper',hasEOL:true},{type:'beginMarkedCo
 assert.equal(wrapped('多视图',{str:'多视',hasEOL:true},{str:'图'}).length,1);
 assert.equal(wrapped('multi-view',{str:'multi-',hasEOL:true},{str:'view'}).length,1);
 console.log('PASS wrapped PDF phrases retain original item ranges across line endings');
+
+// Discretionary hyphens can be emitted as standalone glyphs at a line
+// break. The text is searchable without them, with original item offsets.
+const broken=[{str:'co'},{str:'\u00ad',hasEOL:true},{str:'operation'}];
+const [joined]=wrapped('cooperation',...broken);
+assert.ok(joined);
+assert.deepEqual(joined.spannedItems.map(i=>[i.itemIdx,i.charStart,i.charEnd]),[[0,0,2],[2,0,9]]);
+assert.equal(wrapped('operation',...broken)[0].pos,3);
+assert.equal(search('\u00ad','abc').length,0);
+assert.equal(search('office','of\u00adﬁce').length,1);
+assert.equal(search('ce','of\u00adﬁce')[0].pos,4);
+assert.equal(search('multi-view','multi-view').length,1);
+assert.equal(search('multiview','multi-view').length,0);
+assert.equal(search('οσ','ΟΣ')[0].pos,0);
+console.log('PASS PDF search handles discretionary hyphens and Greek case across text runs');

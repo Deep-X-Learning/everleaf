@@ -1,13 +1,16 @@
 // Fold typographic ligatures and spacing without equating mathematical
 // characters such as x² and x2. Compose after joining PDF text runs.
 const expand = text => text.replace(/[\uFB00-\uFB06\u00A0\u202F]/gu, ch => ch.normalize('NFKC'));
-const fold = text => expand(text.normalize('NFC')).toLowerCase();
+// Fold both lowercase sigmas alike, even at word boundaries. A soft
+// hyphen has no searchable width, but still occupies a PDF.js offset.
+const fold = text => expand(text.normalize('NFC')).toLowerCase().replace(/ς/g,'σ').replace(/\u00ad/g,'');
 const segmenter = Intl.Segmenter && new Intl.Segmenter();
 
 export function searchPdfText(pages,query) {
   if (!pages || !query) return [];
   const matches = [];
   const needle=fold(query);
+  if(!needle)return [];
 
   for (const page of pages) {
     // Build a concatenated text for the page so we can find matches
@@ -22,7 +25,7 @@ export function searchPdfText(pages,query) {
         continue;
       }
       const previous = items[items.length-1]?.str;
-      if (lineEnd && previous && !/[\s\-\u2010]$/u.test(previous) && !/^\s/u.test(item.str) &&
+      if (lineEnd && previous && !/[\s\-\u2010\u00ad]$/u.test(previous) && !/^\s/u.test(item.str) &&
           !(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(previous) &&
             /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(item.str))) {
         fullText += ' ';
@@ -40,7 +43,7 @@ export function searchPdfText(pages,query) {
     // Combined marks can shrink a run while a ligature expands another.
     // Map both ends even when the overall length happens to be unchanged.
     let starts,ends;
-    if(folded.length!==fullText.length || fullText!==fullText.normalize('NFC') || /[\uFB00-\uFB06]/u.test(fullText)){
+    if(folded.length!==fullText.length || fullText!==fullText.normalize('NFC') || /[\uFB00-\uFB06\u00ad]/u.test(fullText)){
       starts=new Uint32Array(folded.length);
       ends=new Uint32Array(folded.length);
       let index=0;
@@ -66,6 +69,7 @@ export function searchPdfText(pages,query) {
       for (let i = first; i < itemBounds.length; i++) {
         const bound = itemBounds[i];
         if (bound.start >= matchEnd) break;
+        if (/^\u00ad+$/.test(items[bound.itemIdx].str)) continue;
         spannedItems.push({
           item: items[bound.itemIdx],
           itemIdx: bound.itemIdx,

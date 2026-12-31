@@ -252,7 +252,12 @@ async def shared_agent_build(root):
         assert await start(root, paper_revision=123) == first
         await compiler.get_job(first).wait()
         assert await start(root, paper_revision=123) == first
-        assert await start(root, paper_revision=124) != first
+        replacement = Path(root, 'other.pdf')
+        replacement.write_bytes(b'changed')
+        replacement.replace(Path(root, 'main.pdf'))
+        rebuilt = await start(root, paper_revision=123)
+        assert rebuilt != first
+        assert await start(root, paper_revision=124) != rebuilt
         draft = await start(root, options={'draft'}, paper_revision=124)
         assert await start(root, paper_revision=124) != draft
         assert await start(root) != await start(root)
@@ -262,3 +267,56 @@ async def shared_agent_build(root):
 with TemporaryDirectory() as root:
     asyncio.run(shared_agent_build(root))
 print('PASS concurrent API previews share only identical builds, manual builds remain independent')
+
+
+async def log_replay(root):
+    job = compiler.CompileJob('stream', root, 'main.tex', 'latexmk', False, '')
+    job.append_log('before subscription')
+    slow = job.log_stream()
+    assert (await slow.__anext__())['line'] == 'before subscription'
+    job.append_log('final diagnostic', level='error')
+    job.finish('error')
+    assert [entry['line'] async for entry in slow] == ['final diagnostic']
+    assert [entry['line'] async for entry in job.log_stream()] == ['before subscription', 'final diagnostic']
+    assert not job._subscribers
+
+
+with TemporaryDirectory() as root:
+    asyncio.run(asyncio.wait_for(log_replay(root), 2))
+print('PASS subscribers receive diagnostics emitted while replaying earlier log lines')
+
+
+async def job_history(root):
+    from tinyleaf import handlers, server
+    from tinyleaf._vendor.httpserver import HTTPException
+
+    config = dict(mode='single', project_path=str(Path(root, 'Welcome')), config_dir=root)
+    Path(root, 'Welcome').mkdir()
+    Path(root, 'projects', 'Other').mkdir(parents=True)
+    jobs = {}
+    with patch.object(compiler, '_jobs', jobs), patch.object(server, '_config', config):
+        for name in ('active', 'old', 'new'):
+            jobs[name] = compiler.CompileJob(name, config['project_path'], 'main.tex', 'latexmk', False, '')
+        for route in (server.api_compile_stream, server.api_cancel_compile):
+            try:
+                await route(None, 'Other', 'active')
+            except HTTPException as exc:
+                assert exc.status_code == 404
+            else:
+                raise AssertionError('Wrong project accepted')
+        assert not jobs['active'].is_cancelled
+        jobs['old'].append_log('retained')
+        stream = handlers.sse_compile_stream(handlers.project_compile_job(config, 'Welcome', 'old'), 'Welcome')
+        jobs['old'].finish('error')
+        jobs['new'].finish('error')
+        with patch.object(compiler, '_COMPLETED_HISTORY', 1):
+            compiler._trim_history()
+        assert set(jobs) == {'active', 'new'}
+        frames = [frame async for frame in stream]
+        assert len(frames) == 2 and 'retained' in frames[0] and 'event: done' in frames[1]
+        assert (await server.api_cancel_compile(None, 'Welcome', 'active'))['cancelled']
+
+
+with TemporaryDirectory() as root:
+    asyncio.run(job_history(root))
+print('PASS bounded compile history preserves active jobs and streams within the selected project')

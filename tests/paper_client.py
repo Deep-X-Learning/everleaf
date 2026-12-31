@@ -176,3 +176,11 @@ with TemporaryDirectory() as directory:
             calls = conn.return_value.request.call_args_list
             assert [c.args[1].split('/')[-1] for c in calls] == expected
 print('PASS only the verification read is retried once on a dropped connection')
+
+try:
+    parse('read', 403, {'detail': 'private'})
+except SystemExit as exc:
+    assert '403' in str(exc) and 'proxy' in str(exc) and 'private' not in str(exc)
+else:
+    raise AssertionError('Forbidden read accepted')
+print('PASS access denials distinguish proxy and permission checks from an expired key')
