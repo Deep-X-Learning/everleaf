@@ -71,6 +71,8 @@ Suggested instructions for an agent
 
 Use `download` for PNG, JPG/JPEG, PDF, SVG, EPS, WebP, GIF, BMP and TIF/TIFF files up to 25 MiB. The client verifies X-Content-SHA256 before replacing the local file.
 
+If the connection drops after a write is acknowledged, the client retries the verification read once. It never retries the write automatically.
+
 If the client reports an incomplete or ambiguous reply, check the saved file before retrying. The server may already have applied your change. For an update, the client checks both the text and the version returned by the server. If the version changes during verification, confirm the project title and read the current file before editing again. Do not resend the original update automatically.
 
 ## 5. HTTP contract

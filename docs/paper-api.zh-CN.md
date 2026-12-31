@@ -71,6 +71,8 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 
 使用 `download` 获取当前图片，支持 PNG、JPG/JPEG、PDF、SVG、EPS、WebP、GIF、BMP 和 TIF/TIFF，最大 25 MiB。客户端核对 X-Content-SHA256 后才会替换本地文件。
 
+服务器确认写入后，若回读时连接断开，客户端会重新连接并重试一次回读。客户端不会自动重复写入。
+
 如果客户端提示响应不完整或存在歧义，请先回读文件再决定是否重试。服务器可能已经保存了这次修改。更新文件后，客户端会回读并核对正文和版本号。若核对时版本已变化，请先确认项目名称并重新读取文件，再继续编辑。不要自动重发原更新。
 
 ## 5. HTTP 接口

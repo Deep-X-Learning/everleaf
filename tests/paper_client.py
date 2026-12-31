@@ -144,3 +144,35 @@ with TemporaryDirectory() as directory:
                 assert observed == 'accepted' and receipt['verified'] and receipt['version'] == observed
             assert conn.return_value.request.call_count == 2
 print('PASS update verification preserves the acknowledged version and never replays writes')
+
+# An acknowledged update must not be replayed if the proxy drops the
+# connection just before the verification read.
+from http.client import RemoteDisconnected
+with TemporaryDirectory() as directory:
+    source = Path(directory) / 'main.tex'
+    source.write_text('updated', encoding='utf-8')
+    argv = ['paper','update','demo','main.tex','--from-file',str(source),'--version','base']
+    def reply(**fields):
+        response = Mock(status=200)
+        response.getheader.side_effect = {'Content-Type':'application/json'}.get
+        response.read = io.BytesIO(json.dumps(fields).encode()).read
+        return response
+    for failure, expected in [('write',['update']), ('read',['update','read','read']),
+                              ('repeat',['update','read','read']), ('denied',['update','read'])]:
+        with patch.dict('os.environ', EVERLEAF_URL='https://example.org', EVERLEAF_API_KEY='test'), \
+                patch.object(sys,'argv',argv), patch('http.client.HTTPSConnection') as conn, \
+                redirect_stdout(io.StringIO()) as out:
+            denied = Mock(status=401)
+            conn.return_value.getresponse.side_effect = [
+                RemoteDisconnected() if failure=='write' else reply(changed=True,version='next'),
+                denied if failure=='denied' else RemoteDisconnected(),
+                ConnectionResetError() if failure=='repeat' else reply(content='updated',version='next')]
+            try:
+                main()
+            except (SystemExit, ConnectionError):
+                assert failure!='read' and not out.getvalue()
+            else:
+                assert failure=='read' and json.loads(out.getvalue())['verified']
+            calls = conn.return_value.request.call_args_list
+            assert [c.args[1].split('/')[-1] for c in calls] == expected
+print('PASS only the verification read is retried once on a dropped connection')

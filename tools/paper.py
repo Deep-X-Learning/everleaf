@@ -155,9 +155,19 @@ def main():
         if verify_path is not None:
             # Only acknowledge the exact source now visible to another request.
             payload = json.dumps(dict(project=args.project, file=verify_path)).encode()
-            conn.request('POST', '/api/v1/papers/read', payload,
-                         {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
-            saved = checked_result(conn.getresponse(), 'read', args.project, verify_path)
+            # A proxy can close a keep-alive socket between the receipt
+            # and this read. Retry only the read on a fresh connection.
+            for attempt in range(2):
+                try:
+                    conn.request('POST', '/api/v1/papers/read', payload,
+                                 {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+                    saved = checked_result(conn.getresponse(), 'read', args.project, verify_path)
+                    break
+                except (ConnectionError, http.client.IncompleteRead):
+                    if attempt:
+                        sys.exit('Write acknowledged but verification was interrupted. '
+                                 'Read the current file before editing again.')
+                    conn.close()
             if saved['content'] != text:
                 sys.exit('Write acknowledged but read-back differs. Read and merge before retrying.')
             if args.operation == 'update' and saved['version'] != result['version']:
