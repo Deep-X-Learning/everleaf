@@ -169,16 +169,17 @@ with TemporaryDirectory() as tmp:
                              4:'chapter.tex', 5:'chapter.tex', 6:'chapter.tex'}
 print('PASS SyncTeX paths use the nested main document directory')
 
+def external(source, text):
+    st = source.stat()
+    source.write_text(text)
+    os.utime(source, ns=(st.st_atime_ns, st.st_mtime_ns))
+
 # A sync utility can preserve mtime and file length during an in-place overwrite.
 # A previous API version must never authorize an edit of the replacement text.
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     source = root / 'main.tex'
     source.write_text('Alpha')
-    def external(text):
-        st = source.stat()
-        source.write_text(text)
-        os.utime(source, ns=(st.st_atime_ns, st.st_mtime_ns))
     def paper(**opts):
         payload = dict(file='main.tex', client='paper-api', author='owner@example.org',
                        uid=1, access='owner', **opts)
@@ -187,16 +188,16 @@ with TemporaryDirectory() as tmp:
             patch.object(handlers, '_get_project_dir', return_value=root), \
             patch.object(server, 'project_history', return_value=MagicMock(last={'main.tex':'initial'})):
         first = paper()
-        external('Bravo')
+        external(source, 'Bravo')
         second = paper()
         assert second['content'] == 'Bravo' and second['version'] != first['version']
-        external('Delta')
+        external(source, 'Delta')
         retry = paper(base=second['version'], tx='stale', changes=[[0,5,'Gamma']])
         assert retry['content'] == 'Delta' and retry['version'] != second['version']
         assert source.read_text() == 'Delta'
         assert paper()['version'] == retry['version']
         history = MagicMock(last={})
-        history.checkpoint.side_effect = lambda: external('Hotel')
+        history.checkpoint.side_effect = lambda: external(source, 'Hotel')
         with patch.object(server, 'project_history', return_value=history):
             try:
                 paper(base=retry['version'], tx='racing', changes=[[0,5,'Gamma']])
@@ -206,3 +207,60 @@ with TemporaryDirectory() as tmp:
                 raise AssertionError('External edit during checkpoint was overwritten')
         assert source.read_text() == 'Hotel'
 print('PASS same-size external changes with preserved mtime invalidate paper versions')
+
+def browser(access='edit', **opts):
+    payload = dict(file='main.tex', client='browser', uid=2, access=access,
+                   author='member@example.org', **opts)
+    return live.sync(SimpleNamespace(json=lambda: payload, body=b'{}'), 'demo')
+
+
+# Browser cursor polling should detect an in-place edit even if no API
+# read occurs between the external change and a collaborator's save.
+for access in ('edit','review'):
+    with TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source = root/'main.tex'
+        source.write_text('Alpha')
+        history = MagicMock(last={'main.tex':'initial'})
+        with patch.object(server,'_config',{'config_dir':root}), \
+                patch.object(handlers,'_get_project_dir',return_value=root), \
+                patch.object(server,'project_history',return_value=history):
+            initial = browser(access)
+            external(source, 'Bravo')
+            stale = browser(access, base=initial['version'],tx='old',changes=[[0,5,'Gamma']])
+            assert source.read_text()=='Bravo', 'Stale browser edit overwrote external text'
+            assert stale['content']=='Bravo' and stale['version']!=initial['version']
+            external(source, 'Delta')
+            latest = browser(access, base=stale['version'],cursor=0)
+            assert latest['content']=='Delta' and latest['version']!=stale['version']
+            history.checkpoint.assert_not_called()
+            history.last={}
+            history.checkpoint.side_effect=lambda:external(source, 'Hotel')
+            try:
+                browser(access, base=latest['version'],tx='race',changes=[[0,5,'Gamma']])
+            except server.HTTPException as exc:
+                assert exc.status_code==409
+            else:
+                raise AssertionError('Concurrent edit was overwritten during a history checkpoint')
+            assert source.read_text()=='Hotel'
+print('PASS external writes with preserved mtime invalidate edits, suggestions and cursor polls')
+
+# Coarse timestamps can collide even for ctime. A verified, settled file
+# should still avoid full reads on ordinary collaborator cursor polls.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source = root/'main.tex'
+    source.write_text('Alpha')
+    with patch.object(server,'_config',{'config_dir':root}), \
+            patch.object(handlers,'_get_project_dir',return_value=root), \
+            patch.object(live,'stamp',return_value=(1,1,5,1)), \
+            patch.object(handlers,'handle_read_file',wraps=handlers.handle_read_file) as reads:
+        v=browser()['version']
+        for i in range(10):
+            assert browser(base=v,cursor=i)['version']==v
+        assert reads.call_count==1
+        source.write_text('Bravo')
+        latest=browser(base=v,tx='clock',changes=[[0,5,'Gamma']])
+        assert latest['content']=='Bravo' and source.read_text()=='Bravo'
+        assert latest['version']!=v
+print('PASS clock collisions reject stale changes without repeated idle reads')

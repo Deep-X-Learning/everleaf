@@ -1,5 +1,5 @@
 import {workspaceFetch} from './workspace-request.js?v=1';
-import {readEvents,TruncatedTool} from './chat-stream.js?v=terminal2';
+import {readEvents,TruncatedTool} from './chat-stream.js?v=terminal3';
 // Per-account, per-provider credentials. Never put API keys in preferences or URLs.
 import {credentialStore} from './credential-store.js?v=1';
 export async function sharedProviders(){

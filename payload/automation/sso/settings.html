@@ -303,8 +303,8 @@ function setupPaperKey(){
  const form=$('#paper-form'),generate=$('#paper-generate'),revoke=$('#paper-revoke');
  const secret=$('#paper-secret'),value=$('#paper-value'),feedback=$('#paper-result');
  const password=$('#paper-password'),retry=$('#paper-retry');
- let key=null,busy=false,epoch=0;
- function hide(){value.value='';secret.hidden=true;status(feedback,'')}
+ let key=null,busy=false,epoch=0,copyId=0;
+ function hide(){copyId++;value.value='';secret.hidden=true;status(feedback,'')}
  function clear(){
   epoch++;busy=false;hide();key=null;revoke.hidden=true;password.value='';
   generate.disabled=true;retry.hidden=true;
@@ -324,8 +324,16 @@ function setupPaperKey(){
  window.addEventListener('pageshow',e=>{if(e.persisted)act('status')});
  window.addEventListener('paper-key-reset',()=>{clear();show(null)});
  $('#paper-copy').onclick=async()=>{
-  try{await navigator.clipboard.writeText(value.value);status(feedback,t('Copied.','已复制。'))}
-  catch{value.select();status(feedback,t('Copy the selected key manually.','请手动复制选中的密钥。'),true)}
+  if(secret.hidden||!value.value)return;
+  const id=++copyId;
+  try{
+   await navigator.clipboard.writeText(value.value);
+   if(id===copyId)status(feedback,t('Copied.','已复制。'));
+  }catch{
+   if(id!==copyId)return;
+   value.select();
+   status(feedback,t('Copy the selected key manually.','请手动复制选中的密钥。'),true);
+  }
  };
  async function act(op){
   if(busy)return;

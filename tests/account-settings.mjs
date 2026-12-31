@@ -92,3 +92,30 @@ test('a delayed session count cannot re-enable logout after signing out other de
   assert.equal(node('#others').disabled,true);
   assert.match(node('#count').textContent,/sessions: 0$/);
 });
+
+test('late clipboard results do not cover a key revocation or select a replacement key',async()=>{
+  for(const success of [true,false]){
+    const {context,node}=await settings('en');
+    let finish,selected=0;
+    context.navigator={clipboard:{writeText:()=>new Promise((resolve,reject)=>{finish=success?resolve:reject})}};
+    context.everConfirm=async()=>true;
+    context.fetch=async(path,options)=>{
+      const op=JSON.parse(options?.body||'{}').op;
+      return Response.json(op==='generate'?{key:{tag:'demo',expires:1900000000},token:'example'}:{key:null});
+    };
+    node('#paper-value').select=()=>selected++;
+    context.setupPaperKey();
+    await tick();
+    node('#paper-form').onsubmit(submit);
+    await tick();
+    assert.equal(node('#paper-secret').hidden,false);
+    const copying=node('#paper-copy').onclick();
+    await node('#paper-revoke').onclick();
+    assert.equal(node('#paper-result').textContent,'Key revoked.');
+    finish();
+    await copying;
+    assert.equal(node('#paper-result').textContent,'Key revoked.');
+    assert.equal(selected,1);
+    assert.equal(node('#paper-value').value,'');
+  }
+});

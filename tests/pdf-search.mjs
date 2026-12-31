@@ -27,3 +27,16 @@ for (const [query, chunks, ranges] of [
   assert.deepEqual(hits[0].spannedItems.map(s => [s.itemIdx,s.charStart,s.charEnd]), ranges);
 }
 assert.equal(search('x2','x²').length,0);
+
+const wrapped=(query,...items)=>searchPdfText([{pageNum:3,items}],query);
+const rows=[{str:'A source',hasEOL:true},{str:'ﬁle'},{str:'',hasEOL:true},{str:'name'}];
+const phrase=wrapped('source file name',...rows);
+assert.equal(phrase.length,1);
+assert.deepEqual(phrase[0].spannedItems.map(x=>[x.itemIdx,x.charStart,x.charEnd]),[[0,2,8],[1,0,3],[2,0,4]]);
+assert.equal(wrapped('name',...rows)[0].pos,11);
+assert.equal(wrapped('sourcefile',...rows).length,0);
+assert.equal(wrapped('paper text',{str:'paper ',hasEOL:true},{str:'text'}).length,1);
+assert.equal(wrapped('paper text',{str:'paper',hasEOL:true},{type:'beginMarkedContent'},{str:' text'}).length,1);
+assert.equal(wrapped('多视图',{str:'多视',hasEOL:true},{str:'图'}).length,1);
+assert.equal(wrapped('multi-view',{str:'multi-',hasEOL:true},{str:'view'}).length,1);
+console.log('PASS wrapped PDF phrases retain original item ranges across line endings');

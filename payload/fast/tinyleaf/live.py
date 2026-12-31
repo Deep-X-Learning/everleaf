@@ -28,7 +28,9 @@ def apply(content,edits):
 
 def stamp(path):
     st=path.stat()
-    return st.st_mtime_ns,st.st_ino,st.st_size
+    # An in-place sync can preserve size, inode and mtime. ctime changes
+    # on that write without requiring a full read on every cursor poll.
+    return st.st_mtime_ns,st.st_ino,st.st_size,st.st_ctime_ns
 
 def publish_new(parent, name, data):
     # Publish only after close (including delayed write errors). A hard link
@@ -82,18 +84,20 @@ def sync(request,name):
         rows=entry.get('rows',[])
         doc=files.get(path)
         current=stamp(path)
-        # Paper clients read complete snapshots. External sync tools may
-        # overwrite in place and restore mtime, so also bind the version
-        # to the normalized text, without re-reading on browser cursor polls.
-        paper=fingerprint=None
-        if client=='paper-api':
-            paper=handlers.handle_read_file(config,name,key)
-            fingerprint=tracking.digest(paper['content'])
+        # Multiple in-place edits can share a filesystem clock tick. Verify
+        # full reads and edits by content, and recheck a newly published file
+        # until its timestamp settles. Idle cursor polls then need only stat.
+        snapshot=None
+        changed=not doc or doc['stamp']!=current
+        if (changed or client=='paper-api' or not data.get('base') or
+                data.get('changes') is not None or data.get('decision') is not None or
+                doc.get('verify')):
+            snapshot=handlers.handle_read_file(config,name,key)
+            fingerprint=tracking.digest(snapshot['content'])
             if current!=stamp(path):abort(409,'Document changed')
-        if (not doc or doc['stamp']!=current or
-                (paper is not None and 'digest' in doc and doc['digest']!=fingerprint)):
-            doc=files[path]=dict(stamp=current,version=secrets.token_hex(12),events=deque(),size=0)
-        if paper is not None:doc['digest']=fingerprint
+            if changed or doc['digest']!=fingerprint:
+                doc=files[path]=dict(stamp=current,digest=fingerprint,version=secrets.token_hex(12),events=deque(),size=0)
+            doc['verify']=time.time_ns()-current[-1]<1_000_000_000
         # A refresh or another tab must not create a second cursor for this account.
         who=(root,data['uid'])
         now=time.monotonic()
@@ -107,8 +111,6 @@ def sync(request,name):
                      if job.project_dir==root and job.status=='success' and job.pdf_path),None)
         meta={'access':data['access'],'revision':created,'anonymousPresent':bool(data.get('anonymousPresent')),
               'preview':dict(id=recent.compile_id,path=recent.pdf_path,started=recent.started_us) if recent else None}
-        if rows and 'digest' not in doc:
-            doc['digest']=tracking.digest(path.read_text(encoding='utf-8'))
         if rows and entry['hash']!=doc['digest']:
             meta['staleReview']=True
             rows=[]
@@ -133,7 +135,7 @@ def sync(request,name):
             for i,event in enumerate(events):
                 if event['base']==base:
                     return dict(version=doc['version'],events=list(events)[i:],peers=peers,**meta)
-            result=paper if paper is not None else handlers.handle_read_file(config,name,key)
+            result=snapshot if snapshot is not None else handlers.handle_read_file(config,name,key)
             return dict(result,version=doc['version'],peers=peers,**meta)
         changes=data.get('changes')
         if changes is not None:
@@ -141,7 +143,7 @@ def sync(request,name):
             if data['access']=='review':data['tracking']=True
             tx=data.get('tx')
             if not isinstance(tx,str) or len(tx)>80:abort(400,'Invalid edit')
-            before=paper['content'] if paper is not None else path.read_text(encoding='utf-8')
+            before=snapshot['content']
             try:updated=apply(before,changes)
             except (ValueError,TypeError):abort(400,'Invalid change')
             if meta.get('staleReview') and data.get('tracking'):abort(409,'File changed outside review. Check existing suggestions.')
@@ -165,12 +167,9 @@ def sync(request,name):
                     with tmp.open('x',encoding='utf-8') as out:
                         out.write(updated)
                     if stamp(path)!=doc['stamp']:abort(409,'Document changed')
-                    if paper is not None:
-                        # A history checkpoint can take long enough for a
-                        # second in-place write between the read and commit.
-                        if (path.is_symlink() or path.stat().st_size>PAPER_TEXT_LIMIT or
-                                tracking.digest(path.read_text(encoding='utf-8'))!=fingerprint):
-                            abort(409,'Document changed')
+                    # Check again after the potentially long history scan.
+                    if path.is_symlink() or path.read_text(encoding='utf-8')!=before:
+                        abort(409,'Document changed')
                     # Keep the original inode until the atomic review write
                     # succeeds. Rollback needs no new data blocks on a full disk.
                     if save_rows:
@@ -179,19 +178,28 @@ def sync(request,name):
                         backup=old
                     replacement=stamp(tmp)
                     os.replace(tmp,path)
+                    # Renaming changes ctime. Capture the installed file before
+                    # writing review metadata, not after another writer can act.
+                    published=stamp(path)
+                    if published[:3]!=replacement[:3]:abort(409,'Document changed')
                     if save_rows:
                         try:
                             tracking.write(store,records)
                         except Exception:
                             # Do not overwrite a concurrent external change.
-                            if stamp(path)==replacement:
+                            if stamp(path)==published and path.read_text(encoding='utf-8')==updated:
                                 os.replace(backup,path)
+                                restored=stamp(path)
+                                if (restored[:3]==doc['stamp'][:3] and
+                                        path.read_text(encoding='utf-8')==before):
+                                    doc['stamp']=restored
                             raise
                 finally:
                     tmp.unlink(missing_ok=True)
                     if backup is not None:backup.unlink(missing_ok=True)
                 doc['digest']=tracking.digest(updated)
-                doc['stamp']=stamp(path)
+                doc['stamp']=published
+                doc['verify']=True
                 doc['version']=secrets.token_hex(12)
                 events.append(dict(base=base,tx=tx,changes=changes,size=len(request.body)))
                 doc['size']+=len(request.body)

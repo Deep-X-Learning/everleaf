@@ -12,13 +12,27 @@ export function searchPdfText(pages,query) {
   for (const page of pages) {
     // Build a concatenated text for the page so we can find matches
     // that span across text items. Track item boundaries.
-    const items = page.items.filter((it) => it.str.length > 0);
-    let fullText = "";
-    const itemBounds = []; // {start, end, itemIdx}
-    for (let idx = 0; idx < items.length; idx++) {
+    const items = [], itemBounds = [];
+    let fullText = "", lineEnd = false, inserted = 0;
+    // PDF.js can put hasEOL on the last glyph or a separate empty item.
+    // Reconstruct a space between wrapped words, never a highlight for it.
+    for (const item of page.items) {
+      if (typeof item.str !== 'string' || !item.str) {
+        if (item.hasEOL) lineEnd = true;
+        continue;
+      }
+      const previous = items[items.length-1]?.str;
+      if (lineEnd && previous && !/[\s\-\u2010]$/u.test(previous) && !/^\s/u.test(item.str) &&
+          !(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(previous) &&
+            /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(item.str))) {
+        fullText += ' ';
+        inserted++;
+      }
       const start = fullText.length;
-      fullText += items[idx].str;
-      itemBounds.push({ start, end: fullText.length, itemIdx: idx });
+      fullText += item.str;
+      itemBounds.push({ start, end: fullText.length, itemIdx: items.length, inserted });
+      items.push(item);
+      lineEnd = item.hasEOL;
     }
 
     const folded=fold(fullText);
@@ -60,7 +74,7 @@ export function searchPdfText(pages,query) {
           charEnd: Math.min(bound.end - bound.start, matchEnd - bound.start),
         });
       }
-      matches.push({ pageNum: page.pageNum, pos, spannedItems });
+      if (spannedItems.length) matches.push({ pageNum: page.pageNum, pos: pos-itemBounds[first].inserted, spannedItems });
     }
   }
   return matches;

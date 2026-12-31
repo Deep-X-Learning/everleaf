@@ -46,12 +46,33 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
  const reader=res.body.getReader(),decoder=new TextDecoder();
  let pending='',raw='',result,complete=false;
  const blocks=[],args=[],output=[],thinkingStart=[];
+ // Retain only public text for direct API replies. Native sessions use
+ // their original wire transcript, and finished output items take priority.
+ const answerParts=new Map();
+ function completedOutput(){
+  const items=output.filter(Boolean);
+  if(native||!answerParts.size||items.some(item=>item.type==='message'&&
+     item.content?.some(part=>part.type==='output_text'&&part.text)))return items;
+  const content=[...answerParts.values()].map(text=>({type:'output_text',text}));
+  return [...items.filter(item=>item.type!=='message'||item.content?.length),
+   {type:'message',role:'assistant',content}];
+ }
  function event(frame){
   const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
   if(!data||data==='[DONE]')return;
   const e=JSON.parse(data),i=e.index;
   switch(e.type){
-   case 'response.output_text.delta':onText(e.delta);break;
+   case 'response.output_text.delta':
+   case 'response.output_text.done':{
+    const delta=e.type.endsWith('.delta');
+    if(delta)onText(e.delta);
+    if(!native){
+     const key=[e.output_index??0,e.content_index??0].join(':');
+     if(delta)answerParts.set(key,(answerParts.get(key)??'')+e.delta);
+     else if(typeof e.text==='string')answerParts.set(key,e.text);
+    }
+    break;
+   }
    case 'response.output_item.added':case 'response.output_item.done':output[e.output_index??output.length]=e.item;break;
    case 'response.custom_tool_call_input.delta':
    case 'response.custom_tool_call_input.done':
@@ -70,7 +91,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    }
    case 'response.completed':
     result=e.response;
-    if(!result.output?.length)result.output=output;
+    if(!result.output?.length)result.output=completedOutput();
     complete=true;break;
    case 'message_start':result={...e.message,content:blocks};break;
    case 'content_block_start':

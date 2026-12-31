@@ -269,3 +269,32 @@ console.log('PASS Codex reviews streamed arguments once even with an empty conte
     ()=>{throw Error('declined')}),/declined/);
 }
 console.log('PASS Codex patch tool review keeps the complete input and respects cancellation');
+
+// Some compatible servers send the answer only as deltas and leave the
+// terminal output empty. A completed reply still needs a value for history.
+{
+  const {webProvider}=await import('../payload/fast/tinyleaf/static/js/web-provider.js');
+  globalThis.document={documentElement:{dataset:{}}};
+  globalThis.localStorage={removeItem(){}};
+  const provider=webProvider('codex');
+  await provider.save({token:'fake'});
+  const deltas=['正文',' 📚'].map(delta=>({type:'response.output_text.delta',output_index:1,content_index:0,delta}));
+  const completed={type:'response.completed',response:{output:[]}};
+  const message=text=>({type:'message',role:'assistant',content:[{type:'output_text',text}]});
+  const run=async frames=>{
+    globalThis.fetch=async()=>stream(frames);
+    const visible=[];
+    const result=await provider.chat('gpt-test','summary',new AbortController().signal,tr,null,t=>visible.push(t));
+    assert.equal(visible.join(''),'正文 📚');
+    return result.reply;
+  };
+  assert.equal(await run([...deltas,completed]),'正文 📚');
+  assert.equal(await run([
+    {type:'response.output_item.added',output_index:1,item:{type:'message',role:'assistant',content:[]}},
+    ...deltas,{type:'response.output_text.done',output_index:1,content_index:0,text:'正文 📚'},completed
+  ]),'正文 📚');
+  assert.equal(await run([...deltas,{...completed,response:{output:[message('final')]}}]),'final');
+  await assert.rejects(run(deltas),/interrupted/);
+  await assert.rejects(run([...deltas,{type:'response.incomplete'}]),/interrupted/);
+  console.log('PASS completed Codex deltas survive empty terminal output without accepting interrupted replies');
+}
