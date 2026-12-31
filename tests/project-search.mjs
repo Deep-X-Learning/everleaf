@@ -36,3 +36,25 @@ test('search handles mixed line endings and only reports truncation for omitted 
   assert.equal(overflow.total,500);
   assert.equal(overflow.truncated,true);
 });
+
+test('a non-JSON binary file rejection does not cancel the remaining search',async()=>{
+  const app=readFileSync(new URL('../payload/fast/tinyleaf/static/js/projects.js',import.meta.url),'utf8');
+  const api=app.slice(app.indexOf('async function api('),app.indexOf('function enc('));
+  const searchCode=app.slice(app.indexOf('async function advancedSearch('),app.indexOf('async function projectSearch('));
+  const S={editors:new Map()};
+  const files=['figure.bin','removed.tex','other.tex'];
+  const run=runInNewContext(api+'\n'+searchCode+'\nadvancedSearch',{
+    S,enc:encodeURIComponent,setTimeout,clearTimeout,
+    workspaceFetch:async path=>{
+      if(path.endsWith('figure.bin'))return new Response('Binary file',{status:400});
+      if(path.endsWith('removed.tex'))return new Response('Missing',{status:404});
+      return new Response(JSON.stringify({content:'x'.repeat(400)}),{headers:{'Content-Type':'application/json'}});
+    },
+    Worker:class{
+      postMessage({files}){this.onmessage({data:files})}
+      terminate(){}
+    }
+  });
+  const hits=await run('demo','x{400}','gu',new AbortController().signal,files);
+  assert.deepEqual(structuredClone(hits),[['other.tex','x'.repeat(400)]]);
+});

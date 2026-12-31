@@ -160,6 +160,9 @@ def main():
             saved = checked_result(conn.getresponse(), 'read', args.project, verify_path)
             if saved['content'] != text:
                 sys.exit('Write acknowledged but read-back differs. Read and merge before retrying.')
+            if args.operation == 'update' and saved['version'] != result['version']:
+                sys.exit('Write acknowledged but the version changed during verification. '
+                         'Check the project and read the current file before editing again.')
             result.update(verified=True, version=saved['version'])
         if args.operation != 'read':
             result['compiled'] = False

@@ -1231,7 +1231,11 @@ async function api(method, path, body = null, signal) {
     }
     return data;
   }
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  if (!resp.ok) {
+    const err = new Error(`HTTP ${resp.status}`);
+    err.status = resp.status;
+    throw err;
+  }
   return resp;
 }
 
