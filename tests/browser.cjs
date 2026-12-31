@@ -1179,13 +1179,24 @@ Another line in the right column.
       await search.fill('x{400}');
       await page.locator('#search-regex').evaluate(b=>b.click());
       const longHit=page.locator('#search-results [data-file="upload.tex"] mark[data-clipped]').first();
-      // Wait for the asynchronous project scan to finish. Report a failed
-      // scan directly instead of waiting for a match that cannot appear.
-      await page.waitForFunction(()=>{
-        const status=document.getElementById('search-status').textContent;
-        return status && status!=='…';
-      });
-      assert.ok(await longHit.count(),await page.locator('#search-status').textContent());
+      // The status is shared by successive searches. Wait for this query's
+      // clipped preview, then verify that navigation selects the full match.
+      assert.equal(await search.inputValue(),'x{400}');
+      assert.equal(await page.locator('#search-regex').getAttribute('aria-pressed'),'true');
+      try {
+        await longHit.waitFor({state:'attached',timeout:10000});
+      } catch (error) {
+        const scan=await page.evaluate(()=>({
+          status:document.getElementById('search-status').textContent,
+          hits:Array.from(document.querySelectorAll('#search-results mark')).slice(0,5).map(mark=>({
+            expectedFile:mark.closest('[data-file]')?.dataset.file==='upload.tex',
+            column:mark.dataset.column,length:mark.textContent.length,clipped:mark.hasAttribute('data-clipped')
+          }))
+        }));
+        throw new Error('Missing clipped regex preview '+JSON.stringify(scan),{cause:error});
+      }
+      assert.equal(await longHit.getAttribute('data-column'),'0');
+      assert.equal(await longHit.textContent(),'x'.repeat(300));
       await longHit.evaluate(mark=>mark.click());
       await page.waitForFunction(async()=>{
         const {EditorView}=await import('/vendor/cm-view.js');
