@@ -1,4 +1,4 @@
-import {outputZip} from './compile-output.js?v=outputs3';
+import {outputZip} from './compile-output.js?v=outputs5';
 import {responseOrder} from './request-order.js?v=1';
 import {workspaceFetch,bindWorkspace} from './workspace-request.js?v=1';
 import {entries} from './references-panel.js?v=bib20';

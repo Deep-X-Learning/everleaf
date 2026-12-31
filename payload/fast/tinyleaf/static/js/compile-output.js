@@ -1,5 +1,5 @@
 import {workspaceFetch} from './workspace-request.js?v=1';
-const sourceLocation=/^(.+?\.(?:tex|sty|cls|bib|bbl)):(\d+):/;
+const sourceLocation=/^(.+?\.(?:tex|ltx|sty|cls|bib|bbl|bst|tikz)):(\d+):/i;
 
 // latexmk -cd reports relative paths from the main file's directory.
 // Resolve only to known project files, including parent-relative inputs.
@@ -20,24 +20,30 @@ export function resolveLogPath(raw,main,known){
   return !absolute&&has(raw)?raw:null;
 }
 
+function severity(message,location){
+  return /^(Overfull|Underfull)|^(?:LaTeX|Package|Class).* Info:/.test(message)?'info':
+    /^(?:LaTeX|Package|Class|pdfTeX|LuaTeX|XeTeX|Font|Module).*Warning:|^Warning[: ]|^BibTeX:|^Warning--/i.test(message)?'warning':
+    location||/^!|^.*(?:LaTeX|Package .+) Error:|^Compilation failed|^Internal error|^fatal|^I couldn't open database file/i.test(message)?'error':null;
+}
+
 export function messages(lines,main,files){
   const latest=lines.reduce((start,s,i)=>/^This is (pdfTeX|Lua|XeTeX)/.test(s)?i:start,0);
   const found=new Map(), known=new Set(files);
   for(let i=0;i<lines.length;i++){
     let text=lines[i].trim();
-    const bib=/^Warning--|^BibTeX:|^I couldn't open database file/.test(text);
-    if(i<latest&&!bib)continue;
     const location=text.match(sourceLocation);
-    const kind=/^(Overfull|Underfull)|^(?:LaTeX|Package|Class).* Info:/.test(text)?'info':
-      /^(?:LaTeX|Package|Class|pdfTeX|Font|Module).*Warning:|^Warning[: ]|^BibTeX:|^Warning--/i.test(text)?'warning':
-      location||/^!|^.*(?:LaTeX|Package .+) Error:|^Compilation failed|^Internal error|^fatal|^I couldn't open database file/i.test(text)?'error':null;
+    // A file-line prefix can also introduce a warning or box diagnostic.
+    const message=location?text.slice(location[0].length).trimStart():text;
+    const bib=/^Warning--|^BibTeX:|^I couldn't open database file/.test(message);
+    if(i<latest&&!bib)continue;
+    const kind=severity(message,location);
     if(!kind)continue;
     const start=i;
     if(kind==='warning'){
       text=text.replace(/^Warning--/,'BibTeX: ');
       while(i-start<12&&lines[i+1]&&!/[.]$/.test(text)&&!bib){
         const next=lines[i+1];
-        if(sourceLocation.test(next.trim()))break;
+        if(sourceLocation.test(next.trim())||severity(next.trim()))break;
         if(/^\([\w.-]+\)\s+/.test(next))text+=' '+next.replace(/^\([\w.-]+\)\s+/,'');
         else if(lines[i].length>=79&&next.trim()&&!/^(?:!|Package |LaTeX |Warning|Overfull|Underfull)/.test(next))text+=next;
         else break;

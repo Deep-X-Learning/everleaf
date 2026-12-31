@@ -23,7 +23,7 @@ globalThis.document={
 };
 globalThis.window={addEventListener(){}};
 
-function setup(t){
+function setup(t,overrides={}){
   const button=element(),controller=new AbortController(),calls=[],shown=[];
   button.parentElement=element();
   t.after(()=>controller.abort());
@@ -32,9 +32,10 @@ function setup(t){
     request:async params=>{
       if(params.op==='forward')return Response.json({id:params.id});
       calls.push(params);
-      return new Response(JSON.stringify({lines:[],id:calls.length})+'\n'+(params.draft?'draft':'full'));
+      return new Response(JSON.stringify({lines:[],id:calls.length})+'\n%PDF-'+(params.draft?'draft':'full'));
     },
-    display:async blob=>{shown.push(await blob.text())}
+    display:async blob=>{shown.push(await blob.text())},
+    ...overrides
   });
   return {build,button,calls,shown,controller,group:button.parentElement.children[0]};
 }
@@ -45,7 +46,7 @@ test('settings changed during a build apply once to the displayed PDF',async t=>
   for(const mode of [true,false,true])build.set('draft',mode);
   assert.equal(calls.length,1);
   await compiling;
-  assert.deepEqual(shown,['full','draft']);
+  assert.deepEqual(shown,['%PDF-full','%PDF-draft']);
   assert.equal(await build.locate('forward',{},()=>null).then(data=>data.id),2);
 });
 
@@ -55,7 +56,7 @@ test('reverting draft mode before completion avoids redundant compilation',async
   build.set('draft',true);
   build.set('draft',false);
   await compiling;
-  assert.deepEqual(shown,['full']);
+  assert.deepEqual(shown,['%PDF-full']);
 });
 
 test('initial PDF load defers draft and scratch requests until ready',async t=>{
@@ -67,7 +68,7 @@ test('initial PDF load defers draft and scratch requests until ready',async t=>{
   button.disabled=false;
   await build.ready();
   assert.equal(calls[0].scratch,true);
-  assert.deepEqual(shown,['draft']);
+  assert.deepEqual(shown,['%PDF-draft']);
 });
 
 test('leaving the viewer discards pending draft changes',async t=>{
@@ -123,4 +124,36 @@ test('open compilation log clears the busy message when a build finishes',async 
   assert.equal(message(),'Compiling…');
   await compiling;
   assert.equal(message(),'Recompile to see logs.');
+});
+
+test('a late compiler response cannot notify a viewer that has left', async t=>{
+  for(const status of [429,500]){
+    const alerts=[];
+    const {build,controller}=setup(t,{
+      request:async()=>new Response(null,{status}),notice:text=>alerts.push(text)
+    });
+    const pending=build.run();
+    controller.abort();
+    await pending;
+    assert.deepEqual(alerts,[]);
+  }
+});
+
+test('a missing or malformed PDF leaves the previous log and lookup intact',async t=>{
+  const reports=[],alerts=[];
+  const replies=[
+    '{"status":"success","lines":["ok"],"id":"old"}\n%PDF-1.7',
+    '{"status":"success","lines":["truncated"],"id":"next"}\n',
+    '{"status":"success","lines":["bad header"],"id":"next"}\nBAD',
+    '{"status":"error","lines":["compiler error"],"id":"err"}\n',
+  ];
+  const {build,shown}=setup(t,{
+    request:async params=>params.op==='forward'?Response.json({id:params.id}):new Response(replies.shift()),
+    notice:text=>alerts.push(text),onLog:lines=>{reports.push(lines);return []}
+  });
+  for(let i=0;i<4;i++)await build.run();
+  assert.deepEqual(shown,['%PDF-1.7']);
+  assert.equal(alerts.length,2);
+  assert.deepEqual(reports,[['ok'],['compiler error']]);
+  assert.equal((await build.locate('forward',{},()=>null)).id,'old');
 });

@@ -215,3 +215,57 @@ for(const ending of ['\n\n','\r\n\r\n']){
     assert.equal(raw,wire);
   }
 }
+
+// Some gateways include an empty content array alongside Codex output.
+// Both formats must still present the exact tool arguments for review.
+{
+  const call={type:'function_call',call_id:'cmd1',name:'shell',arguments:'{"cmd":"pwd"}'};
+  const payload={content:[],output:[call]};
+  const expected=[{name:'shell',input:call.arguments}];
+  for(const res of [Response.json(payload),stream([{type:'response.completed',response:payload}])]){
+    const seen=[];
+    await readEvents(res,true,()=>{},tr,requests=>seen.push(...requests));
+    assert.deepEqual(seen,expected);
+  }
+  const added={type:'response.output_item.added',output_index:0,item:{...call,arguments:''}};
+  for(const frames of [
+    [added,{type:'response.completed',response:{output:[call]}}],
+    [added,{type:'response.function_call_arguments.delta',output_index:0,delta:'{"cmd":'},
+      {type:'response.function_call_arguments.delta',output_index:0,delta:'"pwd"}'},
+      {type:'response.completed',response:{output:[]}}],
+    [added,{type:'response.function_call_arguments.done',output_index:0,arguments:call.arguments},
+      {type:'response.completed',response:{output:[]}}]
+  ]){
+    const seen=[];
+    const response=stream(frames);
+    response.headers.set('content-type','Text/Event-Stream; charset=UTF-8');
+    await readEvents(response,true,()=>{},tr,requests=>seen.push(...requests));
+    assert.deepEqual(seen,expected);
+  }
+}
+console.log('PASS Codex reviews streamed arguments once even with an empty content field');
+
+{
+  const patch='*** Begin Patch\n*** Update File: 章节.tex\n@@\n-old\n+new\n*** End Patch';
+  const item={type:'custom_tool_call',id:'item1',name:'apply_patch',call_id:'tool1',input:''};
+  const start={type:'response.output_item.added',output_index:0,item};
+  const frames=[start,...[patch.slice(0,17),patch.slice(17)].map(delta=>({
+    type:'response.custom_tool_call_input.delta',item_id:item.id,output_index:0,delta
+  }))];
+  const done={type:'response.custom_tool_call_input.done',item_id:item.id,output_index:0,input:patch};
+  const complete=output=>({type:'response.completed',response:{output}});
+  const final={...item,input:patch};
+  for(const events of [[...frames,complete([])],[start,done,complete([])],[start,complete([final])],
+    [...frames,done,complete([final])]]){
+    const seen=[];
+    const res=stream(events);
+    const wire=await res.clone().text();
+    assert.equal(await readEvents(res,true,()=>{},tr,items=>seen.push(...items)),wire);
+    assert.deepEqual(seen,[{name:'apply_patch',input:patch}]);
+  }
+  await assert.rejects(readEvents(stream([start,{...done,item_id:'other'},complete([])]),
+    true,()=>{},tr,assert.fail),/interrupted/);
+  await assert.rejects(readEvents(stream([...frames,complete([])]),true,()=>{},tr,
+    ()=>{throw Error('declined')}),/declined/);
+}
+console.log('PASS Codex patch tool review keeps the complete input and respects cancellation');

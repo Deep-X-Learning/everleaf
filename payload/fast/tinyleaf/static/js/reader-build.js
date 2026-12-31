@@ -1,5 +1,5 @@
-import {readerLog} from './reader-log.js?v=outputs4'
-import {messages} from './compile-output.js?v=outputs3'
+import {readerLog} from './reader-log.js?v=outputs5'
+import {messages} from './compile-output.js?v=outputs5'
 export function readerBuild({button,request,display,settings,t,notice,active,signal,scope,onLog,jump}){
  const make=(parent,tag,cls,text='')=>{
   const el=document.createElement(tag)
@@ -146,20 +146,28 @@ export function readerBuild({button,request,display,settings,t,notice,active,sig
   busy=true;button.disabled=true;button.setAttribute('aria-busy','true')
   try{
    const r=await request({op:'compile',...prefs,scratch:scratch||fresh})
+   if(signal.aborted||!active())return
    if(r.status===429){notice(t('Compiler busy. Please try again shortly.','编译器繁忙，请稍后重试。'));return}
    if(!r.ok)throw Error()
    const bytes=new Uint8Array(await r.arrayBuffer()),split=bytes.indexOf(10)
    if(!active()||signal.aborted)return
-   const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(0,split)))
+   if(split<1)throw Error()
+   const decoder=new TextDecoder()
+   const meta=JSON.parse(decoder.decode(bytes.subarray(0,split)))
+   // Errors may legitimately carry only a log. An incomplete success
+   // must not replace the report or mark the source version as displayed.
+   const pdf=bytes.subarray(split+1)
+   if(!Array.isArray(meta.lines)||!meta.lines.every(line=>typeof line==='string')||
+      (pdf.length?decoder.decode(pdf.subarray(0,5))!=='%PDF-':meta.status==='success'))throw Error()
    const seq=++logRequest
    fresh=false
    setLog(meta.lines,meta.outputs,meta.id)
-   if(split+1>=bytes.length){version=meta.version;output.open(true);return}
-   const shown=await display(new Blob([bytes.subarray(split+1)],{type:'application/pdf'}))
+   if(!pdf.length){version=meta.version;output.open(true);return}
+   const shown=await display(new Blob([pdf],{type:'application/pdf'}))
    if(shown!==false&&seq===logRequest&&active()&&!signal.aborted){
     previewId=meta.id;version=meta.version
    }
-  }catch{if(active())notice(t('Could not compile this preview. Please retry.','预览编译失败，请重试。'))}
+  }catch{if(!signal.aborted&&active())notice(t('Could not compile this preview. Please retry.','预览编译失败，请重试。'))}
   finally{
    output.busy(false);busy=false;button.disabled=false;button.removeAttribute('aria-busy')
    // Settings can change during compilation. Only rebuild for a net change.

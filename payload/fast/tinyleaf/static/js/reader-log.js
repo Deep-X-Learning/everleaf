@@ -1,4 +1,4 @@
-import {renderMessages,outputZip,outputMenu} from './compile-output.js?v=outputs3'
+import {renderMessages,outputZip,outputMenu} from './compile-output.js?v=outputs5'
 
 export function readerLog({group,log,make,t,signal,jump,clear,notice,download}){
  const pane=group.closest('#pdf-pane,#pdf')

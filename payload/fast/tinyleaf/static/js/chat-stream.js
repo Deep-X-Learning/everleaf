@@ -2,11 +2,27 @@
 // are displayed; thinking, tool input and encrypted reasoning stay out of chat.
 export class TruncatedTool extends Error {}
 export async function readEvents(res,native,onText,tr,approve,onUsage){
- async function review(items){
+ async function review(data,streamed=[]){
   if(!native)return;
-  const calls=items.filter(item=>item&&!['message','reasoning','text','thinking','redacted_thinking'].includes(item.type));
+  const output=Array.isArray(data.output)?data.output:[];
+  const content=Array.isArray(data.content)?data.content:[];
+  // A gateway can include both arrays. A final call may fill in an
+  // empty item.added placeholder. Keep conflicting nonempty arguments.
+  const items=new Map();
+  for(const item of [...streamed,...output,...content]){
+   if(!item)continue;
+   const field=item.type==='custom_tool_call'?'input':'arguments';
+   const value=item[field];
+   if((item.type==='function_call'||item.type==='custom_tool_call')&&item.call_id&&!value&&
+     output.some(final=>final?.type===item.type&&final.call_id===item.call_id&&
+      final.name===item.name&&final[field]))continue;
+   const key=item.call_id&&item.name&&typeof value==='string'
+    ?[item.type,item.call_id,item.name,value]:item;
+   items.set(JSON.stringify(key),item);
+  }
+  const calls=[...items.values()].filter(item=>item&&!['message','reasoning','text','thinking','redacted_thinking'].includes(item.type));
   const requests=calls.filter(item=>!['Read','Glob','Grep'].includes(item.name)).map(item=>({
-   name:item.name||item.type,input:item.arguments??item.input??item
+   name:item.name||item.type,input:item.type==='custom_tool_call'?item.input??item:item.arguments??item.input??item
   }));
   if(requests.length)await approve(requests);
  }
@@ -20,11 +36,11 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
     '工具参数超出输出上限，未执行不完整的命令。'));
   }
  }
- if(!res.headers.get('content-type')?.includes('text/event-stream')){
+ if(res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='text/event-stream'){
   const raw=await res.text(),data=JSON.parse(raw);
   validate(data);
   onUsage?.(data.usage);
-  await review(data.content||data.output||[]);
+  await review(data);
   return native?raw:data;
  }
  const reader=res.body.getReader(),decoder=new TextDecoder();
@@ -37,6 +53,21 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   switch(e.type){
    case 'response.output_text.delta':onText(e.delta);break;
    case 'response.output_item.added':case 'response.output_item.done':output[e.output_index??output.length]=e.item;break;
+   case 'response.custom_tool_call_input.delta':
+   case 'response.custom_tool_call_input.done':
+   case 'response.function_call_arguments.delta':
+   case 'response.function_call_arguments.done':{
+    const item=output[e.output_index];
+    const custom=e.type.startsWith('response.custom_tool_call_input.');
+    const field=custom?'input':'arguments';
+    if(!item||item.type!==(custom?'custom_tool_call':'function_call')||
+       (item.id&&e.item_id&&item.id!==e.item_id))throw failed();
+    const append=e.type.endsWith('.delta');
+    const value=append?e.delta:e[field];
+    if(typeof value!=='string')throw failed();
+    item[field]=append?(item[field]??'')+value:value;
+    break;
+   }
    case 'response.completed':
     result=e.response;
     if(!result.output?.length)result.output=output;
@@ -94,18 +125,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   validate(result);
   args.forEach((json,i)=>{if(json)blocks[i].input=JSON.parse(json)});
   onUsage?.(result?.usage);
-  if(native){
-   // Codex reports the same call in item.done and response.completed.
-   // Ignore metadata order but keep different arguments or distinct IDs.
-   const calls=new Map();
-   for(const item of [...output,...(result.output||[])]){
-    if(!item)continue;
-    const key=item.call_id&&item.name&&typeof item.arguments==='string'
-     ?[item.type,item.call_id,item.name,item.arguments]:item;
-    calls.set(JSON.stringify(key),item);
-   }
-   await review(result.content||[...calls.values()]);
-  }
+  await review(result,output);
   return native?raw:result;
  }catch(error){reader.cancel().catch(()=>{});throw error}
  finally{reader.releaseLock()}

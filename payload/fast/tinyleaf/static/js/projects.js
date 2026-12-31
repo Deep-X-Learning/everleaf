@@ -5,14 +5,14 @@ import {writeSnapshot,saveBatch,responseOrder} from './request-order.js?v=savegu
 import {assetPane,isFigure,assetBlob} from './project-asset.js?v=2';
 import {editPath,reviewPath,eyePath} from './reader-icons.js?v=viewdetail1'
 import {divider as paneDivider,dragPane} from './desk-split.js?v=track3'
-import {readerBuild} from './reader-build.js?v=preview13'
+import {readerBuild} from './reader-build.js?v=preview14'
 let viewerBuild
 import {navigation,sourcePosition,sourceLine,clickedText} from './pdf-navigation.js?v=sync29'
 import {fileDialog} from './add-files.js?v=dialog27';
 import {pdfLinks} from './pdf-links.js?v=linknav2';
 import {equationPreview,editTerms,watchActivity} from './settings-tools.js?v=revoke2';
 import {activeFor,configureProofreading} from './ai-proofread.js?v=aiwrite1';
-import {messages,artifacts,renderMessages,fillOutputs,resolveLogPath} from './compile-output.js?v=outputs4';
+import {messages,artifacts,renderMessages,fillOutputs,resolveLogPath} from './compile-output.js?v=outputs5';
 import {preferences as localStorage,flushPreferences,refreshPreferences} from './account-store.js?v=revoke2';
 const accountRoot=document.documentElement.dataset;
 import {bindWorkspace,workspaceFetch} from './workspace-request.js?v=1';
@@ -1496,15 +1496,15 @@ function setStatus(msg, level = "info") {
 // ══════════════════════════════════════════
 // Init
 // ══════════════════════════════════════════
-import {projectDashboard} from './dashboard.js?v=import25';
+import {projectDashboard} from './dashboard.js?v=import26';
 import {referencesPanel,importRecords} from './references-panel.js?v=bib20';
 import {configureEdits} from './ai-apply.js?v=syncblank1';
 import {modelAssistant,proofModel,refreshProofreading} from './model-assistant.js?v=draft5';
 import {invalidateAttachments} from './ai-context.js?v=scope15';
 import {selectionTools,moveCommentDraft} from './review-panel.js?v=review28';
 import {collaboration} from './team.js?v=review31';
-import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats22';
-import {sharedProviders} from './web-provider.js?v=terminal1';
+import {codeExtensions,catalog,extensionKey} from './code-extensions.js?v=chats23';
+import {sharedProviders} from './web-provider.js?v=terminal2';
 import {githubUpload} from './github-upload.js?v=saveguard8';
 const team=collaboration({api,S,paperChanged,paperPreview,Decoration,WidgetType,StateField,StateEffect,openFile,openFileAtLine,loadPDF,refreshFiles,scheduleBuild,ChangeSet,Transaction,EditorState,EditorView,Compartment,language:()=>currentLang,toast:showToast,
  render:()=>{renderTabs();renderFileTree()},save:saveDirtyTabs});
@@ -4860,8 +4860,8 @@ function buildLogLineHTML(line) {
   line=line.replace(/\bbuild\/tinyleaf\//g,'build/preview/')
            .replace(/(?:\/[^/\s]+)*\/\.tinyleaf\/[^/\s]+\/tinyleaf\/body\.sh/g,'body.sh');
   // Matches -file-line-error format: ./path/file.tex:42: or /workspace/path/file.tex:42:
-  // Character set covers typical LaTeX file paths (alphanumeric, slashes, dots, hyphens, underscores).
-  const re = /((?:\.\/|\/workspace\/)?[-\w./]+\.(?:tex|sty|bib|cls|bbl)):(\d+):/g;
+  // Match the full path. A suffix after a space can name a different file.
+  const re = /^\s*(.+?\.(?:tex|ltx|sty|cls|bib|bbl|bst|tikz)):(\d+):/gi;
   let result = "";
   let lastIndex = 0;
   let match;

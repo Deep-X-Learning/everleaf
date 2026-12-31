@@ -146,7 +146,7 @@ const [, , tmp, port] = process.argv;
       },{times:1});
       await page.reload();
       const archive=await page.evaluate(async()=>{
-        const {outputZip}=await import('/static/js/compile-output.js?v=outputs3');
+        const {outputZip}=await import('/static/js/compile-output.js?v=outputs5');
         const tex=String.raw`\documentclass[twocolumn]{article}
 \begin{document}
 The first source line has some detailed material.
@@ -494,7 +494,7 @@ Another line in the right column.
       console.log('PASS transient PDF transfer failures retry without another compilation');
     }
     assert.deepEqual(await page.evaluate(async () => {
-      const { readerBuild } = await import('/static/js/reader-build.js?v=preview13');
+      const { readerBuild } = await import('/static/js/reader-build.js?v=preview14');
       const host = document.createElement('div');
       host.innerHTML = '<div id="pdf"><div id="actions"><button></button></div><div id="preview"></div></div>';
       const controller = new AbortController();
@@ -507,7 +507,7 @@ Another line in the right column.
           if (op === 'inverse') return new Promise(resolve => { expire = () => resolve(new Response(null, { status: 410 })); });
           if (op !== 'compile') return Response.json(id);
           job++;
-          return new Response(JSON.stringify({ id: 'job' + job, lines: [], outputs: [], version: job }) + '\n' + (job === 2 ? '' : 'pdf'));
+          return new Response(JSON.stringify({ id: 'job' + job, lines: [], outputs: [], version: job }) + '\n' + (job === 2 ? '' : '%PDF-1.7'));
         },
       });
       const locate = (op = 'forward') => build.locate(op, {}, () => 'fallback');
@@ -572,7 +572,7 @@ Another line in the right column.
     {
       const archive=page.waitForEvent('download',{timeout:6000});
       const ids=await page.evaluate(async()=>{
-        const {readerBuild}=await import('/static/js/reader-build.js?v=preview13');
+        const {readerBuild}=await import('/static/js/reader-build.js?v=preview14');
         const host=document.createElement('div');
         host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
         const controller=new AbortController(),ids=[];
@@ -589,7 +589,7 @@ Another line in the right column.
               return new Response(id+' '+name);
             }
             const key='job'+(++job);
-            return new Response(JSON.stringify({id:key,version:key,lines:[key],outputs:['output.aux','output.bbl']})+'\npdf');
+            return new Response(JSON.stringify({id:key,version:key,lines:[key],outputs:['output.aux','output.bbl']})+'\n%PDF-1.7');
           },
         });
         try{
@@ -653,7 +653,7 @@ Another line in the right column.
       console.log('PASS stop before the compilation ID arrives cancels exactly once');
     }
     assert.deepEqual(await page.evaluate(async()=>{
-      const {readerBuild}=await import('/static/js/reader-build.js?v=preview13');
+      const {readerBuild}=await import('/static/js/reader-build.js?v=preview14');
       const host=document.createElement('div'),controller=new AbortController();
       host.innerHTML='<div id="pdf"><div><button></button></div><div id="preview"></div></div>';
       const interval=window.setInterval;
@@ -667,7 +667,7 @@ Another line in the right column.
           request:async({op})=>{
             if(op==='version')return new Promise(resolve=>release=()=>resolve(Response.json({version:'old'})));
             const id=String(++requests);
-            return new Response(JSON.stringify({id,version:id,lines:[]})+'\npdf');
+            return new Response(JSON.stringify({id,version:id,lines:[]})+'\n%PDF-1.7');
           },
         });
         build.prefs.auto=true;
@@ -2103,7 +2103,7 @@ Another line in the right column.
       return route.fulfill({json:{name:'test-copy'}});
     });
     const latestUrl=await page.evaluate(async()=>{
-      const {projectDashboard}=await import('/static/js/dashboard.js?v=import25');
+      const {projectDashboard}=await import('/static/js/dashboard.js?v=import26');
       const pending=[];
       let failedLookups=0;
       const desk=projectDashboard({current:()=> 'copy-test',language:()=> 'en',save:async()=>{},
