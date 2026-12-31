@@ -168,3 +168,41 @@ with TemporaryDirectory() as tmp:
     assert result.inputs == {1:'paper/main.tex', 2:'paper/chapter.tex',
                              4:'chapter.tex', 5:'chapter.tex', 6:'chapter.tex'}
 print('PASS SyncTeX paths use the nested main document directory')
+
+# A sync utility can preserve mtime and file length during an in-place overwrite.
+# A previous API version must never authorize an edit of the replacement text.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source = root / 'main.tex'
+    source.write_text('Alpha')
+    def external(text):
+        st = source.stat()
+        source.write_text(text)
+        os.utime(source, ns=(st.st_atime_ns, st.st_mtime_ns))
+    def paper(**opts):
+        payload = dict(file='main.tex', client='paper-api', author='owner@example.org',
+                       uid=1, access='owner', **opts)
+        return live.sync(SimpleNamespace(json=lambda: payload, body=b'{}'), 'demo')
+    with patch.object(server, '_config', {'config_dir':root}), \
+            patch.object(handlers, '_get_project_dir', return_value=root), \
+            patch.object(server, 'project_history', return_value=MagicMock(last={'main.tex':'initial'})):
+        first = paper()
+        external('Bravo')
+        second = paper()
+        assert second['content'] == 'Bravo' and second['version'] != first['version']
+        external('Delta')
+        retry = paper(base=second['version'], tx='stale', changes=[[0,5,'Gamma']])
+        assert retry['content'] == 'Delta' and retry['version'] != second['version']
+        assert source.read_text() == 'Delta'
+        assert paper()['version'] == retry['version']
+        history = MagicMock(last={})
+        history.checkpoint.side_effect = lambda: external('Hotel')
+        with patch.object(server, 'project_history', return_value=history):
+            try:
+                paper(base=retry['version'], tx='racing', changes=[[0,5,'Gamma']])
+            except server.HTTPException as exc:
+                assert exc.status_code == 409
+            else:
+                raise AssertionError('External edit during checkpoint was overwritten')
+        assert source.read_text() == 'Hotel'
+print('PASS same-size external changes with preserved mtime invalidate paper versions')

@@ -81,8 +81,19 @@ def sync(request,name):
         entry=records.get(key,{})
         rows=entry.get('rows',[])
         doc=files.get(path)
-        if not doc or doc['stamp']!=stamp(path):
-            doc=files[path]=dict(stamp=stamp(path),version=secrets.token_hex(12),events=deque(),size=0)
+        current=stamp(path)
+        # Paper clients read complete snapshots. External sync tools may
+        # overwrite in place and restore mtime, so also bind the version
+        # to the normalized text, without re-reading on browser cursor polls.
+        paper=fingerprint=None
+        if client=='paper-api':
+            paper=handlers.handle_read_file(config,name,key)
+            fingerprint=tracking.digest(paper['content'])
+            if current!=stamp(path):abort(409,'Document changed')
+        if (not doc or doc['stamp']!=current or
+                (paper is not None and 'digest' in doc and doc['digest']!=fingerprint)):
+            doc=files[path]=dict(stamp=current,version=secrets.token_hex(12),events=deque(),size=0)
+        if paper is not None:doc['digest']=fingerprint
         # A refresh or another tab must not create a second cursor for this account.
         who=(root,data['uid'])
         now=time.monotonic()
@@ -122,7 +133,7 @@ def sync(request,name):
             for i,event in enumerate(events):
                 if event['base']==base:
                     return dict(version=doc['version'],events=list(events)[i:],peers=peers,**meta)
-            result=handlers.handle_read_file(config,name,key)
+            result=paper if paper is not None else handlers.handle_read_file(config,name,key)
             return dict(result,version=doc['version'],peers=peers,**meta)
         changes=data.get('changes')
         if changes is not None:
@@ -130,7 +141,7 @@ def sync(request,name):
             if data['access']=='review':data['tracking']=True
             tx=data.get('tx')
             if not isinstance(tx,str) or len(tx)>80:abort(400,'Invalid edit')
-            before=path.read_text(encoding='utf-8')
+            before=paper['content'] if paper is not None else path.read_text(encoding='utf-8')
             try:updated=apply(before,changes)
             except (ValueError,TypeError):abort(400,'Invalid change')
             if meta.get('staleReview') and data.get('tracking'):abort(409,'File changed outside review. Check existing suggestions.')
@@ -154,6 +165,12 @@ def sync(request,name):
                     with tmp.open('x',encoding='utf-8') as out:
                         out.write(updated)
                     if stamp(path)!=doc['stamp']:abort(409,'Document changed')
+                    if paper is not None:
+                        # A history checkpoint can take long enough for a
+                        # second in-place write between the read and commit.
+                        if (path.is_symlink() or path.stat().st_size>PAPER_TEXT_LIMIT or
+                                tracking.digest(path.read_text(encoding='utf-8'))!=fingerprint):
+                            abort(409,'Document changed')
                     # Keep the original inode until the atomic review write
                     # succeeds. Rollback needs no new data blocks on a full disk.
                     if save_rows:
