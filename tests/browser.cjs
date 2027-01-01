@@ -165,6 +165,7 @@ Another line in the right column.
         return [...new Uint8Array(await outputZip([
           ['paper.tex',new TextEncoder().encode(tex)],
           ['notes.txt',new TextEncoder().encode('Review notes')],
+          ['scan.TIFF',new Uint8Array([73,73,42,0,8,0,0,0,255])],
           ['chart.svg',new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>')]
         ]).arrayBuffer())];
       });
@@ -296,6 +297,18 @@ Another line in the right column.
       await tab('paper.tex').click();
       await active('paper.tex');
       console.log('PASS active asset survives reload and failed tab restores are retried on the next load');
+      // Even when the browser cannot decode a TIFF, preserve the binary
+      // download instead of routing it to the text synchronization endpoint.
+      await page.locator('#file-tree .file-item[title="scan.TIFF"]').click();
+      await active('scan.TIFF');
+      const savedScan=page.waitForEvent('download',{timeout:5000});
+      await page.locator('.project-asset.active .asset-download').click({timeout:4000});
+      const scan=await savedScan;
+      assert.equal(scan.suggestedFilename(),'scan.TIFF');
+      assert.deepEqual([...fs.readFileSync(await scan.path())],[73,73,42,0,8,0,0,0,255]);
+      await tab('paper.tex').click();
+      await active('paper.tex');
+      console.log('PASS undecodable TIFF stays downloadable as an original binary asset');
       // Simulate a cleared draft cache while a full PDF still exists.
       await page.evaluate(()=>localStorage.setItem('paper-AutoPaper-draft','1'));
       await page.reload();

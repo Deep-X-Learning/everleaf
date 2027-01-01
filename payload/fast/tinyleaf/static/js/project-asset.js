@@ -1,10 +1,10 @@
 // A project figure has its own document and lifetime, separate from the build.
-export const isFigure=path=>/\.(pdf|png|jpe?g|gif|svg|webp|bmp|ico)$/i.test(path);
+export const isFigure=path=>/\.(pdf|png|jpe?g|gif|svg|webp|bmp|tiff?|ico)$/i.test(path);
 
 // The output endpoint serves binary data, figures and PDFs. Never save
 // a partial response or a login/error page under a project filename.
 export function assetBlob(response){
- const type=response.headers.get('content-type')?.split(';')[0];
+ const type=response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
  if(response.status!==200||!(type==='application/octet-stream'||type==='application/pdf'||type?.startsWith('image/')))throw Error();
  return response.blob();
 }

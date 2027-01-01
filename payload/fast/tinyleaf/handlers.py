@@ -905,6 +905,8 @@ _OUTPUT_MIME_MAP = {
     ".svg": "image/svg+xml",
     ".webp": "image/webp",
     ".bmp": "image/bmp",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
     ".ico": "image/x-icon",
 }
 
