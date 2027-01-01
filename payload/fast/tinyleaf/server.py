@@ -1,5 +1,6 @@
 """HTTP server for tinyleaf, built on zerodep httpserver."""
 
+from contextlib import contextmanager
 import email.utils
 import hmac
 import logging
@@ -767,13 +768,33 @@ def _write_document(data, name, file_path):
         return result
 
 
+@contextmanager
+def _tree_mutation(name):
+    """Capture destructive changes even before the project history is opened."""
+    from tinyleaf import live
+
+    # Keep the lock order used by collaborative edits and history restores.
+    with live.lock:
+        history = project_history(name)
+        if history is None:
+            yield
+            return
+        with history.lock:
+            history.checkpoint()
+            try:
+                yield
+            finally:
+                # A multi-file upload may have published some files before failing.
+                history.checkpoint()
+
+
 @app.delete("/api/projects/<name>/files/<path:file_path>")
 def api_delete_file(request, name, file_path):
     from tinyleaf.handlers import handle_delete_file
 
     from tinyleaf import live
 
-    with live.lock:
+    with _tree_mutation(name):
         result = handle_delete_file(_config, name, file_path)
         live.created += 1
         return result
@@ -923,7 +944,7 @@ def api_rename_path(request, name):
 
     from tinyleaf import live
 
-    with live.lock:
+    with _tree_mutation(name):
         result = handle_rename_path(request.json(), _config, name)
         live.created += 1
         return result
@@ -971,7 +992,8 @@ def api_new_asset(request, name, file_path):
 def api_upload(request, name):
     from tinyleaf.handlers import handle_upload
 
-    return handle_upload(request, _config, name)
+    with _tree_mutation(name):
+        return handle_upload(request, _config, name)
 
 
 # ── Git routes ──

@@ -1148,27 +1148,34 @@ Another line in the right column.
     {
       await page.evaluate(()=>document.getElementById('tab-search').click());
       const search=page.locator('#project-search-input');
-      await search.fill('windowTest');
-      await search.press('Enter');
-      const marks=page.locator('#search-results mark');
-      await marks.nth(1).waitFor({state:'attached',timeout:5000});
-      assert.deepEqual(await marks.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.column))),[0,410]);
-      const original=await page.locator('.editor-tab-pane.active').getAttribute('data-path');
-      let release;
-      const gate=new Promise(resolve=>{release=resolve});
-      await page.route('**/sync',async route=>{
-        if(route.request().postDataJSON().file==='upload.tex')await gate;
-        await route.continue();
-      });
-      const pending=page.waitForRequest(r=>r.url().endsWith('/sync')&&r.postDataJSON().file==='upload.tex',{timeout:5000});
-      await marks.last().evaluate(mark=>mark.click());
-      const read=await pending;
-      await search.fill('changed query');
-      release();
-      await (await read.response()).finished();
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      assert.equal(await page.locator('.editor-tab-pane.active').getAttribute('data-path'),original);
-      await page.unroute('**/sync');
+      for (const cancelBy of ['input', 'focus']) {
+        await search.fill('windowTest');
+        await search.press('Enter');
+        const marks=page.locator('#search-results mark');
+        await marks.nth(1).waitFor({state:'attached',timeout:5000});
+        assert.deepEqual(await marks.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.column))),[0,410]);
+        const original=await page.locator('.editor-tab-pane.active').getAttribute('data-path');
+        let release;
+        const gate=new Promise(resolve=>{release=resolve});
+        await page.route('**/sync',async route=>{
+          if(route.request().postDataJSON().file==='upload.tex')await gate;
+          await route.continue();
+        });
+        const pending=page.waitForRequest(r=>r.url().endsWith('/sync')&&r.postDataJSON().file==='upload.tex',{timeout:5000});
+        await marks.last().evaluate(mark=>mark.click());
+        const read=await pending;
+        if (cancelBy === 'input') await search.fill('changed query');
+        else await search.click();
+        release();
+        await (await read.response()).finished();
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(await page.locator('.editor-tab-pane.active').getAttribute('data-path'),original);
+        if (cancelBy === 'focus') {
+          assert.ok(await search.evaluate(el=>el===document.activeElement));
+          assert.equal(await marks.count(),2);
+        }
+        await page.unroute('**/sync');
+      }
       console.log('PASS long lines show distant matches and canceled search navigation cannot switch files');
       await search.fill('searchNeedle');
       await search.press('Enter');
@@ -1176,7 +1183,12 @@ Another line in the right column.
       assert.deepEqual(await page.locator('#search-results mark').allTextContents(),['searchNeedle','searchNeedle']);
       await page.locator('#search-results mark').first().evaluate(mark=>mark.click());
       await expectSearchSelection(page,'.editor-tab-pane.active .cm-content');
+      // Return to the search field as a user would after a jump. Check
+      // focus and input independently of the regex button and preview.
+      await search.click();
+      assert.ok(await search.evaluate(el=>el===document.activeElement));
       await search.fill('x{400}');
+      assert.equal(await search.inputValue(),'x{400}');
       await page.locator('#search-regex').evaluate(b=>b.click());
       const longHit=page.locator('#search-results [data-file="upload.tex"] mark[data-clipped]').first();
       // The status is shared by successive searches. Wait for this query's

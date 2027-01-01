@@ -14,8 +14,8 @@ import zlib
 
 from ._vendor.httpserver import abort
 
-EXTENSIONS = {".tex", ".bib", ".sty", ".cls", ".bst", ".tikz", ".ltx", ".md", ".txt", ".csv", ".cfg", ".bbx", ".cbx", ".def"}
-ASSETS = {".png", ".jpeg", ".jpg", ".pdf", ".eps", ".webp", ".svg", ".gif", ".otf", ".ttf"}
+EXTENSIONS = {".tex", ".bib", ".sty", ".cls", ".bst", ".tikz", ".ltx", ".md", ".txt", ".csv", ".cfg", ".bbx", ".cbx", ".dbx", ".lbx", ".def"}
+ASSETS = {".png", ".jpeg", ".jpg", ".pdf", ".eps", ".webp", ".svg", ".gif", ".otf", ".ttf", ".bmp", ".tif", ".tiff"}
 logger = logging.getLogger(__name__)
 
 

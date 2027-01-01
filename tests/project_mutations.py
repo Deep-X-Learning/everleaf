@@ -1,5 +1,7 @@
 """Exercise concurrent project mutations on a disposable project."""
 import json
+import io
+import zipfile
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,7 +16,7 @@ from tinyleaf._vendor.httpserver import HTTPException
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / 'main.tex').write_text('source')
-    config = {'config_dir': root}
+    config = {'config_dir': root, 'mode': 'multi'}
     request = lambda body: SimpleNamespace(json=lambda: body)
     handlers._write_project_config(root, {'main_file': 'main.tex'})
     original = (root / '.tinyleaf.json').read_bytes()
@@ -383,3 +385,48 @@ with TemporaryDirectory() as tmp:
             raise AssertionError('Invalid path accepted')
         assert list(root.iterdir()) == [source.parent] and source.read_text() == 'chapter'
     print('PASS invalid path components leave the project tree unchanged')
+
+# Imported projects have no history watcher. A destructive operation can
+# precede the first editor poll, so preserve both sides of each change.
+with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {}):
+    root = Path(tmp) / 'projects' / 'paper'
+    root.mkdir(parents=True)
+    (root / 'intro.tex').write_bytes(b'first chapter')
+    (root / 'main.tex').write_bytes(b'main')
+    (root / 'plot.png').write_bytes(b'first plot')
+    config = dict(mode='single', project_path=str(Path(tmp) / 'Welcome'), config_dir=tmp)
+    with patch.object(server, '_config', config):
+        server.api_delete_file(None, 'paper', 'intro.tex')
+        server.api_rename_path(request(dict(old_path='main.tex', new_path='report.tex')), 'paper')
+        upload = SimpleNamespace(headers={'content-type': 'multipart/form-data; boundary=abc'}, body=(
+            b'--abc\r\nContent-Disposition: form-data; name="file"; filename="plot.png"\r\n\r\nsecond plot\r\n--abc--\r\n'))
+        server.api_upload(upload, 'paper')
+        history = server.project_history('paper')
+        versions = history.listing({})['versions']
+        def archived(index):
+            with zipfile.ZipFile(io.BytesIO(history.archive(versions[index]['id']))) as z:
+                return {name: z.read(name) for name in z.namelist()}
+        assert len(versions) == 4, versions
+        assert archived(3)['intro.tex'] == b'first chapter'
+        assert set(archived(2)) == {'main.tex', 'plot.png'}
+        assert archived(1) == {'report.tex': b'main', 'plot.png': b'first plot'}
+        assert archived(0) == {'report.tex': b'main', 'plot.png': b'second plot'}
+        history.db.close()
+    print('PASS imported project history captures deletion, rename and multipart replacement before first open')
+
+with TemporaryDirectory() as tmp:
+    from tinyleaf.revisions import History
+    root = Path(tmp) / 'paper'
+    root.mkdir()
+    originals = {'main.tex': b'document', 'refs.dbx': b'model', 'lang.lbx': b'locale',
+                 'plot.bmp': b'BM\xff', 'scan.tif': b'II\x00', 'fig.TIFF': b'MM\xfe'}
+    for name, content in originals.items():
+        (root / name).write_bytes(content)
+    history = History(dict(project_path=root, config_dir=tmp, watch_history=False))
+    version = history.listing({})['latest'][0]
+    with zipfile.ZipFile(io.BytesIO(history.archive(version))) as z:
+        assert {name: z.read(name) for name in z.namelist()} == originals
+    assert history.details(version, {'file': ['refs.dbx']})['text'] == 'model'
+    assert history.details(version, {'file': ['fig.TIFF']})['asset']
+    history.db.close()
+    print('PASS history preserves bibliography definitions and BMP/TIFF figures')

@@ -4945,16 +4945,21 @@ function switchSidebarTab(tabName) {
 // ══════════════════════════════════════════
 // Project Search
 // ══════════════════════════════════════════
-let searchJob;
+let searchJob, searchJump;
+function cancelSearchJump(){
+  searchJump?.abort();
+  searchJump=null;
+}
 const clippedHits=new WeakMap();
 function cancelProjectSearch(){
+  cancelSearchJump();
   searchJob?.abort();
   searchJob=null;
   document.getElementById('search-results').replaceChildren();
   document.getElementById('search-status').textContent='';
 }
 async function advancedSearch(project,source,flags,signal,subset){
-  const paths=subset??S.files.filter(path=>!path.split("/").some(part=>part.startsWith("."))&&!isArtifact(path)&&!/(^|\/)(build|node_modules|\.git)\/|\.(pdf|png|jpe?g|bmp|gif|webp|zip|gz|woff2?|ttf|otf|ico|docx?|xlsx?|pptx?|mp4|mp3)$/i.test(path));
+  const paths=subset??S.files.filter(path=>!path.split("/").some(part=>part.startsWith("."))&&!isArtifact(path)&&!/(^|\/)(build|node_modules|\.git)\/|\.(pdf|png|jpe?g|bmp|tiff?|gif|webp|zip|gz|woff2?|ttf|otf|ico|docx?|xlsx?|pptx?|mp4|mp3)$/i.test(path));
   const files=[];
   let next=0;
   async function read(){
@@ -7584,6 +7589,10 @@ document.getElementById("tab-search").onclick = () => switchSidebarTab("search")
 document.getElementById("tab-outline").onclick = () => switchSidebarTab("outline");
 
 const searchBox=document.getElementById('project-search-input');
+// Returning to the field cancels a delayed jump even before the next
+// input event. Keep the existing hits available until the query changes.
+searchBox.addEventListener('pointerdown',cancelSearchJump);
+searchBox.addEventListener('focus',cancelSearchJump);
 searchBox.addEventListener('input',cancelProjectSearch);
 document.getElementById('search-submit').onclick=()=>projectSearch(searchBox.value);
 searchBox.addEventListener('keydown',e=>{
@@ -7603,9 +7612,12 @@ document.getElementById("search-results").addEventListener("click", (e) => {
   const match = e.target.closest(".search-match[data-file]");
   if(match){
     const mark=e.target.closest('mark')||match.querySelector('mark');
-    const hit=mark&&{column:Number(mark.dataset.column),text:clippedHits.get(mark)??mark.textContent,signal:searchJob?.signal};
-    openFileAtLine(match.dataset.file,Number(match.dataset.line),undefined,hit)
-      .catch(err=>{if(match.isConnected)showToast(err.message,'error')});
+    cancelSearchJump();
+    const jump=searchJump=new AbortController();
+    const hit=mark&&{column:Number(mark.dataset.column),text:clippedHits.get(mark)??mark.textContent};
+    openFileAtLine(match.dataset.file,Number(match.dataset.line),undefined,hit,jump.signal)
+      .catch(err=>{if(!jump.signal.aborted&&match.isConnected)showToast(err.message,'error')})
+      .finally(()=>{if(searchJump===jump)searchJump=null});
   }
 });
 document.getElementById("btn-log-toggle").onclick = toggleLog;
