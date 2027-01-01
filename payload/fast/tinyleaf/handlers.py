@@ -671,12 +671,20 @@ def _file_state_change(config, root, old, new=None):
     return commit
 
 
+def _mutation_path(project_dir, path):
+    # Never let recursive removal operate on a final "." or "..". Reject
+    # parent references before makedirs can create unintended directories.
+    # Keep whitespace and harmless internal "./" and "//" as imported.
+    if (not isinstance(path, str) or not path.strip() or "\0" in path or
+            os.path.isabs(path) or ".." in path.split("/") or os.path.basename(path) in ("", ".")):
+        abort(400, "Invalid project path")
+    return _ensure_within_project(project_dir, path)
+
+
 def handle_delete_file(config, name, file_path):
     project_dir = _get_project_dir(config, name)
-    full_path = _ensure_within_project(project_dir, file_path)
+    full_path = _mutation_path(project_dir, file_path)
 
-    # "." and "sub/.." resolve to the project root; rmtree would wipe the
-    # whole project. Refuse before checking existence.
     if os.path.realpath(full_path) == os.path.realpath(project_dir):
         abort(400, "Cannot delete the project root")
 
@@ -697,10 +705,7 @@ def handle_mkdir(body, config, name):
     project_dir = _get_project_dir(config, name)
 
     dir_path = body.get("path") if isinstance(body, dict) else None
-    if not isinstance(dir_path, str) or not dir_path.strip() or "\0" in dir_path:
-        abort(400, "Directory path required")
-
-    full_path = _ensure_within_project(project_dir, dir_path)
+    full_path = _mutation_path(project_dir, dir_path)
 
     if os.path.exists(full_path):
         abort(409, "Path already exists")
@@ -715,11 +720,8 @@ def handle_rename_path(body, config, name):
     # Preserve imported names exactly, including whitespace in parent folders.
     old_path = body.get("old_path") if isinstance(body, dict) else None
     new_path = body.get("new_path") if isinstance(body, dict) else None
-    if not all(isinstance(p, str) and p.strip() and "\0" not in p for p in (old_path, new_path)):
-        abort(400, "old_path and new_path required")
-
-    old_full = _ensure_within_project(project_dir, old_path)
-    new_full = _ensure_within_project(project_dir, new_path)
+    old_full = _mutation_path(project_dir, old_path)
+    new_full = _mutation_path(project_dir, new_path)
 
     if os.path.realpath(old_full) == os.path.realpath(project_dir):
         abort(400, "Cannot rename the project root")

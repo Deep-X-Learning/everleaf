@@ -165,6 +165,8 @@ def sync(request,name):
                 backup=None
                 try:
                     with tmp.open('x',encoding='utf-8') as out:
+                        # Atomic replacement should not reset access bits to the worker umask.
+                        os.fchmod(out.fileno(),path.stat().st_mode & 0o777)
                         out.write(updated)
                     if stamp(path)!=doc['stamp']:abort(409,'Document changed')
                     # Check again after the potentially long history scan.

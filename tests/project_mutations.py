@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from tinyleaf import handlers, live, server, tracking
+from tinyleaf._vendor.httpserver import HTTPException
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -67,6 +68,7 @@ with TemporaryDirectory() as tmp:
     source = root / 'main.tex'
     original = b'hello\r\n'
     source.write_bytes(original)
+    source.chmod(0o640)
     config = {'config_dir': root}
     store = tracking.location(config, root)
     history = MagicMock(last={'main.tex': 'initial'})
@@ -92,6 +94,7 @@ with TemporaryDirectory() as tmp:
         assert not list(root.glob('.save-*'))
         sync(**change)
         assert source.read_text() == 'hello!\n'
+        assert source.stat().st_mode & 0o777 == 0o640, 'Collaborative edit lost file permissions'
         assert len(tracking.read(store)['main.tex']['rows']) == 1
         history.checkpoint.assert_called_once()
         assert not list(root.glob('.save-*'))
@@ -273,7 +276,6 @@ with TemporaryDirectory() as tmp:
     source.write_text('original')
     source.chmod(0o640)
     cfg = dict(mode='single', project_path=str(project), config_dir=tmp)
-    from tinyleaf._vendor.httpserver import HTTPException
     for bad in ({}, {'content': None}, {'content': '\ud800'}):
         try:
             handlers.handle_write_file(bad, cfg, 'Welcome', 'main.tex')
@@ -329,7 +331,6 @@ with TemporaryDirectory() as tmp:
 print('PASS whole-file saves detect concurrent creation, replacement and removal')
 
 with TemporaryDirectory() as tmp:
-    from tinyleaf._vendor.httpserver import HTTPException
     root = Path(tmp)
     (root / '图').write_bytes(b'untouched')
     payload = b'\x89PNG\x00\xff--abc\r\n'
@@ -359,3 +360,26 @@ with TemporaryDirectory() as tmp:
         raise AssertionError('Incomplete multipart accepted')
     assert target.read_bytes() == payload
     print('PASS multipart preserves exact paths, binary bytes and the previous image on interruption')
+
+# Invalid path components should fail before creating a destination parent
+# or passing a directory alias to recursive removal.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    config = dict(mode='single', project_path=root, config_dir=root)
+    (root / 'chapters').mkdir()
+    source = root / 'chapters' / 'one.tex'
+    source.write_text('chapter')
+    for operation in (
+        lambda: handlers.handle_rename_path(dict(old_path='chapters/one.tex', new_path='tmp/../moved.tex'), config, root.name),
+        lambda: handlers.handle_mkdir(dict(path='extra/../other'), config, root.name),
+        lambda: handlers.handle_delete_file(config, root.name, 'chapters/.'),
+        lambda: handlers.handle_rename_path(dict(old_path='chapters', new_path='other/'), config, root.name),
+    ):
+        try:
+            operation()
+        except HTTPException as exc:
+            assert exc.status_code == 400
+        else:
+            raise AssertionError('Invalid path accepted')
+        assert list(root.iterdir()) == [source.parent] and source.read_text() == 'chapter'
+    print('PASS invalid path components leave the project tree unchanged')
