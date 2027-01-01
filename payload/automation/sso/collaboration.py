@@ -94,7 +94,8 @@ def note_move(req,me):
     if req.method=='POST' and (match:=re.fullmatch(r'/api/projects/([^/]+)/rename',req.path)):
         try:
             fields=req.json()
-            old,new=fields['old_path'].strip(),fields['new_path'].strip()
+            old,new=fields['old_path'],fields['new_path']
+            if not all(isinstance(p,str) and p.strip() and '\0' not in p for p in (old,new)):return None
         except (ValueError,KeyError,AttributeError,TypeError,RecursionError):
             return None
     elif req.method=='DELETE' and (match:=re.fullmatch(r'/api/projects/([^/]+)/files/(.+)',req.path)):

@@ -595,6 +595,11 @@ def handle_write_file(body, config, name, file_path):
     except UnicodeEncodeError:
         abort(400, "Invalid UTF-8 text")
 
+    _save_bytes(full_path, content)
+    return {"path": file_path, "saved": True}
+
+
+def _save_bytes(full_path, content):
     # Local saves and history restores must not truncate a working file if
     # writing or closing its replacement fails. Keep existing access bits.
     parent = os.path.dirname(full_path)
@@ -627,8 +632,6 @@ def handle_write_file(body, config, name, file_path):
     finally:
         if os.path.exists(tmp.name):
             os.unlink(tmp.name)
-
-    return {"path": file_path, "saved": True}
 
 
 def _file_state_change(config, root, old, new=None):
@@ -693,8 +696,8 @@ def handle_delete_file(config, name, file_path):
 def handle_mkdir(body, config, name):
     project_dir = _get_project_dir(config, name)
 
-    dir_path = body.get("path", "").strip()
-    if not dir_path:
+    dir_path = body.get("path") if isinstance(body, dict) else None
+    if not isinstance(dir_path, str) or not dir_path.strip() or "\0" in dir_path:
         abort(400, "Directory path required")
 
     full_path = _ensure_within_project(project_dir, dir_path)
@@ -709,9 +712,10 @@ def handle_mkdir(body, config, name):
 def handle_rename_path(body, config, name):
     project_dir = _get_project_dir(config, name)
 
-    old_path = body.get("old_path", "").strip()
-    new_path = body.get("new_path", "").strip()
-    if not old_path or not new_path:
+    # Preserve imported names exactly, including whitespace in parent folders.
+    old_path = body.get("old_path") if isinstance(body, dict) else None
+    new_path = body.get("new_path") if isinstance(body, dict) else None
+    if not all(isinstance(p, str) and p.strip() and "\0" not in p for p in (old_path, new_path)):
         abort(400, "old_path and new_path required")
 
     old_full = _ensure_within_project(project_dir, old_path)
@@ -723,8 +727,11 @@ def handle_rename_path(body, config, name):
     if not os.path.exists(old_full):
         abort(404, "Source not found")
 
-    if os.path.exists(new_full):
+    if os.path.lexists(new_full):
         abort(409, "Destination already exists")
+    source = os.path.realpath(old_full)
+    if os.path.commonpath((source, os.path.realpath(new_full))) == source:
+        abort(400, "Cannot move a path inside itself")
 
     os.makedirs(os.path.dirname(new_full), exist_ok=True)
     commit = _file_state_change(config, project_dir, old_full, new_full)
@@ -733,77 +740,51 @@ def handle_rename_path(body, config, name):
 
 
 def handle_upload(request, config, name):
-    """Handle multipart file upload.
+    """Legacy multipart clients may replace assets and send the directory last."""
+    from email import policy
+    from email.parser import BytesParser
+    from tinyleaf import live
 
-    This handler receives the raw Request object because it needs
-    direct access to the request body and headers for multipart parsing.
-    """
     project_dir = _get_project_dir(config, name)
-
     content_type = request.headers.get("content-type", "")
-    if "multipart/form-data" not in content_type:
+    if content_type.partition(";")[0].strip().lower() != "multipart/form-data":
         abort(400, "Expected multipart/form-data")
-
-    boundary = None
-    for part in content_type.split(";"):
-        part = part.strip()
-        if part.startswith("boundary="):
-            boundary = part[9:].strip('"')
-            break
-
-    if not boundary:
-        abort(400, "Missing boundary")
-    assert boundary is not None
-
-    body = request.body
-
-    boundary_bytes = ("--" + boundary).encode()
-    parts = body.split(boundary_bytes)
+    try:
+        header = ("Content-Type: " + content_type + "\r\n\r\n").encode("ascii")
+        message = BytesParser(policy=policy.default).parsebytes(header + request.body)
+        if message.defects or not message.is_multipart():
+            abort(400, "Incomplete multipart upload")
+        files = {}
+        target_dir = None
+        for part in message.iter_parts():
+            if part.defects or part.is_multipart() or part.get("Content-Transfer-Encoding", "binary").lower() not in ("binary", "8bit", "7bit"):
+                abort(400, "Invalid multipart data")
+            if part.get_content_disposition() != "form-data":
+                continue
+            filename = part.get_param("filename", header="content-disposition")
+            if filename:
+                if filename in files or "/" in filename or "\\" in filename or filename.startswith(".") or "\0" in filename:
+                    abort(400, "Invalid or duplicate filename")
+                files[filename] = part.get_payload(decode=True)
+            elif part.get_param("name", header="content-disposition") == "target_dir":
+                if target_dir is not None:
+                    abort(400, "Duplicate target directory")
+                target_dir = part.get_payload(decode=True).decode("utf-8")
+    except (ValueError, RecursionError):
+        abort(400, "Invalid multipart data")
+    if not files:
+        abort(400, "No files uploaded")
+    if target_dir and ("\0" in target_dir or "\\" in target_dir or
+                       any(not p or p.startswith(".") for p in target_dir.split("/"))):
+        abort(400, "Invalid target directory")
 
     uploaded = []
-    target_dir = ""
-
-    for part in parts:
-        if not part or part == b"--\r\n" or part == b"--":
-            continue
-        header_end = part.find(b"\r\n\r\n")
-        if header_end < 0:
-            continue
-        headers_raw = part[:header_end].decode("utf-8", errors="replace")
-        if not any(row.lower().startswith("content-disposition:") for row in headers_raw.split("\r\n")):
-            continue
-        file_data = part[header_end + 4 :]
-        if file_data.endswith(b"\r\n"):
-            file_data = file_data[:-2]
-
-        if 'name="target_dir"' in headers_raw:
-            target_dir = file_data.decode("utf-8", errors="replace").strip()
-            continue
-
-        filename = None
-        for line in headers_raw.split("\r\n"):
-            if "filename=" in line:
-                idx = line.index("filename=")
-                fname_raw = line[idx + 9 :].split(";")[0].strip('" ')
-                if fname_raw:
-                    filename = os.path.basename(fname_raw)
-                break
-
-        if not filename:
-            continue
-
-        rel_path = os.path.join(target_dir, filename) if target_dir else filename
-        full_path = os.path.join(project_dir, rel_path)
-        if not _is_within_project(project_dir, full_path):
-            continue
-
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        with open(full_path, "wb") as f:
-            f.write(file_data)
-        uploaded.append(rel_path)
-
-    if not uploaded:
-        abort(400, "No files uploaded")
+    with live.lock:
+        for filename, data in files.items():
+            rel_path = os.path.join(target_dir or "", filename)
+            _save_bytes(_ensure_within_project(project_dir, rel_path), data)
+            live.created += 1
+            uploaded.append(rel_path)
     return {"uploaded": uploaded, "count": len(uploaded)}
 
 

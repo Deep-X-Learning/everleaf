@@ -306,3 +306,28 @@ console.log('PASS Codex patch tool review keeps the complete input and respects 
   await assert.rejects(run([...deltas,{type:'response.incomplete'}]),/interrupted/);
   console.log('PASS completed Codex deltas survive empty terminal output without accepting interrupted replies');
 }
+
+// A proxy may delimit SSE lines with bare CR. Splitting a CRLF across
+// network reads must never turn one line ending into a blank event.
+for (const end of ['\r', '\n', '\r\n']) {
+  const wire = [
+    ': keepalive', '', 'event: response.output_text.delta',
+    'data: {"type":"response.output_text.delta",', 'data: "delta":"文🌱"}', '',
+    'data: {"type":"response.completed","response":{"output":[]}}', '', ''
+  ].join(end);
+  const bytes = new TextEncoder().encode(wire);
+  for (const native of [true, false]) {
+    const res = new Response(new ReadableStream({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        if (end !== '\r') controller.close();
+      }
+    }), { headers: { 'content-type': 'text/event-stream' } });
+    const seen = [];
+    const reply = await readEvents(res, native, part => seen.push(part), tr);
+    assert.deepEqual(seen, ['文🌱']);
+    if (native) assert.equal(reply, wire);
+    else assert.equal(reply.output[0].content[0].text, '文🌱');
+  }
+}
+console.log('PASS SSE line endings and split multibyte text preserve the native transcript');

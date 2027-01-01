@@ -65,7 +65,7 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
   return [...metadata,{type:'message',role:'assistant',content}];
  }
  function event(frame){
-  const data=frame.split(/\r?\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
+  const data=frame.split(/\r\n?|\n/).filter(l=>l.startsWith('data:')).map(l=>l.slice(5).trimStart()).join('\n');
   if(!data||data==='[DONE]')return;
   const e=JSON.parse(data),i=e.index;
   switch(e.type){
@@ -136,7 +136,10 @@ export async function readEvents(res,native,onText,tr,approve,onUsage){
    // Stop at the terminal frame even when another event is coalesced
    // into this read. Preserve the original delimiters in the CLI transcript.
    let consumed=0;
-   for(const boundary of pending.matchAll(/\r?\n\r?\n/g)){
+   // CR, LF and CRLF are all valid SSE line endings. A trailing CR
+   // may be the first byte of a split CRLF in the native transcript.
+   const framed=!done&&pending.endsWith('\n\r')?pending.slice(0,-1):pending;
+   for(const boundary of framed.matchAll(/(?:\r\n|\r(?!\n)|\n){2}/g)){
     event(pending.slice(consumed,boundary.index));
     consumed=boundary.index+boundary[0].length;
     if(complete)break;

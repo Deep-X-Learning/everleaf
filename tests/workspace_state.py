@@ -13,6 +13,7 @@ import registration
 import reader_build
 import viewer
 from tinyleaf import handlers, server
+from tinyleaf._vendor.httpserver import HTTPException
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -79,6 +80,33 @@ with TemporaryDirectory() as tmp:
     with accounts.connect() as db:
         assert db.execute('SELECT current_path FROM team_notes WHERE team=?', (-tid,)).fetchone()[0] == ''
     print('PASS comment paths follow normalized moves and stay detached after deletion and reuse')
+
+    with accounts.connect() as db:
+        note = db.execute("INSERT INTO team_notes(team,user,file) VALUES(?,1,' intro.tex')", (-tid,)).lastrowid
+    (project / 'intro.tex').write_text('Original')
+    (project / ' intro.tex').write_text('Imported')
+    handlers.handle_mkdir(dict(path=' chapters'), config, 'Welcome')
+    body = dict(old_path=' intro.tex', new_path=' chapters/intro.tex')
+    req = SimpleNamespace(method='POST', path='/api/projects/Welcome/rename', json=lambda: body)
+    change = collaboration.note_move(req, me)
+    handlers.handle_rename_path(body, config, 'Welcome')
+    collaboration.move_notes(change)
+    assert (project / 'intro.tex').read_text() == 'Original'
+    assert (project / ' chapters/intro.tex').read_text() == 'Imported'
+    assert not (project / 'chapters').exists()
+    with accounts.connect() as db:
+        assert db.execute('SELECT current_path FROM team_notes WHERE id=?', (note,)).fetchone()[0] == body['new_path']
+    print('PASS imported paths retain leading spaces in file operations and comment moves')
+
+    for target in ('sub/extra/child', 'sub/./extra/child', None, 'bad\0name'):
+        try:
+            handlers.handle_rename_path(dict(old_path='sub', new_path=target), config, 'Welcome')
+        except HTTPException as exc:
+            assert exc.status_code == 400
+        else:
+            raise AssertionError('Invalid rename succeeded')
+        assert not (project / 'sub/extra').exists()
+    print('PASS invalid folder moves leave no partial directories')
 
     token = 'a' * 64
     with accounts.connect() as db:

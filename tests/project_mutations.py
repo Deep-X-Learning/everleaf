@@ -327,3 +327,35 @@ with TemporaryDirectory() as tmp:
         else:
             assert source.read_text() == action
 print('PASS whole-file saves detect concurrent creation, replacement and removal')
+
+with TemporaryDirectory() as tmp:
+    from tinyleaf._vendor.httpserver import HTTPException
+    root = Path(tmp)
+    (root / '图').write_bytes(b'untouched')
+    payload = b'\x89PNG\x00\xff--abc\r\n'
+    upload = SimpleNamespace(headers={'content-type': 'multipart/form-data; boundary="abc"'}, body=(
+        '--abc\r\nContent-Disposition: form-data; name="file"; filename="图;2.png"\r\n\r\n'.encode()
+        + payload + b'\r\n--abc\r\nContent-Disposition: form-data; name="target_dir"\r\n\r\n figures\r\n--abc--\r\n'))
+    config = dict(mode='single', project_path=root)
+    result = handlers.handle_upload(upload, config, root.name)
+    assert result['uploaded'] == [' figures/图;2.png']
+    target = root / result['uploaded'][0]
+    assert target.read_bytes() == payload and (root / '图').read_bytes() == b'untouched'
+    upload.body = upload.body.replace(payload, b'replacement')
+    with patch.object(os, 'replace', side_effect=OSError('interrupted')):
+        try:
+            handlers.handle_upload(upload, config, root.name)
+        except OSError:
+            pass
+        else:
+            raise AssertionError('Interrupted upload succeeded')
+    assert target.read_bytes() == payload and not list(target.parent.glob('.save-*'))
+    upload.body = upload.body[:-9]
+    try:
+        handlers.handle_upload(upload, config, root.name)
+    except HTTPException as exc:
+        assert exc.status_code == 400
+    else:
+        raise AssertionError('Incomplete multipart accepted')
+    assert target.read_bytes() == payload
+    print('PASS multipart preserves exact paths, binary bytes and the previous image on interruption')
