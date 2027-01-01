@@ -527,3 +527,28 @@ with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {})
             assert archive.read(pdf.name) == old
         history.db.close()
     print('PASS PDF replacement protects outputs, history, file permissions and interrupted writes')
+
+# Some filesystems report the same inode, ctime, mtime and size for two
+# rapid in-place writes. No entry from that tick is safe to cache yet.
+with TemporaryDirectory() as tmp:
+    root = Path(tmp)/'paper'
+    root.mkdir()
+    source = root/'chapter.tex'
+    source.write_bytes(b'first')
+    real_stat = Path.stat
+    frozen = source.stat()
+    def same_tick(path, *args, **kwargs):
+        return frozen if path == source else real_stat(path, *args, **kwargs)
+    with patch.object(Path, 'stat', same_tick), patch('tinyleaf.revisions.time.time_ns',return_value=frozen.st_ctime_ns):
+        history = History(dict(project_path=root, config_dir=tmp, watch_history=False))
+        source.write_bytes(b'later')
+        history.scan()
+        assert history.last["chapter.tex"] == tracking.digest("later")
+    with patch('tinyleaf.revisions.time.time_ns',return_value=frozen.st_ctime_ns+2_000_000_000):
+        versions = history.listing({})['versions']
+    assert len(versions) == 2
+    for row, expected in zip(versions, [b'later', b'first']):
+        with zipfile.ZipFile(io.BytesIO(history.archive(row['id']))) as archive:
+            assert archive.read('chapter.tex') == expected
+    history.db.close()
+    print('PASS history rechecks same-tick in-place changes before caching file contents')

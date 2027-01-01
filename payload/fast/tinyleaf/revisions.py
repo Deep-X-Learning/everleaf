@@ -74,7 +74,8 @@ class History:
                         continue
                     stat = path.stat()
                     signature = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
-                    if key in self.cache and self.cache[key][0] == signature:
+                    settled = time.time_ns() - stat.st_ctime_ns >= 1_000_000_000
+                    if settled and key in self.cache and self.cache[key][0] == signature:
                         files[key] = self.cache[key][1]
                     else:
                         data = path.read_bytes()
@@ -87,7 +88,11 @@ class History:
                         if (self.last or {}).get(key) != digest:
                             self.db.execute("INSERT OR IGNORE INTO blobs VALUES (?,?)", (digest,zlib.compress(data,3)))
                         files[key] = digest
-                    cache[key] = (signature,files[key])
+                    # A second write can keep all four stat fields within
+                    # one filesystem tick. Only cache a digest first read
+                    # after that tick, even if the next scan is much later.
+                    if settled:
+                        cache[key] = (signature,files[key])
             if files != self.last:
                 previous = self.last or {}
                 changed = sorted(k for k in files.keys() | previous.keys() if previous.get(k) != files.get(k))
