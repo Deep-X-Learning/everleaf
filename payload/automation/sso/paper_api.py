@@ -140,9 +140,12 @@ async def dispatch(me, name, route, body, mime):
         response = await workspaces.forward(a.BASE, me['id'], req)
     else:
         handler = server.import_project if route == 'import-zip' else live.sync
-        if route.startswith('new-asset/'):
+        if route.startswith('replace-pdf/'):
+            response = await asyncio.to_thread(server.api_replace_pdf, req, name, route[len('replace-pdf/'):])
+        elif route.startswith('new-asset/'):
             return await asyncio.to_thread(server.api_new_asset, req, name, route[len('new-asset/'):])
-        response = await asyncio.to_thread(handler, req, name)
+        else:
+            response = await asyncio.to_thread(handler, req, name)
     if isinstance(response, dict):
         return response
     if isinstance(response, StreamingResponse):
@@ -337,6 +340,20 @@ async def handle(req):
             if len(names) != 1:
                 return error(400, 'Supply one project name.')
             name = names[0]
+        elif op == 'replace-pdf':
+            if mime != 'application/pdf':
+                return error(415, 'Expected application/pdf.')
+            if len(req.body) > MAX_FIGURE:
+                return error(413, 'PDF exceeds 25 MiB.')
+            if re.search(r'%(?![a-fA-F0-9]{2})', req.query_string):
+                return error(400, 'Invalid query encoding.')
+            fields = parse_qs(req.query_string, keep_blank_values=True, errors='strict', strict_parsing=True)
+            if set(fields) != {'project', 'file', 'version'} or any(len(v) != 1 for v in fields.values()):
+                return error(400, 'Supply one project, file and version.')
+            data = {k: v[0] for k, v in fields.items()}
+            name = data['project']
+            if not re.fullmatch('[a-f0-9]{64}', data['version']) or not data['file'].lower().endswith('.pdf'):
+                return error(400, 'Use a PDF path and the SHA-256 from download.')
         elif op in ('read', 'update', 'create', 'download'):
             if mime != 'application/json' or len(req.body) > 3_000_000:
                 return error(413 if len(req.body) > 3_000_000 else 415, 'Expected JSON up to 3 MB.')
@@ -361,8 +378,18 @@ async def handle(req):
         if (not isinstance(file, str) or len(file.encode()) > 1024 or not file.isprintable()
                 or '\\' in file or any(not part or part.startswith('.') or len(part.encode()) > 255
                                       for part in file.split('/'))
-                or file.split('/')[0] == 'build' or Path(file).suffix.lower() not in (FIGURES if op == 'download' else TEXT)):
+                or file.split('/')[0] == 'build' or Path(file).suffix.lower() not in (FIGURES if op in ('download', 'replace-pdf') else TEXT)):
             return error(400, 'Invalid paper source path.')
+        if op == 'replace-pdf':
+            revalidate(req, me, data['project'], resolved)
+            digest = hashlib.sha256(req.body).hexdigest()
+            receipt = await dispatch(me, name, 'replace-pdf/' + data['version'] + '/' + file, req.body, mime)
+            changed = digest != data['version']
+            if receipt.get('version') != digest or receipt.get('changed') is not changed or 'error' in receipt:
+                raise HTTPException(503)
+            if changed:
+                record_change(me, name)
+            return reply(dict(version=digest, changed=changed, compiled=False))
         if op == 'download':
             root = collaboration.source_path(me, name)
             if not root:

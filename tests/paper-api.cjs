@@ -80,7 +80,9 @@ import io,sys,zipfile
 stream=io.BytesIO()
 with zipfile.ZipFile(stream,'w') as z:
     z.writestr('main.tex',sys.argv[1])
-    z.writestr('main.pdf',sys.stdin.buffer.read())
+    pdf=sys.stdin.buffer.read()
+    z.writestr('main.pdf',pdf)
+    z.writestr('attachment.pdf',pdf)
 sys.stdout.buffer.write(stream.getvalue())
 `,source],{input:await editor.pdf()});
     const target={project:'Agent Preview',file:'main.tex'};
@@ -164,6 +166,32 @@ sys.stdout.buffer.write(stream.getvalue())
     await pdfText('Fifth');
     assert.equal(builds.length,count+3);
     console.log('PASS reopening catches up with a write while all editors were closed');
+    await editor.locator('#file-tree .file-item[title="attachment.pdf"]').click();
+    const active='.project-asset.active .asset-download';
+    const oldUrl=await editor.locator(active).getAttribute('href');
+    const pdf=await editor.pdf();
+    const pdfRequest=async (path,body)=>{
+      const existing=await client.post('/api/v1/papers/download',{
+        headers:{Authorization:'Bearer '+token},data:{project:target.project,file:path},
+      });
+      assert.equal(existing.status(),200);
+      const params=new URLSearchParams({project:target.project,file:path,version:existing.headers()['x-content-sha256']});
+      return client.post('/api/v1/papers/replace-pdf?'+params,{
+        headers:{Authorization:'Bearer '+token,'Content-Type':'application/pdf'},data:body,
+      });
+    };
+    assert.equal((await pdfRequest('main.pdf',pdf)).status(),409);
+    assert.equal((await pdfRequest('attachment.pdf',Buffer.from('bad'))).status(),400);
+    assert.equal((await pdfRequest('attachment.pdf',pdf)).status(),200);
+    await editor.waitForFunction(([selector,old])=>{
+      const link=document.querySelector(selector);
+      return link && link.href!==old;
+    },[active,oldUrl],{timeout:16000});
+    await editor.locator('.project-asset.active canvas').waitFor();
+    const downloaded=editor.waitForEvent('download',{timeout:5000});
+    await editor.locator(active).click();
+    assert.deepEqual(require('node:fs').readFileSync(await (await downloaded).path()),pdf);
+    console.log('PASS open PDF attachment refreshes without reload and compiled output stays protected');
     // A second archive has no root document. Navigation must use the same
     // nested main file that was selected by the editor and latexmk -cd.
     const nested=execFileSync('python3',['-c',`
@@ -325,11 +353,36 @@ sys.stdout.buffer.write(stream.getvalue())
   }
   await api(null,'download',{project,file:image},401);
   console.log('PASS same-size figure replacement, verified downloads and retained local file on failure');
+  const pdfPath='figures/附 图.pdf', pdfOut=tmp+'/old.pdf', pdfIn=tmp+'/replacement.pdf';
+  const getPdf=()=>run('download',project,pdfPath,'--output',pdfOut);
+  const replacePdf=version=>run('replace-pdf',project,pdfPath,'--version',version,'--from-file',pdfIn);
+  const fixture=await page.context().browser().newPage();
+  await fixture.setContent('<p>Before</p>');
+  const firstPdf=await fixture.pdf();
+  await fixture.setContent('<p>After</p>');
+  const secondPdf=await fixture.pdf();
+  await fixture.close();
+  const added=await page.request.post(root+'/new-asset/'+pdfPath.split('/').map(encodeURIComponent).join('/'),{
+    headers:{Origin:base,'Content-Type':'application/octet-stream'},data:firstPdf,
+  });
+  assert.equal(added.status(),200);
+  const originalPdf=await getPdf();
+  require('node:fs').writeFileSync(pdfIn,secondPdf);
+  const replaced=await replacePdf(originalPdf.sha256);
+  assert.equal(replaced.verified,true);
+  assert.equal(replaced.changed,true);
+  assert.equal((await replacePdf(replaced.sha256)).changed,false);
+  require('node:fs').writeFileSync(pdfIn,firstPdf);
+  await assert.rejects(replacePdf(originalPdf.sha256),/HTTP 409/);
+  assert.equal((await getPdf()).sha256,replaced.sha256);
+  assert.deepEqual(require('node:fs').readFileSync(pdfOut),secondPdf);
   const shared=await page.request.post(base+'/account/teams/manage',{
     headers:{Origin:base},data:{name:project,direct:true,action:'link',access:'view'},
   });
   assert.equal(shared.status(),200);
   const room=await shared.json();
+  assert.equal((await replacePdf(replaced.sha256)).sha256,originalPdf.sha256);
+  console.log('PASS verified PDF attachment replacement, stale conflict, no-op and shared owner');
   await run(...args);
   assert.deepEqual(readOutput(),finalFigure);
   const current=await api(token,'read',file);
@@ -390,7 +443,23 @@ with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as z:
   await checkEncoding(m.token);
   await api(m.token,'read',file,404);
   await api(m.token,'download',{project,file:image},404);
-  assert.equal((await api(m.token,upload,zip,201)).main_file,'main.tex');
+  const pdfParams=new URLSearchParams({project,file:pdfPath,version:originalPdf.sha256});
+  const memberWrite=()=>client.post('/api/v1/papers/replace-pdf?'+pdfParams,{
+    headers:{Authorization:'Bearer '+m.token,'Content-Type':'application/pdf'},data:secondPdf,
+  });
+  assert.equal((await memberWrite()).status(),404);
+  const memberBundle=execFileSync('python3',['-c',`
+import io,sys,zipfile
+b=io.BytesIO(sys.stdin.buffer.read())
+with zipfile.ZipFile(b,'a') as z:
+    z.writestr('paper/'+sys.argv[1],open(sys.argv[2],'rb').read())
+sys.stdout.buffer.write(b.getvalue())
+`,pdfPath,pdfIn],{input:zip});
+  assert.equal((await api(m.token,upload,memberBundle,201)).main_file,'main.tex');
+  const races=await Promise.all([memberWrite(),memberWrite()]);
+  assert.deepEqual(races.map(r=>r.status()).sort(),[200,409]);
+  assert.equal((await getPdf()).sha256,originalPdf.sha256);
+  console.log('PASS simultaneous PDF replacements have one winner and preserve the other account');
   const figure=await client.post('/api/v1/papers/download',{headers:{Authorization:'Bearer '+m.token},data:{project,file:image}});
   assert.equal(figure.status(),200);
   assert.match(figure.headers()['cache-control'],/no-store/);

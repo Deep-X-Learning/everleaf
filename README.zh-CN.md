@@ -79,7 +79,7 @@ bash setup.sh
 
 | 集成 | 用途 |
 | --- | --- |
-| [个人 API 密钥](docs/paper-api.zh-CN.md) | 允许 Agent 导入论文 ZIP，按文件版本更新源码，避免覆盖协作者的新修改。 |
+| [个人 API 密钥](docs/paper-api.zh-CN.md) | 允许 Agent 导入论文 ZIP，按文件版本更新源码或替换 PDF 附件，避免覆盖协作者的新修改。 |
 | GitHub | 手动备份项目文件，或每 6 小时、每天定时检查更新。关闭浏览器后，服务器仍会执行计划任务。 |
 | ModelScope | 针对选中文字或项目文件获取写作建议。 |
 | Claude Code 与 Codex | 结合项目上下文处理任务，查看文件差异，审阅后再应用修改。CLI 运行程序需另行安装。 |

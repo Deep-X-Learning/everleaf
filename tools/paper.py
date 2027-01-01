@@ -66,7 +66,7 @@ def checked_result(response, operation, project, path, base_version=None):
             if isinstance(version, str) and version:
                 if operation == 'read' and isinstance(result.get('content'), str):
                     return {'content': result['content'], 'version': version}
-                if operation == 'update' and isinstance(result.get('changed'), bool):
+                if operation in ('update','replace-pdf') and isinstance(result.get('changed'), bool):
                     if base_version is not None and result['changed'] != (version != base_version):
                         sys.exit('Inconsistent update version. Read the file before retrying.')
                     return {'version': version, 'changed': result['changed']}
@@ -75,11 +75,11 @@ def checked_result(response, operation, project, path, base_version=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['import', 'read', 'create', 'update', 'download'])
+    parser.add_argument('operation', choices=['import', 'read', 'create', 'update', 'download', 'replace-pdf'])
     parser.add_argument('project', help='Owned project name')
     parser.add_argument('path', help='Local ZIP or .tex for import, otherwise project-relative file')
-    parser.add_argument('--from-file', type=Path, help='Local UTF-8 content for create/update')
-    parser.add_argument('--version', help='Version returned by read, required for update')
+    parser.add_argument('--from-file', type=Path, help='Local UTF-8 text or replacement PDF')
+    parser.add_argument('--version', help='Version from read or SHA-256 from download for replace-pdf')
     parser.add_argument('--output', type=Path, help='Local figure destination, replaced after verification')
     args = parser.parse_args()
     if bool(args.output) != (args.operation == 'download'):
@@ -89,10 +89,10 @@ def main():
     if (url.scheme != 'https' or not url.hostname or url.username is not None
             or url.path not in ('','/') or url.query or url.fragment or not key):
         parser.error('Set EVERLEAF_URL to the HTTPS site origin and supply EVERLEAF_API_KEY.')
-    if bool(args.from_file) != (args.operation in ('create','update')):
-        parser.error('Use --from-file only and always with create or update.')
-    if bool(args.version) != (args.operation == 'update'):
-        parser.error('Use --version only and always with update.')
+    if bool(args.from_file) != (args.operation in ('create','update','replace-pdf')):
+        parser.error('Use --from-file only and always with create, update or replace-pdf.')
+    if bool(args.version) != (args.operation in ('update','replace-pdf')):
+        parser.error('Use --version only and always with update or replace-pdf.')
     verify_path = None
     endpoint = '/api/v1/papers/' + args.operation
     if args.operation == 'import':
@@ -121,6 +121,17 @@ def main():
                 parser.error('Compressed import exceeds 25 MiB.')
         endpoint += '?' + urlencode({'name':args.project})
         mime = 'application/zip'
+    elif args.operation == 'replace-pdf':
+        if not args.path.lower().endswith('.pdf') or len(args.version) != 64 or any(
+                c not in '0123456789abcdef' for c in args.version):
+            parser.error('Supply the project PDF path and SHA-256 from download.')
+        with args.from_file.open('rb') as source:
+            body = source.read(25 * 1024**2 + 1)
+        if len(body) > 25 * 1024**2 or not body.startswith(b'%PDF-') or b'%%EOF' not in body[-1024:]:
+            parser.error('Expected a PDF of up to 25 MiB.')
+        endpoint += '?' + urlencode(dict(project=args.project, file=args.path, version=args.version))
+        mime = 'application/pdf'
+        verify_path = args.path
     else:
         data = dict(project=args.project, file=args.path)
         if args.from_file:
@@ -159,17 +170,24 @@ def main():
             payload = json.dumps(dict(project=args.project, file=verify_path)).encode()
             # A proxy can close a keep-alive socket between the receipt
             # and this read. Retry only the read on a fresh connection.
+            verify_op = 'download' if args.operation == 'replace-pdf' else 'read'
             for attempt in range(2):
                 try:
-                    conn.request('POST', '/api/v1/papers/read', payload,
+                    conn.request('POST', '/api/v1/papers/' + verify_op, payload,
                                  {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
-                    saved = checked_result(conn.getresponse(), 'read', args.project, verify_path)
+                    saved = checked_result(conn.getresponse(), verify_op, args.project, verify_path)
                     break
                 except (ConnectionError, http.client.IncompleteRead):
                     if attempt:
                         sys.exit('Write acknowledged but verification was interrupted. '
                                  'Read the current file before editing again.')
                     conn.close()
+            if verify_op == 'download':
+                if saved != body or result['version'] != hashlib.sha256(body).hexdigest():
+                    sys.exit('PDF verification failed. Download the current file before retrying.')
+                result.update(verified=True, compiled=False, sha256=result['version'])
+                print(json.dumps(result))
+                return
             if saved['content'] != text:
                 sys.exit('Write acknowledged but read-back differs. Read and merge before retrying.')
             if args.operation == 'update' and saved['version'] != result['version']:

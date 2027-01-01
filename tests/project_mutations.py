@@ -482,3 +482,48 @@ with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {})
         assert live.created == revision + 1
         history.db.close()
     print('PASS restore checks disk at save time and signals recreated files to other tabs')
+
+# PDF replacements preserve previous bytes, reject stale writes and never
+# change a compiled paper or create a missing attachment.
+with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {}):
+    root = Path(tmp) / 'projects' / 'demo'
+    root.mkdir(parents=True)
+    (root / 'main.tex').write_text('main')
+    handlers._write_project_config(root, {'main_file': 'main.tex'})
+    old = b'%PDF-1.4\nold\n%%EOF'
+    new = b'%PDF-1.4\nnew\n%%EOF'
+    (root / 'main.pdf').write_bytes(old)
+    pdf = root / 'figure.pdf'
+    pdf.write_bytes(old)
+    pdf.chmod(0o640)
+    config = dict(mode='single', project_path=str(Path(tmp) / 'Welcome'), config_dir=tmp)
+    with patch.object(server, '_config', config):
+        history = server.project_history('demo')
+        initial = history.listing({})['latest'][0]
+        def replace(path, data=new):
+            return server.api_replace_pdf(SimpleNamespace(body=data), 'demo', tracking.digest(old.decode())+'/'+path)
+        for path, code in [('main.pdf',409), ('missing.pdf',404), ('main.tex',400), ('build/figure.pdf',400)]:
+            try:
+                replace(path)
+            except HTTPException as e:
+                assert e.status_code == code
+            else:
+                raise AssertionError(path)
+        assert (root / 'main.pdf').read_bytes() == old
+        revision = live.created
+        with patch.object(os, 'replace', side_effect=OSError('storage failure')):
+            try:
+                replace(pdf.name)
+            except OSError:
+                pass
+            else:
+                raise AssertionError('Expected failed publication')
+        assert pdf.read_bytes() == old and not list(root.glob('.save-*'))
+        assert replace(pdf.name,old)['changed'] is False and revision == live.created
+        assert json.loads(replace(pdf.name).body)['changed']
+        assert live.created == revision + 1 and pdf.read_bytes() == new
+        assert pdf.stat().st_mode & 0o777 == 0o640
+        with zipfile.ZipFile(io.BytesIO(history.archive(initial))) as archive:
+            assert archive.read(pdf.name) == old
+        history.db.close()
+    print('PASS PDF replacement protects outputs, history, file permissions and interrupted writes')

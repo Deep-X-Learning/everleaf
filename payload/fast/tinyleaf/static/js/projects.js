@@ -3034,6 +3034,15 @@ async function refreshFiles() {
     }
   }
   collect(S.fileTree);
+  // A figure tab owns a blob URL independent of the compiled PDF.
+  for(const pane of document.querySelectorAll('#editor-container .project-asset')){
+    const path=pane.dataset.path;
+    if(!S.files.includes(path)||pane.fileStamp===fileStamp(path))continue;
+    const replacement=makeAssetPane(path);
+    replacement.classList.toggle('active',pane.classList.contains('active'));
+    pane.dispose();
+    pane.replaceWith(replacement);
+  }
   S.artifactCount = countArtifacts(S.fileTree);
   renderFileTree();
   _populateMainFileSelect();
@@ -3478,16 +3487,21 @@ function scheduleSymbolRefresh() {
 // may take focus, including a click on a tab that is already open.
 const pendingReads=new Map();
 let fileNavigation=0;
+function makeAssetPane(filePath){
+  const url=outputPath(filePath);
+  const pane=assetPane(filePath,signal=>workspaceFetch(url,{signal,cache:'no-store',redirect:'error'}),pdfjsLib,t('download'),t('image_error'));
+  pane.onpointerdown=()=>pinPreview(filePath);
+  pane.fileStamp=fileStamp(filePath);
+  return pane;
+}
+
 async function openFile(filePath,fromTree=false,reload=null,signal=null) {
   const ticket=++fileNavigation, project=S.projectName;
   selectedTreeFolder=null;
   if (!S.projectName) return;
   if(isFigure(filePath)){
     if(!S.tabs.includes(filePath)){
-      const url=outputPath(filePath);
-      const pane=assetPane(filePath,signal=>workspaceFetch(url,{signal,cache:'no-store',redirect:'error'}),pdfjsLib,t('download'),t('image_error'));
-      pane.onpointerdown=()=>pinPreview(filePath);
-      document.getElementById('editor-container').append(pane);
+      document.getElementById('editor-container').append(makeAssetPane(filePath));
       activateNewTab(filePath,fromTree);
     }else{
       if(fromTree)pinPreview(filePath);

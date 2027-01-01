@@ -364,7 +364,8 @@ async def handle(req,me):
         return await reader_build.request(src,path,req.json())
     allowed=req.method in ('GET','HEAD') and re.fullmatch(r'files(/.+)?|check/.+|output/.+|config|symbols|wordcount|search|export|synctex(/forward)?|versions(/[0-9]+)?|compile/[a-zA-Z0-9_-]+/stream',route)
     new_asset=req.method=='POST' and route.startswith('new-asset/')
-    if edit and new_asset:allowed=True
+    replace_pdf=req.method=='POST' and route.startswith('replace-pdf/') and room['access']=='owner'
+    if replace_pdf or (edit and new_asset):allowed=True
     if edit and req.method=='POST' and (route in ('compile','mkdir','clean-cache') or re.fullmatch('compile/[a-f0-9]+/cancel',route)):allowed=True
     if edit and req.method=='PUT' and route.startswith('files/'):
         req.path='/api/projects/'+name+'/create-text/'+route[6:]
@@ -406,7 +407,7 @@ async def handle(req,me):
         mount=(path,name)
     result=await workspaces.forward(a.BASE,-room['id'],req,mount)
     applied=result.headers.pop('X-Edit-Applied',None)=='1'
-    changed=new_asset or (route=='sync' and req.method=='POST' and applied) or (
+    changed=new_asset or (replace_pdf and applied) or (route=='sync' and req.method=='POST' and applied) or (
         req.method=='PUT' and route.startswith('files/')) or (req.method=='POST' and route=='mkdir')
     if changed and 200<=result.status_code<300:
         with closing(a.connect()) as db,db:

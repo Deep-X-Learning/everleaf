@@ -5,7 +5,7 @@
 
 Use this API to upload a manuscript or revise a file in an existing project. Start a new project with `import`. For later revisions, use `read` and `update`. Add files with `create`.
 
-Writes save source only. The client reads back creates, updates and single-file TeX imports up to 1,000,000 bytes before reporting `verified: true`. For ZIP imports, check `main_file` and read the files you need to verify. When the project is open for editing, agent updates automatically refresh the PDF and source map. Otherwise the editor catches up on the next open. The auto compile setting for typing is unchanged.
+Writes save project files. The client reads back creates, updates and single-file TeX imports up to 1,000,000 bytes before reporting `verified: true`. For ZIP imports, check `main_file` and read the files you need to verify. When the project is open for editing, agent updates automatically refresh the PDF and source map. Otherwise the editor catches up on the next open. The auto compile setting for typing is unchanged.
 
 ## 1. Generate a key
 
@@ -13,7 +13,7 @@ Open **Account settings → Personal API key** at `/user/settings`. Enter your c
 
 Each approved account or administrator has one active key. It expires after 90 days. Replacing or revoking it, resetting the password, disabling the account or closing the account invalidates the old key for new requests. The server stores a digest and the last eight characters. The settings page shows expiration and approximate last use, including unsuccessful operations authenticated with the key.
 
-A key can import projects, download figures and read, create or edit supported text files in **all projects you own**, including projects shared with collaborators. It cannot access projects owned by others, trashed projects, account management, compilation or deletion. Changes are visible to collaborators. Review imported source before compiling it.
+A key can import projects, download figures, replace PDF attachments and read, create or edit supported text files in **all projects you own**, including projects shared with collaborators. It cannot access projects owned by others, trashed projects, account management, compilation or deletion. Changes are visible to collaborators. Review imported source before compiling it.
 
 ## 2. Configure your agent
 
@@ -59,6 +59,8 @@ Run these commands individually as needed. For updates, set `VERSION` to the `ve
 python3 tools/paper.py import "My paper" manuscript.zip
 python3 tools/paper.py read "My paper" main.tex
 python3 tools/paper.py download "My paper" figures/plot.png --output plot.png
+python3 tools/paper.py download "My paper" figures/plot.pdf --output previous.pdf
+python3 tools/paper.py replace-pdf "My paper" figures/plot.pdf --version SHA256 --from-file revised.pdf
 python3 tools/paper.py create "My paper" sections/method.tex --from-file method.tex
 python3 tools/paper.py update "My paper" main.tex --from-file revised.tex --version "$VERSION"
 ```
@@ -70,6 +72,8 @@ Suggested instructions for an agent
 > Use tools/paper.py with the configured environment. Read main.tex in My paper, revise only the introduction and save a local copy. Update using the exact version you read. If it conflicts, read the latest version and merge my change without discarding collaborators’ edits. Stop for unresolved review suggestions. Read back and compare the result. Never print the key.
 
 Use `download` for PNG, JPG/JPEG, PDF, SVG, EPS, WebP, GIF, BMP and TIF/TIFF files up to 25 MiB. The client verifies X-Content-SHA256 before replacing the local file.
+
+Replace `SHA256` above with the old `sha256` returned by `download`. Use `replace-pdf` only for existing PDF figures or attachments up to 25 MiB. The compiled paper is protected. The client downloads the result and compares the bytes. On 409, download and review the current file before retrying.
 
 If the connection drops after a write is acknowledged, the client retries the verification read once. It never retries the write automatically.
 
@@ -84,10 +88,11 @@ Send POST requests over HTTPS with `Authorization: Bearer <key>`. Replies are JS
 | `/api/v1/papers/import?name=My%20paper` | Raw `application/zip`, up to 25 MiB, containing a TeX file | 201, project name and detected `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200, content and version |
 | `/api/v1/papers/download` | `{"project":"My paper","file":"figures/plot.png"}` | 200, raw binary file |
+| `/api/v1/papers/replace-pdf?project=My%20paper&file=figures%2Fplot.pdf&version=SHA256` | Raw `application/pdf` with the previous SHA-256 in the query | 200, `version`, `changed`, `compiled: false` |
 | `/api/v1/papers/create` | Same fields plus `content` | 201, project and file |
 | `/api/v1/papers/update` | Same fields plus `content` and `version` from read | 200, version and changed flag |
 
-Use `application/json` for file operations. Each UTF-8 source may contain up to 1,000,000 bytes. Convert UTF-16 files to UTF-8 first. NUL characters are rejected. The JSON body may contain up to 3,000,000 bytes. Line endings normalize to LF. Allowed extensions are tex, ltx, bib, bst, cls, sty, md, txt, csv and tikz. Hidden paths and the top-level build directory are excluded. The ZIP importer follows the browser's archive rules and removes a common enclosing folder.
+Use `application/json` for text operations and downloads. Each UTF-8 source may contain up to 1,000,000 bytes. Convert UTF-16 files to UTF-8 first. NUL characters are rejected. The JSON body may contain up to 3,000,000 bytes. Line endings normalize to LF. Allowed extensions are tex, ltx, bib, bst, cls, sty, md, txt, csv and tikz. Hidden paths and the top-level build directory are excluded. The ZIP importer follows the browser's archive rules and removes a common enclosing folder.
 
 A 401 requires a valid key. A 404 means the project or file is unavailable. A 409 means a name is ambiguous or taken, the version is stale, or suggestions need resolution. Imports and creates never overwrite existing entries. After a timeout or a 503, read back before retrying. A worker restart can invalidate a version. Multi-file updates are independent operations.
 

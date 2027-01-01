@@ -5,7 +5,7 @@
 
 用这套接口，Agent 可以上传整篇论文，也可以只修改现有项目中的一个文件。首次上传用 `import`，之后用 `read` 和 `update`。添加新文件用 `create`。
 
-接口只保存源码。命令行工具新增或更新文件、导入不超过 1,000,000 字节的单个 TeX 文件时会回读核对，一致时才返回 `verified: true`。导入 ZIP 后，请查看返回的主文件路径 `main_file`，再用 `read` 核对需要确认的文件。打开可编辑的项目后，Agent 的更新会自动触发编译，刷新 PDF 和定位数据。项目关闭期间的更新会在下次打开时处理。手动编辑的自动编译设置保持不变。
+接口保存项目文件。命令行工具新增或更新文件、导入不超过 1,000,000 字节的单个 TeX 文件时会回读核对，一致时才返回 `verified: true`。导入 ZIP 后，请查看返回的主文件路径 `main_file`，再用 `read` 核对需要确认的文件。打开可编辑的项目后，Agent 的更新会自动触发编译，刷新 PDF 和定位数据。项目关闭期间的更新会在下次打开时处理。手动编辑的自动编译设置保持不变。
 
 ## 1. 生成密钥
 
@@ -59,6 +59,8 @@ python3 tools/paper.py read "$project" main.tex
 python3 tools/paper.py import "我的论文" manuscript.zip
 python3 tools/paper.py read "我的论文" main.tex
 python3 tools/paper.py download "我的论文" figures/plot.png --output plot.png
+python3 tools/paper.py download "My paper" figures/plot.pdf --output previous.pdf
+python3 tools/paper.py replace-pdf "My paper" figures/plot.pdf --version SHA256 --from-file revised.pdf
 python3 tools/paper.py create "我的论文" sections/method.tex --from-file method.tex
 python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --version "$VERSION"
 ```
@@ -70,6 +72,8 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 > 用已配置的环境变量和 tools/paper.py，读取「我的论文」中的 main.tex，只润色引言，保存本地副本。用读取时拿到的版本号提交修改。如果冲突，重新读取并合并，保留协作者的修改。遇到未解决的审阅建议就暂停。提交后读回核对。不要输出密钥。
 
 使用 `download` 获取当前图片，支持 PNG、JPG/JPEG、PDF、SVG、EPS、WebP、GIF、BMP 和 TIF/TIFF，最大 25 MiB。客户端核对 X-Content-SHA256 后才会替换本地文件。
+
+用 `download` 返回的旧文件 `sha256` 替换示例中的 `SHA256`。`replace-pdf` 仅替换已有 PDF 图片或附件，最大 25 MiB，禁止写入主文档编译输出。命令行工具会重新下载并逐字节核对。遇到 409 请下载当前版本并核对差异，避免覆盖协作者的更新。
 
 服务器确认写入后，若回读时连接断开，客户端会重新连接并重试一次回读。客户端不会自动重复写入。
 
@@ -84,10 +88,11 @@ python3 tools/paper.py update "我的论文" main.tex --from-file revised.tex --
 | `/api/v1/papers/import?name=My%20paper` | `application/zip` 原始 ZIP，最大 25 MiB，须包含 TeX 文件 | 201，项目名和主文件路径 `main_file` |
 | `/api/v1/papers/read` | `{"project":"My paper","file":"main.tex"}` | 200，正文和版本号 |
 | `/api/v1/papers/download` | `{"project":"My paper","file":"figures/plot.png"}` | 200，原始二进制文件 |
+| `/api/v1/papers/replace-pdf?project=My%20paper&file=figures%2Fplot.pdf&version=SHA256` | 原始 PDF，`application/pdf`，版本为旧文件的 SHA-256 | 200, `version`, `changed`, `compiled: false` |
 | `/api/v1/papers/create` | 同上，增加 `content` | 201，项目和文件名 |
 | `/api/v1/papers/update` | 同上，增加 `content` 和读取时的 `version` | 200，新版本号及是否变更 |
 
-文件操作使用 `application/json`。单个 UTF-8 源文件上限 1,000,000 字节，JSON 请求体上限 3,000,000 字节。换行统一为 LF。请先将 UTF-16 文件转换为 UTF-8，文件中不能包含 NUL 字符。支持 tex、ltx、bib、bst、cls、sty、md、txt、csv 和 tikz。不允许隐藏路径和顶层 build 目录。ZIP 沿用网页导入规则，自动去掉共同的最外层目录。
+文本操作和下载使用 `application/json`。单个 UTF-8 源文件上限 1,000,000 字节，JSON 请求体上限 3,000,000 字节。换行统一为 LF。请先将 UTF-16 文件转换为 UTF-8，文件中不能包含 NUL 字符。支持 tex、ltx、bib、bst、cls、sty、md、txt、csv 和 tikz。不允许隐藏路径和顶层 build 目录。ZIP 沿用网页导入规则，自动去掉共同的最外层目录。
 
 401 表示密钥无效或过期，404 表示项目或文件不存在或不可用，409 表示同名、版本冲突或存在待处理的审阅建议。导入和新建都不会覆盖已有内容。请求超时或收到 503 时，先读回确认，再决定是否重试。工作进程重启也可能导致版本号失效。多文件更新按文件分别提交。
 

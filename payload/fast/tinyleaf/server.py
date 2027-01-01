@@ -943,6 +943,84 @@ def api_rename_path(request, name):
         return result
 
 
+@app.post("/api/projects/<name>/replace-pdf/<path:target>")
+def api_replace_pdf(request, name, target):
+    """Replace an existing PDF attachment, never create a path or write a build output."""
+    import hashlib
+    import stat
+    from tinyleaf import handlers, live
+
+    expected, _, key = target.partition("/")
+    parts = key.split("/")
+    if (not re.fullmatch("[a-f0-9]{64}", expected) or not key.lower().endswith(".pdf")
+            or not key.isprintable() or "\\" in key or any(not p or p.startswith(".") for p in parts)
+            or parts[0] in ("build", "node_modules")):
+        raise APIError(400, "Invalid PDF path or version")
+    data = request.body
+    if len(data) > 25 * 1024**2:
+        raise APIError(413, "File exceeds 25 MiB")
+    if not data.startswith(b"%PDF-") or b"%%EOF" not in data[-1024:]:
+        raise APIError(400, "Expected PDF data")
+    digest = hashlib.sha256(data).hexdigest()
+    root = handlers._get_project_dir(_config, name)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with live.lock:
+        history = project_history(name)
+        if history is None:
+            raise APIError(503, "History unavailable")
+        with history.lock:
+            main = handlers._resolved_main(root, handlers._read_project_config(root))
+            if main and os.path.splitext(os.path.normpath(main))[0] + ".pdf" == key:
+                raise APIError(409, "Cannot replace compiled output")
+            parent = os.open(root, flags)
+            try:
+                for part in parts[:-1]:
+                    child = os.open(part, flags, dir_fd=parent)
+                    os.close(parent)
+                    parent = child
+                leaf = parts[-1]
+                before = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+                if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                    raise APIError(404, "PDF unavailable")
+                if before.st_size > 25 * 1024**2:
+                    raise APIError(413, "File exceeds 25 MiB")
+                history.scan()
+                # Read the actual file too. A sync can preserve the metadata
+                # used by the history cache on a coarse-grained filesystem.
+                fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+                with os.fdopen(fd, "rb") as src:
+                    if not os.path.samestat(before, os.fstat(fd)):
+                        raise APIError(409, "PDF changed during upload")
+                    current_digest = hashlib.sha256(src.read(25 * 1024**2 + 1)).hexdigest()
+                if current_digest != expected or history.last.get(key) != expected:
+                    raise APIError(409, "PDF changed or is not an attachment")
+                if expected == digest:
+                    return {"changed": False, "version": digest}
+                tmp = ".save-" + uuid.uuid4().hex
+                fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent)
+                try:
+                    with os.fdopen(fd, "wb") as out:
+                        out.write(data)
+                        os.fchmod(fd, before.st_mode & 0o777)
+                    current = os.stat(leaf, dir_fd=parent, follow_symlinks=False)
+                    if (not os.path.samestat(before, current) or before.st_ctime_ns != current.st_ctime_ns
+                            or not os.path.samestat(os.fstat(parent), os.stat(os.path.dirname(os.path.join(root, key))))):
+                        raise APIError(409, "PDF changed during upload")
+                    os.replace(tmp, leaf, src_dir_fd=parent, dst_dir_fd=parent)
+                finally:
+                    try:
+                        os.unlink(tmp, dir_fd=parent)
+                    except FileNotFoundError:
+                        pass
+            except (FileNotFoundError, NotADirectoryError, PermissionError):
+                raise APIError(404, "PDF unavailable")
+            finally:
+                os.close(parent)
+            live.created += 1
+            history.checkpoint()
+    return JSONResponse({"changed": True, "version": digest}, headers={"X-Edit-Applied": "1"})
+
+
 @app.post("/api/projects/<name>/new-asset/<path:file_path>")
 def api_new_asset(request, name, file_path):
     from tinyleaf import live

@@ -31,7 +31,7 @@ body{background:#1b222c;color:#f4f5f6;--line:#495365;--fill:#2f3a4c;--link:#95bf
 </nav></header>
 <main>
 <h1>Paper API guide</h1>
-<p>Use an agent to upload a LaTeX paper, download figures or revise individual source files. Your key works across all projects you own, including those you share with collaborators.</p>
+<p>Use an agent to upload a LaTeX paper, download figures, replace PDF attachments or revise individual source files. Your key works across all projects you own, including those you share with collaborators.</p>
 <h2>Connect your agent</h2>
 <p>Generate a <a href="/user/settings#paper-api">personal API key</a> and save it in your agent’s secret manager. Keys expire after 90 days or when you change your password.</p>
 <p>Send HTTPS <code>POST</code> requests to the following base URL with the authorization header shown below.</p>
@@ -39,11 +39,12 @@ body{background:#1b222c;color:#f4f5f6;--line:#495365;--fill:#2f3a4c;--link:#95bf
 
 Authorization: Bearer &lt;your-api-key&gt;</pre>
 <h2>Available operations</h2>
-<p>Append an operation to the base URL. Use JSON for file requests and a unique project title or the original name. Send UTF-8 source files up to 1,000,000 bytes each.</p>
+<p>Append an operation to the base URL. Use JSON for text requests and downloads and a unique project title or the original name. Send UTF-8 source files up to 1,000,000 bytes each.</p>
 <dl>
 <dt><code>import</code></dt><dd>Create a project with <code>import?name=My%20paper</code>. Send a raw ZIP containing a TeX file as <code>application/zip</code> (up to 25 MiB). A common outer folder is removed. Use the returned <code>main_file</code> path for the selected document.</dd>
 <dt><code>read</code></dt><dd>Send <code>project</code> and <code>file</code> to get the current text and its <code>version</code>.</dd>
 <dt><code>download</code></dt><dd>Send <code>project</code> and <code>file</code> for a figure up to 25 MiB. Save the raw bytes only on HTTP 200 and verify <code>X-Content-SHA256</code>. Supports PNG, JPG/JPEG, PDF, SVG, EPS, WebP, GIF, BMP and TIF/TIFF.</dd>
+<dt><code>replace-pdf</code></dt><dd>Replace an existing PDF figure or attachment (up to 25 MiB). Download it first, then POST raw <code>application/pdf</code> bytes to <code>replace-pdf?project=My%20paper&amp;file=figures%2Fplot.pdf&amp;version=SHA256</code>. Substitute the previous <code>X-Content-SHA256</code>. On 409, download and review the current file before retrying. The compiled paper is protected. Download again to verify the new bytes.</dd>
 <dt><code>create</code></dt><dd>Include <code>content</code> to add a new text file. Existing files are never overwritten.</dd>
 <dt><code>update</code></dt><dd>Send <code>project</code>, <code>file</code>, the full revised <code>content</code> and the <code>version</code> from your read.</dd>
 </dl>
@@ -58,7 +59,7 @@ Content-Type: application/json
 Authorization: Bearer &lt;your-api-key&gt;
 
 {"project":"My paper","file":"main.tex"}</pre>
-<p>After writing, use <code>read</code> to verify the saved text. A successful write saves source only (<code>compiled: false</code>). An open editable project automatically refreshes its PDF and source map after agent changes, even when auto compile for typing is off. If the project is closed, open it to refresh the preview.</p>
+<p>After writing, use <code>read</code> to verify the saved text. A successful write saves the file (<code>compiled: false</code>). An open editable project automatically refreshes its PDF and source map after agent changes, even when auto compile for typing is off. If the project is closed, open it to refresh the preview.</p>
 <p>If an update returns <code>409</code>, read the latest file and merge any collaborator edits before retrying. Resolve pending review suggestions in Everleaf first.</p>
 <p>After a timeout or a <code>503</code> response, read the file before retrying. The change may already have been saved.</p>
 </main>
