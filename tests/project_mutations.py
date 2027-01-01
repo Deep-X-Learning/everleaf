@@ -73,7 +73,7 @@ with TemporaryDirectory() as tmp:
     source.chmod(0o640)
     config = {'config_dir': root}
     store = tracking.location(config, root)
-    history = MagicMock(last={'main.tex': 'initial'})
+    history = MagicMock(last={'main.tex': tracking.digest(original.decode())})
     def sync(**opts):
         payload = dict(file='main.tex', client='test', author='member@example.org',
                        uid=2, access='review', **opts)
@@ -430,3 +430,55 @@ with TemporaryDirectory() as tmp:
     assert history.details(version, {'file': ['fig.TIFF']})['asset']
     history.db.close()
     print('PASS history preserves bibliography definitions and BMP/TIFF figures')
+
+# Preserve an externally replaced source even if its path was already
+# present in history and a collaborator immediately edits it.
+with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {}):
+    root = Path(tmp) / 'projects' / 'demo'
+    root.mkdir(parents=True)
+    source = root / 'main.tex'
+    source.write_bytes(b'Alpha')
+    config = dict(mode='single', project_path=str(Path(tmp) / 'Welcome'), config_dir=tmp)
+    with patch.object(server, '_config', config):
+        history = server.project_history('demo')
+        external(source, 'Bravo')
+        base = browser()['version']
+        browser(base=base, tx='edit', changes=[[5,5,'!']])
+        contents = []
+        for version in history.listing({})['versions']:
+            with zipfile.ZipFile(io.BytesIO(history.archive(version['id']))) as archive:
+                contents.append(archive.read('main.tex'))
+        assert contents == [b'Bravo!', b'Bravo', b'Alpha'], contents
+        history.db.close()
+    print('PASS external source survives the next collaborative edit in project history')
+
+with TemporaryDirectory() as tmp, patch.object(server, '_project_histories', {}):
+    root = Path(tmp) / 'projects' / 'demo'
+    root.mkdir(parents=True)
+    source = root / 'main.tex'
+    source.write_text('Alpha')
+    config = dict(mode='single', project_path=str(Path(tmp) / 'Welcome'), config_dir=tmp)
+    with patch.object(server, '_config', config):
+        history = server.project_history('demo')
+        revision = live.created
+        restore = request(dict(content='saved', history_expected=history.last['main.tex']))
+        save = handlers._save_bytes
+        def concurrent_save(*args, **kwargs):
+            external(source, 'Bravo')
+            return save(*args, **kwargs)
+        with patch.object(handlers, '_save_bytes', side_effect=concurrent_save):
+            try:
+                server.api_write_file(restore, 'demo', 'main.tex')
+            except HTTPException as exc:
+                assert exc.status_code == 409
+            else:
+                raise AssertionError('Restore overwrote a change after the history scan')
+        assert source.read_text() == 'Bravo' and live.created == revision
+        source.unlink()
+        restore = request(dict(content='saved', history_expected=None))
+        server.api_write_file(restore, 'demo', 'main.tex')
+        assert source.read_text() == 'saved' and live.created == revision + 1
+        server.api_write_file(request(dict(content='changed')), 'demo', 'main.tex')
+        assert live.created == revision + 1
+        history.db.close()
+    print('PASS restore checks disk at save time and signals recreated files to other tabs')

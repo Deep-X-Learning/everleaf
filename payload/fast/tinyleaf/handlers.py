@@ -595,11 +595,14 @@ def handle_write_file(body, config, name, file_path):
     except UnicodeEncodeError:
         abort(400, "Invalid UTF-8 text")
 
-    _save_bytes(full_path, content)
+    if _save_bytes(full_path, content, expected=body.get("history_expected", ...)):
+        from tinyleaf import live
+        live.created += 1
     return {"path": file_path, "saved": True}
 
 
-def _save_bytes(full_path, content):
+def _save_bytes(full_path, content, *, expected=...):
+    """Return whether a new path was published. None requires an absent path."""
     # Local saves and history restores must not truncate a working file if
     # writing or closing its replacement fails. Keep existing access bits.
     parent = os.path.dirname(full_path)
@@ -610,6 +613,19 @@ def _save_bytes(full_path, content):
         previous = None
     if previous and not stat.S_ISREG(previous.st_mode):
         abort(400, "Expected a regular file")
+    if expected is not ...:
+        # Check after stat so the publication guard below covers the entire
+        # interval from reading the previewed bytes through writing the temp file.
+        import hashlib
+        current = None
+        if previous is not None:
+            try:
+                with open(full_path, "rb") as src:
+                    current = hashlib.sha256(src.read()).hexdigest()
+            except FileNotFoundError:
+                abort(409, "File removed during restore")
+        if current != expected:
+            abort(409, "File changed since preview. Review the new version first.")
     tmp = tempfile.NamedTemporaryFile(dir=parent, prefix=".save-", delete=False)
     try:
         with tmp:
@@ -632,6 +648,7 @@ def _save_bytes(full_path, content):
     finally:
         if os.path.exists(tmp.name):
             os.unlink(tmp.name)
+    return previous is None
 
 
 def _file_state_change(config, root, old, new=None):

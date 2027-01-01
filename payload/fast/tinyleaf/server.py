@@ -752,14 +752,7 @@ def _write_document(data, name, file_path):
     with _history.lock:
         if "history_expected" in data:
             _history.scan()
-            import hashlib
-            from tinyleaf.handlers import _ensure_within_project
-            path = _ensure_within_project(str(_history.root),file_path)
-            current = None
-            if os.path.exists(path):
-                with open(path,"rb") as src:
-                    current = hashlib.sha256(src.read()).hexdigest()
-            if current != data["history_expected"] or current != _history.last.get(file_path):
+            if data["history_expected"] != _history.last.get(file_path):
                 raise APIError(409,"File changed since preview. Review the new version first.")
         else:
             _history.checkpoint()

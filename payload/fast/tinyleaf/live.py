@@ -1,7 +1,7 @@
 """Ordered text changes within a single isolated team worker."""
 from collections import deque
 from pathlib import Path
-import os, secrets, threading, time
+import hashlib, os, secrets, threading, time
 from tinyleaf import server, handlers, compiler, tracking
 from tinyleaf._vendor.httpserver import abort, JSONResponse
 
@@ -158,8 +158,10 @@ def sync(request,name):
                 meta['suggestions']=rows
             history=server.project_history(name)
             with history.lock:
-                # An upload can be edited before a history scan has seen its initial text.
-                if key not in (history.last or {}):
+                # A replacement may reuse a path already in history. Compare
+                # raw bytes because the editor normalizes CRLF on read.
+                if path.is_symlink() or stamp(path)!=doc['stamp']:abort(409,'Document changed')
+                if (history.last or {}).get(key)!=hashlib.sha256(path.read_bytes()).hexdigest():
                     history.checkpoint()
                 tmp=path.with_name('.save-'+secrets.token_hex(12))
                 backup=None
